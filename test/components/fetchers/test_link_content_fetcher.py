@@ -2,7 +2,11 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import asyncio
 import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import cast
 from unittest.mock import AsyncMock, Mock, patch
 
 import httpx
@@ -37,6 +41,53 @@ def mock_get_link_content(test_files_path):
         mock_response = Mock(status_code=200, content=file_bytes, headers={"Content-Type": "application/pdf"})
         mock_get.return_value = mock_response
         yield mock_get
+
+
+class _SlowTextHandler(BaseHTTPRequestHandler):
+    """Answers every GET with ``ok`` after a fixed delay, so requests overlap in the connection pool."""
+
+    protocol_version = "HTTP/1.1"
+
+    def do_GET(self) -> None:
+        time.sleep(cast(_SlowTextServer, self.server).delay)
+        body = b"ok"
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, message_format: str, *args: object) -> None:
+        """Silence per-request logging."""
+
+
+class _SlowTextServer(ThreadingHTTPServer):
+    """Local HTTP server used to exercise the real httpx connection pool without network access."""
+
+    # The stdlib default listen backlog is 5, which refuses simultaneous connections from a
+    # fan-out test before the httpx pool ever gets a say.
+    request_queue_size = 128
+
+    def __init__(self, delay: float) -> None:
+        super().__init__(("127.0.0.1", 0), _SlowTextHandler)
+        self.delay = delay
+
+    @property
+    def base_url(self) -> str:
+        return f"http://127.0.0.1:{self.server_address[1]}"
+
+
+@pytest.fixture
+def slow_text_server():
+    server = _SlowTextServer(delay=0.4)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield server
+    finally:
+        server.shutdown()
+        thread.join(timeout=5)
+        server.server_close()
 
 
 class TestLinkContentFetcher:
@@ -615,6 +666,191 @@ class TestLinkContentFetcherAsync:
 
             assert "x-test-header" in existing_keys
             assert existing_keys["x-test-header"] == "X-TeSt-HeAdEr"
+
+
+@pytest.mark.asyncio
+class TestLinkContentFetcherAsyncConcurrency:
+    @pytest.mark.parametrize(
+        ("client_kwargs", "expected_peak"),
+        [
+            pytest.param({}, 100, id="default"),
+            pytest.param({"limits": httpx.Limits(max_connections=None)}, 101, id="unbounded"),
+            pytest.param({"limits": httpx.Limits(max_connections=2), "mounts": {"all://": None}}, 2, id="finite"),
+            pytest.param({"limits": httpx.Limits(max_connections=2), "proxy": "http://127.0.0.1:1"}, 2, id="proxy"),
+        ],
+    )
+    async def test_run_async_uses_the_warmed_client_limit(self, client_kwargs, expected_peak):
+        fetcher = LinkContentFetcher(client_kwargs=client_kwargs)
+        urls = [f"https://example.com/{i}" for i in range(101)]
+        active = peak = 0
+
+        async def get(url, **kwargs):
+            nonlocal active, peak
+            active += 1
+            peak = max(peak, active)
+            try:
+                await asyncio.sleep(0)
+                return httpx.Response(200, text=url, request=httpx.Request("GET", url))
+            finally:
+                active -= 1
+
+        with patch.object(httpx.AsyncClient, "get", side_effect=get):
+            await fetcher.warm_up_async()
+            # Replacing the kwargs does not reconfigure an already-warmed HTTPX pool.
+            fetcher.client_kwargs["limits"] = httpx.Limits(max_connections=1)
+            try:
+                streams = (await fetcher.run_async(urls=urls))["streams"]
+            finally:
+                await fetcher.close_async()
+
+        assert peak == expected_peak
+        assert [stream.data for stream in streams] == [url.encode() for url in urls]
+
+    async def test_run_async_uses_a_separate_limit_for_each_call(self):
+        fetcher = LinkContentFetcher(client_kwargs={"limits": httpx.Limits(max_connections=1), "trust_env": False})
+        batches = [[f"https://example.com/{batch}/{i}" for i in range(2)] for batch in range(2)]
+        active = peak = 0
+
+        async def get(url, **kwargs):
+            nonlocal active, peak
+            active += 1
+            peak = max(peak, active)
+            try:
+                await asyncio.sleep(0)
+                return httpx.Response(200, text="ok", request=httpx.Request("GET", url))
+            finally:
+                active -= 1
+
+        with patch.object(httpx.AsyncClient, "get", side_effect=get):
+            try:
+                results = await asyncio.wait_for(
+                    asyncio.gather(*(fetcher.run_async(urls=batch) for batch in batches)), timeout=5
+                )
+            finally:
+                await fetcher.close_async()
+
+        assert peak == len(batches)
+        assert [[stream.meta["url"] for stream in result["streams"]] for result in results] == batches
+
+    @pytest.mark.parametrize("raise_on_failure", [True, False], ids=["omit-failure", "empty-on-failure"])
+    async def test_run_async_continues_a_queued_batch_after_failure(self, raise_on_failure):
+        fetcher = LinkContentFetcher(
+            raise_on_failure=raise_on_failure,
+            retry_attempts=0,
+            client_kwargs={"limits": httpx.Limits(max_connections=1), "trust_env": False},
+        )
+        failed, success = "https://example.com/failed", "https://example.com/success"
+        response = httpx.Response(200, text="ok", request=httpx.Request("GET", success))
+        events = []
+
+        async def get(url, **kwargs):
+            if url == failed:
+                await asyncio.sleep(0)
+                events.append("failure")
+                raise httpx.ConnectError("failed")
+            events.append("success")
+            return response
+
+        with patch.object(httpx.AsyncClient, "get", side_effect=get):
+            try:
+                streams = (await asyncio.wait_for(fetcher.run_async(urls=[failed, success]), timeout=5))["streams"]
+            finally:
+                await fetcher.close_async()
+
+        assert events == ["failure", "success"]
+        expected = [(success, b"ok")]
+        if not raise_on_failure:
+            expected.insert(0, (failed, b""))
+        assert [(stream.meta["url"], stream.data) for stream in streams] == expected
+
+    @pytest.mark.parametrize("mounted", [False, True], ids=["transport", "mount"])
+    async def test_run_async_does_not_throttle_custom_transports(self, mounted):
+        entered = asyncio.Event()
+        urls = ["https://example.com/first", "https://example.com/second"]
+
+        async def respond(request):
+            if str(request.url) == urls[0]:
+                await entered.wait()
+            else:
+                entered.set()
+            return httpx.Response(200, text="ok")
+
+        transport = httpx.MockTransport(respond)
+        routing = {"mounts": {"https://example.com": transport}} if mounted else {"transport": transport}
+        fetcher = LinkContentFetcher(
+            client_kwargs={**routing, "limits": httpx.Limits(max_connections=1), "trust_env": False}
+        )
+        try:
+            streams = (await asyncio.wait_for(fetcher.run_async(urls=urls), timeout=5))["streams"]
+        finally:
+            await fetcher.close_async()
+
+        assert [stream.meta["url"] for stream in streams] == urls
+        assert [stream.data for stream in streams] == [b"ok", b"ok"]
+
+    async def test_run_async_does_not_throttle_a_partial_custom_mount(self):
+        fetcher = LinkContentFetcher(
+            client_kwargs={
+                "limits": httpx.Limits(max_connections=1),
+                "mounts": {"https://custom.example": httpx.MockTransport(lambda _: httpx.Response(200))},
+            }
+        )
+        urls = ["https://custom.example/first", "https://example.com/second", "https://example.com/third"]
+        active = peak = 0
+
+        async def get(url, **kwargs):
+            nonlocal active, peak
+            active += 1
+            peak = max(peak, active)
+            try:
+                await asyncio.sleep(0)
+                return httpx.Response(200, text="ok", request=httpx.Request("GET", url))
+            finally:
+                active -= 1
+
+        with patch.object(httpx.AsyncClient, "get", side_effect=get):
+            await fetcher.warm_up_async()
+            try:
+                streams = (await asyncio.wait_for(fetcher.run_async(urls=urls), timeout=5))["streams"]
+            finally:
+                await fetcher.close_async()
+
+        assert peak == 3
+        assert [stream.meta["url"] for stream in streams] == urls
+        assert [stream.data for stream in streams] == [b"ok", b"ok", b"ok"]
+
+    @pytest.mark.parametrize("max_connections", [0, -1])
+    async def test_run_async_leaves_non_positive_limits_to_httpx(self, max_connections):
+        fetcher = LinkContentFetcher(
+            retry_attempts=0, client_kwargs={"limits": httpx.Limits(max_connections=max_connections)}
+        )
+        url = "https://example.com"
+        with patch.object(httpx.AsyncClient, "get", side_effect=httpx.PoolTimeout("no connection available")):
+            try:
+                with pytest.raises(httpx.PoolTimeout, match="^no connection available$"):
+                    await asyncio.wait_for(fetcher.run_async(urls=[url]), timeout=5)
+            finally:
+                await fetcher.close_async()
+
+    @pytest.mark.integration
+    async def test_run_async_does_not_lose_urls_to_pool_timeout(self, slow_text_server):
+        """A slow batch succeeds even when a pool slot takes longer to free than the pool timeout."""
+        fetcher = LinkContentFetcher(
+            retry_attempts=0,
+            client_kwargs={
+                "limits": httpx.Limits(max_connections=5),
+                "timeout": httpx.Timeout(10.0, pool=0.1),
+                "trust_env": False,
+            },
+        )
+        urls = [f"{slow_text_server.base_url}/page/{i}" for i in range(20)]
+        try:
+            streams = (await asyncio.wait_for(fetcher.run_async(urls=urls), timeout=15))["streams"]
+        finally:
+            await fetcher.close_async()
+
+        assert [stream.meta["url"] for stream in streams] == urls
+        assert [stream.data for stream in streams] == [b"ok"] * len(urls)
 
 
 @pytest.mark.flaky(reruns=3, reruns_delay=5)
