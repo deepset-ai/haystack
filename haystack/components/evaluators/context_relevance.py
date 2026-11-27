@@ -109,6 +109,8 @@ class ContextRelevanceEvaluator(LLMEvaluator):
         progress_bar: bool = True,
         raise_on_failure: bool = True,
         chat_generator: ChatGenerator | None = None,
+        *,
+        max_workers: int = 1,
     ) -> None:
         """
         Creates an instance of ContextRelevanceEvaluator.
@@ -142,6 +144,9 @@ class ContextRelevanceEvaluator(LLMEvaluator):
             In order for the component to work, the LLM should be configured to return a JSON object. For example,
             when using the OpenAIChatGenerator, you should pass `{"response_format": {"type": "json_object"}}` in the
             `generation_kwargs`.
+        :param max_workers:
+            The maximum number of concurrent chat generator calls made by `run_async`. Defaults to 1, which keeps the
+            calls sequential. This parameter has no effect on `run`.
         """
 
         self.instructions = (
@@ -161,6 +166,7 @@ class ContextRelevanceEvaluator(LLMEvaluator):
             chat_generator=chat_generator,
             raise_on_failure=raise_on_failure,
             progress_bar=progress_bar,
+            max_workers=max_workers,
         )
 
     @component.output_types(
@@ -263,6 +269,7 @@ class ContextRelevanceEvaluator(LLMEvaluator):
             examples=self.examples,
             progress_bar=self.progress_bar,
             raise_on_failure=self.raise_on_failure,
+            max_workers=self.max_workers,
         )
 
     @classmethod

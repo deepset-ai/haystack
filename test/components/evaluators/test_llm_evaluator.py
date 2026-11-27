@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import asyncio
 import logging
 from unittest.mock import AsyncMock, Mock
 
@@ -153,6 +154,7 @@ class TestLLMEvaluator:
                 "inputs": [["predicted_answers", "list[str]"]],
                 "outputs": ["score"],
                 "raise_on_failure": True,
+                "max_workers": 1,
                 "progress_bar": True,
                 "examples": [
                     {"inputs": {"predicted_answers": "Football is the most popular sport."}, "outputs": {"score": 0}}
@@ -189,6 +191,7 @@ class TestLLMEvaluator:
                 "inputs": [["predicted_answers", "list[str]"]],
                 "outputs": ["custom_score"],
                 "raise_on_failure": False,
+                "max_workers": 1,
                 "progress_bar": True,
                 "examples": [
                     {
@@ -229,6 +232,23 @@ class TestLLMEvaluator:
         assert component.examples == [
             {"inputs": {"predicted_answers": "Football is the most popular sport."}, "outputs": {"score": 0}}
         ]
+
+    def test_from_dict_with_max_workers(self, monkeypatch):
+        monkeypatch.setenv("OPENAI_API_KEY", "test-api-key")
+        component = LLMEvaluator(
+            instructions="test-instruction",
+            inputs=[("predicted_answers", list[str])],
+            outputs=["score"],
+            examples=[
+                {"inputs": {"predicted_answers": "Football is the most popular sport."}, "outputs": {"score": 0}}
+            ],
+            max_workers=4,
+        )
+
+        data = component.to_dict()
+        assert data["init_parameters"]["max_workers"] == 4
+        restored = LLMEvaluator.from_dict(data)
+        assert restored.max_workers == 4
 
     def test_pipeline_serde(self, monkeypatch):
         monkeypatch.setenv("OPENAI_API_KEY", "test-api-key")
@@ -564,6 +584,84 @@ class TestLLMEvaluatorAsync:
 
         with pytest.raises(ValueError):
             await component.run_async(questions=["question"], predicted_answers=["answer"])
+
+    def test_init_max_workers_must_be_positive(self, monkeypatch):
+        monkeypatch.setenv("OPENAI_API_KEY", "test-api-key")
+        with pytest.raises(ValueError, match="max_workers must be a positive integer"):
+            LLMEvaluator(
+                instructions="test-instruction",
+                inputs=[("predicted_answers", list[str])],
+                outputs=["score"],
+                examples=[
+                    {"inputs": {"predicted_answers": "Football is the most popular sport."}, "outputs": {"score": 0}}
+                ],
+                max_workers=0,
+            )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("max_workers", [1, 3])
+    async def test_run_async_bounds_concurrency_and_keeps_order(self, monkeypatch, max_workers):
+        monkeypatch.setenv("OPENAI_API_KEY", "test-api-key")
+        component = LLMEvaluator(
+            instructions="test-instruction",
+            inputs=[("predicted_answers", list[str])],
+            outputs=["score"],
+            examples=[
+                {"inputs": {"predicted_answers": "Football is the most popular sport."}, "outputs": {"score": 0}}
+            ],
+            max_workers=max_workers,
+        )
+        active = 0
+        peak = 0
+
+        async def chat_generator_run_async(self, *args, **kwargs):
+            nonlocal active, peak
+            active += 1
+            peak = max(peak, active)
+            index = next(i for i in range(8) if f"answer-{i}" in kwargs["messages"][0].text)
+            # Earlier inputs take longer, so the completions arrive in reverse order.
+            await asyncio.sleep(0.01 * (8 - index))
+            active -= 1
+            return {"replies": [ChatMessage.from_assistant(f'{{"score": {index}}}')]}
+
+        monkeypatch.setattr(
+            "haystack.components.evaluators.llm_evaluator.OpenAIChatGenerator.run_async", chat_generator_run_async
+        )
+
+        result = await component.run_async(predicted_answers=[f"answer-{i}" for i in range(8)])
+
+        assert peak == max_workers
+        assert result["results"] == [{"score": i} for i in range(8)]
+
+    @pytest.mark.asyncio
+    async def test_run_async_error_isolation_with_concurrency(self, monkeypatch, caplog):
+        monkeypatch.setenv("OPENAI_API_KEY", "test-api-key")
+        component = LLMEvaluator(
+            instructions="test-instruction",
+            inputs=[("predicted_answers", list[str])],
+            outputs=["score"],
+            examples=[
+                {"inputs": {"predicted_answers": "Football is the most popular sport."}, "outputs": {"score": 0}}
+            ],
+            raise_on_failure=False,
+            max_workers=3,
+        )
+
+        async def chat_generator_run_async(self, *args, **kwargs):
+            index = next(i for i in range(4) if f"answer-{i}" in kwargs["messages"][0].text)
+            if index == 2:
+                raise Exception("API error")
+            return {"replies": [ChatMessage.from_assistant(f'{{"score": {index}}}')]}
+
+        monkeypatch.setattr(
+            "haystack.components.evaluators.llm_evaluator.OpenAIChatGenerator.run_async", chat_generator_run_async
+        )
+
+        with caplog.at_level(logging.WARNING):
+            result = await component.run_async(predicted_answers=[f"answer-{i}" for i in range(4)])
+
+        assert result["results"] == [{"score": 0}, {"score": 1}, None, {"score": 3}]
+        assert "LLMEvaluator failed for 1 out of 4 inputs." in caplog.text
 
 
 class TestComponentLifecycle:

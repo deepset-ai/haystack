@@ -111,6 +111,7 @@ class TestContextRelevanceEvaluator:
                 "examples": [{"inputs": {"questions": "What is football?"}, "outputs": {"score": 0}}],
                 "progress_bar": False,
                 "raise_on_failure": False,
+                "max_workers": 1,
             },
         }
 
@@ -131,6 +132,14 @@ class TestContextRelevanceEvaluator:
         assert component._chat_generator.api_key.resolve_value() == "test-api-key"
         assert component._chat_generator.generation_kwargs == {"response_format": {"type": "json_object"}, "seed": 42}
         assert component.examples == [{"inputs": {"questions": "What is football?"}, "outputs": {"score": 0}}]
+
+    def test_max_workers_round_trip(self, monkeypatch):
+        monkeypatch.setenv("OPENAI_API_KEY", "test-api-key")
+        evaluator = ContextRelevanceEvaluator(max_workers=4)
+
+        data = evaluator.to_dict()
+        assert data["init_parameters"]["max_workers"] == 4
+        assert ContextRelevanceEvaluator.from_dict(data).max_workers == 4
 
     def test_pipeline_serde(self, monkeypatch):
         monkeypatch.setenv("OPENAI_API_KEY", "test-api-key")

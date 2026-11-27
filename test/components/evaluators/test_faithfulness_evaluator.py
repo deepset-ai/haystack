@@ -135,6 +135,7 @@ class TestFaithfulnessEvaluator:
                 ],
                 "progress_bar": False,
                 "raise_on_failure": False,
+                "max_workers": 1,
             },
         }
 
