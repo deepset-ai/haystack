@@ -4,6 +4,7 @@
 
 import asyncio
 import datetime
+import functools
 import json
 import time
 import uuid
@@ -66,6 +67,16 @@ def weather_with_postponed_state_annotation(city: str, state: "State") -> str:
 
 
 weather_parameters = {"type": "object", "properties": {"location": {"type": "string"}}, "required": ["location"]}
+
+
+class _CallableHandler:
+    """An output handler that is a callable object, so it has no ``__name__``."""
+
+    def __init__(self, func: Callable):
+        self.func = func
+
+    def __call__(self, result: Any) -> Any:
+        return self.func(result)
 
 
 @pytest.fixture
@@ -728,6 +739,25 @@ class TestRunToolErrorHandling:
 
         assert not tool_message.tool_call_results[0].error
         assert isinstance(tool_message.tool_call_results[0].result, str)
+
+    @pytest.mark.parametrize("handler_factory", [functools.partial, _CallableHandler])
+    def test_output_handler_without_dunder_name_falls_back_to_string(self, handler_factory):
+        def failing_handler(result):
+            raise ValueError("Handler error")
+
+        weather_tool = Tool(
+            name="weather_tool",
+            description="Provides weather information for a given location.",
+            parameters=weather_parameters,
+            function=weather_function,
+            outputs_to_string={"handler": handler_factory(failing_handler)},
+        )
+        tool_call = ToolCall(tool_name="weather_tool", arguments={"location": "Berlin"})
+
+        tool_message = _build_tool_result_message("something", tool_call, weather_tool, raise_on_failure=False)
+
+        assert not tool_message.tool_call_results[0].error
+        assert tool_message.tool_call_results[0].result == "something"
 
     def test_output_handler_failure_falls_back_to_string_raw_result(self):
         def handler(result):

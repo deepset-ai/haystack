@@ -1,0 +1,8 @@
+---
+fixes:
+  - |
+    Fixed ``AttributeError`` raised while handling a failing ``outputs_to_string`` handler of a ``Tool``.
+    With ``raise_on_failure=False`` a handler that raises is reported in a warning and the tool result is
+    converted with ``str`` instead. Composing that warning read ``__name__`` off the handler, so handlers
+    that do not carry one, such as a ``functools.partial`` or a callable object, raised ``AttributeError``
+    and never reached the fallback. The warning now names such a handler by its type.
