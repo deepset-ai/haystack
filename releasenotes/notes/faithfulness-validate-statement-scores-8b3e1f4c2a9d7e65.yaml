@@ -7,7 +7,8 @@ upgrade:
     excludes affected inputs; it does not preserve graded scoring.
 fixes:
   - |
-    Invalid statement-score values, including strings and ``null``, now follow
+    Invalid entries in ``statement_scores``, including strings and ``null``
+    entries, now follow
     ``raise_on_failure``: ``True`` raises ``ValueError``; ``False`` marks the
     input as ``error`` with a NaN score and excludes it from the mean.
     Float equivalents of 0 and 1 and booleans remain accepted.
