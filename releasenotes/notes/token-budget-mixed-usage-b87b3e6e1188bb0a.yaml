@@ -1,0 +1,8 @@
+---
+fixes:
+  - |
+    The Agent's ``token_usage`` output now keeps ``total_tokens`` complete when a ``FallbackChatGenerator`` mixes chat
+    generators with different usage conventions, for example ``OpenAIResponsesChatGenerator``, which reports
+    ``total_tokens``, and ``AnthropicChatGenerator``, which reports only prompt and completion tokens. A reply without
+    ``total_tokens`` now adds its input and output tokens to the total. Previously the total stopped growing after the
+    switch, so ``TokenBudgetHook`` could let a run go well past ``max_total_tokens``.
