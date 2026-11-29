@@ -3,16 +3,19 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import functools
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from types import new_class
 from typing import Any, TypeVar
 
 from haystack import logging
 from haystack.core.component.component import component
+from haystack.core.component.sockets import Sockets
+from haystack.core.component.types import HAYSTACK_GREEDY_VARIADIC_ANNOTATION, HAYSTACK_VARIADIC_ANNOTATION, InputSocket
 from haystack.core.pipeline.pipeline import Pipeline
-from haystack.core.pipeline.utils import parse_connect_string
+from haystack.core.pipeline.utils import _UnpackedVariadic, parse_connect_string
 from haystack.core.serialization import default_from_dict, default_to_dict, generate_qualified_class_name
-from haystack.core.super_component.utils import _delegate_default, _is_compatible
+from haystack.core.super_component.utils import _delegate_default, _is_compatible, _wrap_variadic_type
 
 logger = logging.getLogger(__name__)
 
@@ -221,7 +224,8 @@ class _SuperComponent:
         Resolves and validates input types based on the provided input mapping.
 
         This function ensures that all mapped pipeline inputs are compatible, consolidating types
-        when multiple mappings exist. It also determines whether an input is mandatory or has a default value.
+        when multiple mappings exist. It also determines whether an input is mandatory or has a default value,
+        preserving declared `Variadic` and `GreedyVariadic` contracts when all mapped sockets share them.
 
         :param pipeline_inputs: A dictionary containing pipeline input specifications.
         :param input_mapping: A dictionary mapping SuperComponent inputs to pipeline socket paths.
@@ -232,9 +236,11 @@ class _SuperComponent:
         """
         aggregated_inputs: dict[str, dict[str, Any]] = {}
         for wrapper_input_name, pipeline_input_paths in input_mapping.items():
+            raw_sockets: list[InputSocket] = []
             for path in pipeline_input_paths:
                 comp_name, socket_name = self._split_component_path(path)
                 socket_info = pipeline_inputs[comp_name][socket_name]
+                raw_sockets.append(self.pipeline.graph.nodes[comp_name]["input_sockets"][socket_name])
 
                 # Add to aggregated inputs
                 existing_socket_info = aggregated_inputs.get(wrapper_input_name)
@@ -259,6 +265,17 @@ class _SuperComponent:
                 # So we use the type of the mandatory input and remove the default value if it exists.
                 if socket_info["is_mandatory"]:
                     aggregated_inputs[wrapper_input_name].pop("default", None)
+
+            if raw_sockets:
+                resolved_type = aggregated_inputs[wrapper_input_name]["type"]
+                if all(sock.is_lazy_variadic and sock.wrap_input_in_list for sock in raw_sockets):
+                    aggregated_inputs[wrapper_input_name]["type"] = _wrap_variadic_type(
+                        resolved_type, HAYSTACK_VARIADIC_ANNOTATION
+                    )
+                elif all(sock.is_greedy for sock in raw_sockets):
+                    aggregated_inputs[wrapper_input_name]["type"] = _wrap_variadic_type(
+                        resolved_type, HAYSTACK_GREEDY_VARIADIC_ANNOTATION
+                    )
 
         return aggregated_inputs
 
@@ -362,15 +379,32 @@ class _SuperComponent:
         :return: Dictionary of mapped pipeline inputs
         """
         pipeline_inputs: dict[str, dict[str, Any]] = {}
+        haystack_input = getattr(self, "__haystack_input__", None)
         for wrapper_input_name, pipeline_input_paths in input_mapping.items():
             if wrapper_input_name not in inputs:
                 continue
+
+            value = inputs[wrapper_input_name]
+            socket = haystack_input.get(wrapper_input_name) if isinstance(haystack_input, Sockets) else None
+            if isinstance(socket, InputSocket) and socket.is_declared_variadic:
+                if not isinstance(value, Iterable) or isinstance(value, (str, bytes, bytearray, Mapping)):
+                    raise TypeError(
+                        f"Variadic input '{wrapper_input_name}' expects an iterable of values, "
+                        f"got {type(value).__name__}."
+                    )
+                items = tuple(value)
+                if socket.is_greedy and len(items) != 1:
+                    raise ValueError(
+                        f"GreedyVariadic input '{wrapper_input_name}' expects a single-element iterable, "
+                        f"got {len(items)} items."
+                    )
+                value = _UnpackedVariadic(items)
 
             for socket_path in pipeline_input_paths:
                 comp_name, input_name = self._split_component_path(socket_path)
                 if comp_name not in pipeline_inputs:
                     pipeline_inputs[comp_name] = {}
-                pipeline_inputs[comp_name][input_name] = inputs[wrapper_input_name]
+                pipeline_inputs[comp_name][input_name] = value
 
         return pipeline_inputs
 

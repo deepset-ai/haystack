@@ -5,6 +5,7 @@
 import heapq
 from collections.abc import Callable
 from copy import deepcopy
+from dataclasses import dataclass
 from functools import wraps
 from itertools import count
 from typing import Any
@@ -17,6 +18,35 @@ logger = logging.getLogger(__name__)
 # Immutable built-in types that `deepcopy` returns unchanged. Matching the exact type (not `isinstance`) keeps
 # subclasses, which can customize copying, on the regular path.
 _IMMUTABLE_ATOMIC_TYPES = frozenset({type(None), bool, int, float, complex, str, bytes})
+
+
+@dataclass
+class _UnpackedVariadic:
+    """
+    Internal container holding pre-split items for a declared variadic inner pipeline socket.
+
+    `SuperComponent` wraps values for `Variadic` and `GreedyVariadic` sockets in `_UnpackedVariadic`
+    so `PipelineBase._convert_to_internal_format` unpacks each element into its own
+    `{"sender": None, "value": item}` entry rather than double-wrapping the outer iterable.
+    """
+
+    items: tuple[Any, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize the unpacked variadic items using schema-aware serialization."""
+        from haystack.utils.base_serialization import _serialize_value_with_schema
+
+        return _serialize_value_with_schema(list(self.items))
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "_UnpackedVariadic":
+        """Deserialize an `_UnpackedVariadic` container from schema-aware serialized data."""
+        from haystack.utils.base_serialization import _deserialize_value_with_schema
+
+        return cls(tuple(_deserialize_value_with_schema(data)))
+
+    def _to_trace_dict(self) -> list[Any]:
+        return list(self.items)
 
 
 def _deepcopy_with_exceptions(obj: Any) -> Any:
@@ -42,6 +72,9 @@ def _deepcopy_with_exceptions(obj: Any) -> Any:
     from haystack.tools.tool import Tool
     from haystack.tools.toolset import Toolset
 
+    if isinstance(obj, _UnpackedVariadic):
+        return _UnpackedVariadic(tuple(_deepcopy_with_exceptions(v) for v in obj.items))
+
     # namedtuples are tuple subclasses whose __new__ takes the fields positionally,
     # so they must be rebuilt by unpacking rather than from a single iterable.
     if isinstance(obj, tuple) and hasattr(obj, "_fields"):
@@ -59,14 +92,15 @@ def _deepcopy_with_exceptions(obj: Any) -> Any:
         return obj
 
     try:
-        return deepcopy(obj)
+        result = deepcopy(obj)
     except Exception as e:
         logger.info(
             "Deepcopy failed for object of type '{obj_type}'. Error: {error}. Returning original object instead.",
             obj_type=type(obj).__name__,
             error=e,
         )
-        return obj
+        result = obj
+    return result
 
 
 def parse_connect_string(connection: str) -> tuple[str, str | None]:

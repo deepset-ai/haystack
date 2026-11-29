@@ -1,0 +1,9 @@
+---
+fixes:
+  - |
+    Fix ``SuperComponent`` dropping ``Variadic`` and ``GreedyVariadic`` socket contracts from wrapped pipelines.
+    Previously, ``SuperComponent`` unwrapped variadic input types to plain element types, which caused single-sender
+    connection failures on components like ``StringJoiner`` and ``BranchJoiner``, double-wrapping on direct
+    ``SuperComponent.run()`` calls, and incorrect scores or crashes on ``DocumentJoiner`` in outer ``Pipeline``
+    runs. ``SuperComponent`` now preserves ``Variadic`` and ``GreedyVariadic`` input sockets when all mapped
+    inner sockets share them and forwards variadic items without double-wrapping.

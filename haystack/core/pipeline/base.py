@@ -16,6 +16,7 @@ import networkx
 
 from haystack import logging, tracing
 from haystack.core.component import Component, InputSocket, OutputSocket, component
+from haystack.core.component.types import _delegate_default
 from haystack.core.errors import (
     DeserializationError,
     PipelineComponentsBlockedError,
@@ -27,13 +28,19 @@ from haystack.core.errors import (
     PipelineValidationError,
 )
 from haystack.core.pipeline.component_checks import (
+    _EmptyVariadic,
     _NoOutputProduced,
     all_predecessors_executed,
     are_all_sockets_ready,
     can_component_run,
     is_any_greedy_socket_ready,
 )
-from haystack.core.pipeline.utils import FIFOPriorityQueue, _deepcopy_with_exceptions, parse_connect_string
+from haystack.core.pipeline.utils import (
+    FIFOPriorityQueue,
+    _deepcopy_with_exceptions,
+    _UnpackedVariadic,
+    parse_connect_string,
+)
 from haystack.core.serialization import (
     DeserializationCallbacks,
     component_from_dict,
@@ -1159,9 +1166,20 @@ class PipelineBase:  # noqa: PLW1641
                 raise ValueError(f"Component named '{component_name}' not found in the pipeline.")
             # Check that no input is provided that the component can't accept
             instance = self.graph.nodes[component_name]["instance"]
-            for input_name in component_inputs.keys():
+            for input_name, input_value in component_inputs.items():
                 if input_name not in instance.__haystack_input__._sockets_dict:
                     raise ValueError(f"Input '{input_name}' not found in component '{component_name}'.")
+                if isinstance(input_value, _UnpackedVariadic):
+                    socket = instance.__haystack_input__._sockets_dict[input_name]
+                    if not socket.is_declared_variadic:
+                        raise ValueError(
+                            f"Input '{input_name}' on component '{component_name}' is not a declared variadic socket."
+                        )
+                    if socket.is_greedy and len(input_value.items) != 1:
+                        raise ValueError(
+                            f"GreedyVariadic input '{input_name}' on component '{component_name}' expects a "
+                            f"single-element iterable, got {len(input_value.items)} items."
+                        )
 
         for component_name in self.graph.nodes:
             instance = self.graph.nodes[component_name]["instance"]
@@ -1340,7 +1358,14 @@ class PipelineBase:  # noqa: PLW1641
         for component_name, socket_dict in pipeline_inputs.items():
             inputs[component_name] = {}
             for socket_name, value in socket_dict.items():
-                inputs[component_name][socket_name] = [{"sender": None, "value": value}]
+                if isinstance(value, _UnpackedVariadic):
+                    inputs[component_name][socket_name] = (
+                        [{"sender": None, "value": item} for item in value.items]
+                        if value.items
+                        else [{"sender": None, "value": _EmptyVariadic()}]
+                    )
+                else:
+                    inputs[component_name][socket_name] = [{"sender": None, "value": value}]
 
         return inputs
 
@@ -1366,12 +1391,15 @@ class PipelineBase:  # noqa: PLW1641
             if socket.is_lazy_variadic:
                 socket_inputs = _sort_by_connection_order(socket=socket, socket_inputs=socket_inputs)
             socket_inputs_values = [
-                sock["value"] for sock in socket_inputs if not isinstance(sock["value"], _NoOutputProduced)
+                sock["value"]
+                for sock in socket_inputs
+                if not isinstance(sock["value"], (_NoOutputProduced, _EmptyVariadic))
             ]
 
             # if we are resuming a component, the inputs are already consumed, so we just return the first input
             if is_resume:
-                consumed_inputs[socket_name] = socket_inputs_values[0]
+                if socket_inputs_values:
+                    consumed_inputs[socket_name] = socket_inputs_values[0]
                 continue
 
             if socket_inputs_values:
@@ -1393,6 +1421,8 @@ class PipelineBase:  # noqa: PLW1641
                 else:
                     # For a normal socket we only care about the first input provided to the socket.
                     consumed_inputs[socket_name] = socket_inputs_values[0]
+            elif socket.is_lazy_variadic and any(isinstance(sock["value"], _EmptyVariadic) for sock in socket_inputs):
+                consumed_inputs[socket_name] = []
 
         # We prune all inputs except for those that were provided from outside the pipeline (e.g. user inputs).
         pruned_inputs = {
@@ -1506,6 +1536,8 @@ class PipelineBase:  # noqa: PLW1641
         """
         for name, socket in component_input_sockets.items():
             if not socket.is_mandatory and name not in component_inputs:
+                if socket.default_value is _delegate_default:
+                    continue
                 # NOTE: Variadic inputs expect a single default value in the function signature that matches the inner
                 # type, for example Variadic[str] = "default". When executed inside a pipeline, we wrap this
                 # default into a list, resulting in ["default"],  which is the intended behavior.

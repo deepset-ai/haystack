@@ -6,8 +6,13 @@ from typing import Any, Optional, Union
 
 import pytest
 
-from haystack.core.component.types import GreedyVariadic, Variadic
-from haystack.core.super_component.utils import _is_compatible
+from haystack.core.component.types import (
+    HAYSTACK_GREEDY_VARIADIC_ANNOTATION,
+    HAYSTACK_VARIADIC_ANNOTATION,
+    GreedyVariadic,
+    Variadic,
+)
+from haystack.core.super_component.utils import _is_compatible, _wrap_variadic_type
 
 
 @pytest.mark.parametrize(
@@ -262,3 +267,9 @@ def test_mixed_variadic_types():
 
     is_compat, common = _is_compatible(nested_var, list[int])
     assert is_compat and common == list[int]
+
+
+def test_wrap_variadic_type():
+    assert _wrap_variadic_type(int, HAYSTACK_VARIADIC_ANNOTATION) == Variadic[int]
+    assert _wrap_variadic_type(str, HAYSTACK_GREEDY_VARIADIC_ANNOTATION) == GreedyVariadic[str]
+    assert _wrap_variadic_type(int, "other") is int

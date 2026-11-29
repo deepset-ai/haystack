@@ -35,6 +35,10 @@ class _empty:
     """Custom object for marking InputSocket.default_value as not set."""
 
 
+class _delegate_default:
+    """Custom object for delegating filling of default values to the underlying components."""
+
+
 @dataclass
 class InputSocket:
     """
@@ -69,6 +73,11 @@ class InputSocket:
     def is_variadic(self) -> bool:
         """Check if the input is variadic."""
         return self.is_greedy or self.is_lazy_variadic
+
+    @property
+    def is_declared_variadic(self) -> bool:
+        """Check if the input was declared with `Variadic` or `GreedyVariadic`."""
+        return self.is_greedy or (self.is_lazy_variadic and self.wrap_input_in_list)
 
     @property
     def is_mandatory(self) -> bool:

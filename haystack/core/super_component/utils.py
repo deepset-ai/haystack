@@ -5,12 +5,14 @@
 from types import UnionType
 from typing import Annotated, Any, get_args, get_origin
 
-from haystack.core.component.types import HAYSTACK_GREEDY_VARIADIC_ANNOTATION, HAYSTACK_VARIADIC_ANNOTATION
+from haystack.core.component.types import (
+    HAYSTACK_GREEDY_VARIADIC_ANNOTATION,
+    HAYSTACK_VARIADIC_ANNOTATION,
+    GreedyVariadic,
+    Variadic,
+)
+from haystack.core.component.types import _delegate_default as _delegate_default
 from haystack.utils.type_serialization import _build_pep604_union_type, _is_union_type
-
-
-class _delegate_default:
-    """Custom object for delegating filling of default values to the underlying components."""
 
 
 def _is_compatible(
@@ -165,8 +167,17 @@ def _is_variadic_type(t: type | UnionType) -> bool:
     origin = get_origin(t)
     if origin is Annotated:
         args = get_args(t)
-        return len(args) >= 2 and args[1] in (HAYSTACK_VARIADIC_ANNOTATION, HAYSTACK_GREEDY_VARIADIC_ANNOTATION)  # noqa: PLR2004
+        return len(args) >= 2 and args[1] in (HAYSTACK_VARIADIC_ANNOTATION, HAYSTACK_GREEDY_VARIADIC_ANNOTATION)
     return False
+
+
+def _wrap_variadic_type(t: Any, annotation: str) -> Any:
+    """Wrap `t` in Variadic[t] or GreedyVariadic[t] matching `annotation`."""
+    if annotation == HAYSTACK_GREEDY_VARIADIC_ANNOTATION:
+        return GreedyVariadic[t]
+    if annotation == HAYSTACK_VARIADIC_ANNOTATION:
+        return Variadic[t]
+    return t
 
 
 def _unwrap_variadics(t: type | UnionType, recursive: bool) -> type | UnionType:

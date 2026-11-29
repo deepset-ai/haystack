@@ -13,7 +13,7 @@ from pandas import DataFrame
 
 from haystack import Document
 from haystack.core.component import component
-from haystack.core.component.types import GreedyVariadic, InputSocket, OutputSocket, Variadic, _empty
+from haystack.core.component.types import GreedyVariadic, InputSocket, OutputSocket, Variadic, _delegate_default, _empty
 from haystack.core.errors import (
     DeserializationError,
     PipelineConnectError,
@@ -24,8 +24,8 @@ from haystack.core.errors import (
 )
 from haystack.core.pipeline import Pipeline
 from haystack.core.pipeline.base import ComponentPriority, PipelineBase
-from haystack.core.pipeline.component_checks import _NoOutputProduced
-from haystack.core.pipeline.utils import FIFOPriorityQueue
+from haystack.core.pipeline.component_checks import _EmptyVariadic, _NoOutputProduced
+from haystack.core.pipeline.utils import FIFOPriorityQueue, _UnpackedVariadic
 from haystack.core.serialization import DeserializationCallbacks
 from haystack.core.type_utils import ConversionStrategy
 from haystack.dataclasses import ChatMessage
@@ -1193,6 +1193,24 @@ class TestPipelineBase:
         result = PipelineBase._convert_to_internal_format(pipeline_inputs)
         assert result == expected_output
 
+    def test__convert_to_internal_format_unpacked_variadic(self):
+        result = PipelineBase._convert_to_internal_format(
+            {"comp1": {"docs": _UnpackedVariadic(([1], [2]))}, "comp2": {"empty_docs": _UnpackedVariadic(())}}
+        )
+        assert result == {
+            "comp1": {"docs": [{"sender": None, "value": [1]}, {"sender": None, "value": [2]}]},
+            "comp2": {"empty_docs": [{"sender": None, "value": _EmptyVariadic()}]},
+        }
+
+    def test_add_missing_input_defaults_skips_delegate_default(self):
+        sockets = {
+            "regular_delegate": InputSocket(name="regular_delegate", type=str, default_value=_delegate_default),
+            "var_delegate": InputSocket(name="var_delegate", type=Variadic[str], default_value=_delegate_default),
+            "var_real": InputSocket(name="var_real", type=Variadic[str], default_value="fallback"),
+        }
+        defaults = PipelineBase._add_missing_input_defaults({}, sockets)
+        assert defaults == {"var_real": ["fallback"]}
+
     @pytest.mark.parametrize(
         "socket_type,existing_inputs,expected_count",
         [
@@ -1583,6 +1601,29 @@ class TestPipelineBase:
         inputs = {"test_component": {"input1": [{"sender": "sender1", "value": DataFrame({"a": [1, 2], "b": [1, 2]})}]}}
         consumed = PipelineBase._consume_component_inputs("test_component", comp, inputs)
         assert consumed["input1"].equals(DataFrame({"a": [1, 2], "b": [1, 2]}))
+
+    def test__consume_component_inputs_empty_variadic(self):
+        comp = {"input_sockets": {"strings": InputSocket("strings", Variadic[str])}}
+        inputs = {"test_component": {"strings": [{"sender": None, "value": _EmptyVariadic()}]}}
+        consumed = PipelineBase._consume_component_inputs("test_component", comp, inputs)
+        assert consumed == {"strings": []}
+        assert inputs["test_component"] == {"strings": [{"sender": None, "value": _EmptyVariadic()}]}
+
+    def test__consume_component_inputs_empty_variadic_with_sender_value(self):
+        comp = {"input_sockets": {"strings": InputSocket("strings", Variadic[str], senders=["comp1"])}}
+        inputs: dict[str, dict[str, list[dict[str, Any]]]] = {
+            "test_component": {
+                "strings": [{"sender": None, "value": _EmptyVariadic()}, {"sender": "comp1", "value": "hi"}]
+            }
+        }
+        consumed = PipelineBase._consume_component_inputs("test_component", comp, inputs)
+        assert consumed == {"strings": ["hi"]}
+
+    def test__consume_component_inputs_resume_ignores_empty_variadic(self):
+        comp = {"input_sockets": {"strings": InputSocket("strings", Variadic[str])}}
+        inputs = {"test_component": {"strings": [{"sender": None, "value": _EmptyVariadic()}]}}
+        consumed = PipelineBase._consume_component_inputs("test_component", comp, inputs, is_resume=True)
+        assert consumed == {}
 
     @pytest.mark.integration
     def test_find_super_components(self, in_memory_doc_store):
@@ -2903,6 +2944,32 @@ class TestValidateInput:
         inp_socket.wrap_input_in_list = False
         assert comp2.__haystack_input__._sockets_dict == {"numbers": inp_socket}  # type: ignore[attr-defined]
         assert comp2.__haystack_input__._sockets_dict["numbers"].senders == ["comp1"]  # type: ignore[attr-defined]
+
+    def test_validate_unpacked_variadic_rejects_non_variadic(self):
+        pipe = PipelineBase()
+        pipe.add_component("regular", FakeComponent())
+        with pytest.raises(ValueError, match="not a declared variadic socket"):
+            pipe.validate_input(data={"regular": {"input_": _UnpackedVariadic(("a",))}})
+
+    def test_validate_unpacked_variadic_rejects_wrong_greedy_arity(self):
+        greedy_cls = component_class("GreedyComp", input_types={"val": GreedyVariadic[str]})
+        pipe = PipelineBase()
+        pipe.add_component("greedy", greedy_cls())
+        with pytest.raises(ValueError, match="expects a single-element iterable"):
+            pipe.validate_input(data={"greedy": {"val": _UnpackedVariadic(("a", "b"))}})
+
+    def test_validate_unpacked_variadic_rejects_auto_variadic_socket(self):
+        list_sender_cls = component_class("ListSender", output_types={"docs": list[int]})
+        list_receiver_cls = component_class("ListReceiver", input_types={"docs": list[int]})
+        pipe = PipelineBase()
+        pipe.add_component("s1", list_sender_cls())
+        pipe.add_component("s2", list_sender_cls())
+        pipe.add_component("receiver", list_receiver_cls())
+        pipe.connect("s1.docs", "receiver.docs")
+        pipe.connect("s2.docs", "receiver.docs")
+
+        with pytest.raises(ValueError, match="not a declared variadic socket"):
+            pipe.validate_input(data={"receiver": {"docs": _UnpackedVariadic(([1],))}})
 
 
 class TestFindComponentsBlockingPipeline:

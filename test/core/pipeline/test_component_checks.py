@@ -9,6 +9,7 @@ from pandas import DataFrame
 
 from haystack.core.component.types import GreedyVariadic, InputSocket, OutputSocket, Variadic
 from haystack.core.pipeline.component_checks import (
+    _EmptyVariadic,
     _NoOutputProduced,
     all_predecessors_executed,
     all_socket_predecessors_executed,
@@ -478,6 +479,10 @@ class TestSocketInputReceived:
         """Empty list: no input received."""
         assert any_socket_input_received([]) is False
 
+    def test_any_socket_input_received_with_empty_variadic(self):
+        socket_inputs = [{"sender": None, "value": _EmptyVariadic()}]
+        assert any_socket_input_received(socket_inputs) is True
+
 
 class TestNoOutputProduced:
     """The marker reaches a pipeline snapshot, so it has to survive serialization."""
@@ -492,6 +497,18 @@ class TestNoOutputProduced:
         restored = _deserialize_value_with_schema(_serialize_value_with_schema({"value": _NoOutputProduced()}))
 
         assert isinstance(restored["value"], _NoOutputProduced)
+
+
+class TestEmptyVariadic:
+    def test_markers_are_interchangeable_and_distinct_from_no_output(self):
+        assert _EmptyVariadic() == _EmptyVariadic()
+        assert len({_EmptyVariadic(), _EmptyVariadic()}) == 1
+        assert _EmptyVariadic() != _NoOutputProduced()
+
+    def test_the_marker_survives_serialization(self):
+        restored = _deserialize_value_with_schema(_serialize_value_with_schema({"value": _EmptyVariadic()}))
+
+        assert isinstance(restored["value"], _EmptyVariadic)
 
 
 class TestLazyVariadicSocket:
@@ -559,6 +576,10 @@ class TestSocketInputCompletion:
         """No inputs at all means the socket is incomplete."""
         assert has_socket_received_all_inputs(regular_socket, []) is False
 
+    def test_regular_socket_incomplete_with_empty_variadic(self, regular_socket):
+        inputs = [{"sender": None, "value": _EmptyVariadic()}]
+        assert has_socket_received_all_inputs(regular_socket, inputs) is False
+
     def test_lazy_variadic_socket_all_inputs(self, lazy_variadic_socket):
         """Lazy variadic socket is complete only if all senders have produced valid outputs."""
         inputs = [{"sender": "component1", "value": 42}, {"sender": "component2", "value": 43}]
@@ -588,6 +609,14 @@ class TestSocketInputCompletion:
         """All _NoOutputProduced() means the greedy socket is not complete."""
         inputs = [{"sender": "component1", "value": _NoOutputProduced()}]
         assert has_socket_received_all_inputs(greedy_variadic_socket, inputs) is False
+
+    def test_greedy_variadic_socket_empty_variadic_not_complete(self, greedy_variadic_socket):
+        inputs = [{"sender": None, "value": _EmptyVariadic()}]
+        assert has_socket_received_all_inputs(greedy_variadic_socket, inputs) is False
+
+    def test_lazy_variadic_socket_empty_variadic_still_waits_for_senders(self, lazy_variadic_socket):
+        inputs = [{"sender": None, "value": _EmptyVariadic()}]
+        assert has_socket_received_all_inputs(lazy_variadic_socket, inputs) is False
 
 
 class TestPredecessorExecution:
@@ -657,3 +686,7 @@ class TestGreedySocketReadiness:
         """User input can also trigger readiness for a greedy variadic socket."""
         inputs = {"greedy_var": [{"sender": None, "value": 42}]}
         assert is_any_greedy_socket_ready(complex_component, inputs) is True
+
+    def test_greedy_socket_not_ready_with_empty_variadic(self, complex_component):
+        inputs = {"greedy_var": [{"sender": None, "value": _EmptyVariadic()}]}
+        assert is_any_greedy_socket_ready(complex_component, inputs) is False

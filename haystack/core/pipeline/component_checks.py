@@ -2,40 +2,51 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-from typing import Any
+from typing import Any, Self
 
 from haystack.core.component.types import InputSocket
 
 
-class _NoOutputProduced:
+class _StatelessMarker:
+    """
+    Base class for stateless sentinel markers stored in pipeline inputs and snapshots.
+
+    Test for markers with `isinstance(value, ...)`, never with `==`: comparing runs `__eq__` on the value being
+    checked, which for a value such as a DataFrame does not return a bool. Instances carry no state, so instances of
+    the same marker class are interchangeable, and serialize to an empty dict.
+    """
+
+    def __eq__(self, other: object) -> bool:
+        return type(self) is type(other)
+
+    def __hash__(self) -> int:
+        return hash(type(self))
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize the marker. It carries no state, so the payload is empty."""
+        return {}
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Self:  # noqa: ARG003
+        """Deserialize the marker."""
+        return cls()
+
+
+class _NoOutputProduced(_StatelessMarker):
     """
     Marker a socket input holds when its sender ran without producing a value for that socket.
-
-    Test for it with `isinstance(value, _NoOutputProduced)`, never with `==`: comparing runs `__eq__` on the value
-    being checked, which for a value such as a DataFrame does not return a bool. It carries no state, so instances
-    are interchangeable and every one of them means the same thing.
 
     It is serializable because it reaches a pipeline snapshot as part of the pipeline's inputs.
     """
 
-    def __eq__(self, other: object) -> bool:
-        return isinstance(other, _NoOutputProduced)
 
-    def __hash__(self) -> int:
-        return hash(_NoOutputProduced)
+class _EmptyVariadic(_StatelessMarker):
+    """
+    Marker a lazy variadic socket holds when an empty iterable was explicitly supplied from outside the pipeline.
 
-    def to_dict(self) -> dict[str, Any]:
-        """
-        Serialize the marker. It carries no state, so the payload is empty.
-        """
-        return {}
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "_NoOutputProduced":  # noqa: ARG003
-        """
-        Deserialize the marker.
-        """
-        return cls()
+    Distinguishes an explicit empty variadic input (e.g. `SuperComponent.run(strings=[])`) from an unprovided input so
+    the component can run with `[]` once all internal senders have completed.
+    """
 
 
 def can_component_run(component: dict, inputs: dict) -> bool:
@@ -205,7 +216,7 @@ def has_socket_received_all_inputs(socket: InputSocket, socket_inputs: list[dict
     if (
         socket.is_variadic
         and socket.is_greedy
-        and any(not isinstance(sock["value"], _NoOutputProduced) for sock in socket_inputs)
+        and any(not isinstance(sock["value"], (_NoOutputProduced, _EmptyVariadic)) for sock in socket_inputs)
     ):
         return True
 
@@ -214,7 +225,7 @@ def has_socket_received_all_inputs(socket: InputSocket, socket_inputs: list[dict
         return True
 
     # The socket is not variadic and the only expected input is complete.
-    return not socket.is_variadic and not isinstance(socket_inputs[0]["value"], _NoOutputProduced)
+    return not socket.is_variadic and not isinstance(socket_inputs[0]["value"], (_NoOutputProduced, _EmptyVariadic))
 
 
 def all_predecessors_executed(component: dict, inputs: dict) -> bool:
