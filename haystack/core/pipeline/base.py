@@ -1513,7 +1513,8 @@ class PipelineBase:  # noqa: PLW1641
                 # However, when the component is executed directly by calling run(), the default is not wrapped and
                 # is treated as an iterable.
                 # For strings, this would produce ["d", "e", "f", ...] instead of ["default"].
-                if socket.is_variadic:
+                # Auto-variadic list sockets (wrap_input_in_list=False): the default already matches the list type.
+                if socket.is_variadic and socket.wrap_input_in_list:
                     component_inputs[name] = [socket.default_value]
                 else:
                     component_inputs[name] = socket.default_value
