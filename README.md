@@ -118,3 +118,8 @@ Haystack is used by thousands of teams building production AI systems across ind
 
 
 Are you also using Haystack? Open a PR or [tell us your story](https://forms.gle/Mm3G1aEST3GAH2rn8)
+
+
+## FAQ
+
+See [Discussions](https://github.com/deepset-ai/haystack/discussions) for questions.
