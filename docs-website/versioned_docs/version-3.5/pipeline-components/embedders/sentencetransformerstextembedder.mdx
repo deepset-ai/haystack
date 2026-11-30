@@ -50,6 +50,8 @@ See the original models in the Sentence Transformers [documentation](https://www
 Nowadays, most of the models in the [Massive Text Embedding Benchmark (MTEB) Leaderboard](https://huggingface.co/spaces/mteb/leaderboard) are compatible with Sentence Transformers.
 You can look for compatibility in the model card: [an example related to BGE models](https://huggingface.co/BAAI/bge-large-en-v1.5#using-sentence-transformers).
 
+For German retrieval with [`hyper3labs/hyper3-embed-deu`](https://huggingface.co/hyper3labs/hyper3-embed-deu#dense-embeddings), pass `encode_kwargs={"prompt_name": "query"}` to apply the model's search instruction. Load its custom code with `trust_remote_code=True` and pin `revision` to a model commit.
+
 ### Instructions
 
 Some recent models that you can find in MTEB require prepending the text with an instruction to work better for retrieval.
