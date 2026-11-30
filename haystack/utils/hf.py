@@ -14,6 +14,29 @@ with LazyImport(message="Run 'pip install \"transformers[torch]\"'") as torch_im
 logger = logging.getLogger(__name__)
 
 
+def _serialize_hf_value(value: Any) -> Any:
+    if isinstance(value, torch.dtype):
+        return str(value)
+    if isinstance(value, dict):
+        return {key: _serialize_hf_value(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_serialize_hf_value(item) for item in value]
+    return value
+
+
+def _deserialize_hf_value(value: Any) -> Any:
+    if isinstance(value, str) and value.startswith("torch."):
+        dtype_str = value.split(".")[1]
+        dtype = getattr(torch, dtype_str, None)
+        if isinstance(dtype, torch.dtype):
+            return dtype
+    if isinstance(value, dict):
+        return {key: _deserialize_hf_value(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_deserialize_hf_value(item) for item in value]
+    return value
+
+
 def serialize_hf_model_kwargs(kwargs: dict[str, Any]) -> None:
     """
     Recursively serialize HuggingFace specific model keyword arguments in-place to make them JSON serializable.
@@ -22,13 +45,8 @@ def serialize_hf_model_kwargs(kwargs: dict[str, Any]) -> None:
     """
     torch_import.check()
 
-    for k, v in kwargs.items():
-        # torch.dtype
-        if isinstance(v, torch.dtype):
-            kwargs[k] = str(v)
-
-        if isinstance(v, dict):
-            serialize_hf_model_kwargs(v)
+    for key, value in kwargs.items():
+        kwargs[key] = _serialize_hf_value(value)
 
 
 def deserialize_hf_model_kwargs(kwargs: dict[str, Any]) -> None:
@@ -39,16 +57,8 @@ def deserialize_hf_model_kwargs(kwargs: dict[str, Any]) -> None:
     """
     torch_import.check()
 
-    for k, v in kwargs.items():
-        # torch.dtype
-        if isinstance(v, str) and v.startswith("torch."):
-            dtype_str = v.split(".")[1]
-            dtype = getattr(torch, dtype_str, None)
-            if dtype is not None and isinstance(dtype, torch.dtype):
-                kwargs[k] = dtype
-
-        if isinstance(v, dict):
-            deserialize_hf_model_kwargs(v)
+    for key, value in kwargs.items():
+        kwargs[key] = _deserialize_hf_value(value)
 
 
 def convert_message_to_hf_format(message: ChatMessage) -> dict[str, Any]:

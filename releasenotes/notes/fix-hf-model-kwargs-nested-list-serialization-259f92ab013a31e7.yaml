@@ -1,0 +1,4 @@
+---
+fixes:
+  - |
+    Fix ``serialize_hf_model_kwargs`` and ``deserialize_hf_model_kwargs`` to handle ``torch.dtype`` values nested inside lists. Previously, model keyword arguments such as ``{"dtypes": [torch.float16]}`` kept a ``torch.dtype`` in the list after serialization, so saving the configuration as JSON raised a ``TypeError``. Lists are now serialized to strings and restored to ``torch.dtype`` objects on deserialization.
