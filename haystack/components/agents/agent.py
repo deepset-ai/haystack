@@ -113,9 +113,9 @@ _INTERNAL_STATE_KEYS: dict[str, dict[str, Any]] = {
 }
 
 
-class _StateInputOmitted:
+class _InputOmitted:
     """
-    Sentinel used as the default for optional Agent state input sockets.
+    Sentinel used as the default for optional Agent state and prompt variable input sockets.
 
     When the pipeline supplies this default, the Agent excludes the corresponding
     key from its run inputs. Explicitly provided values, including `None`, are preserved.
@@ -596,7 +596,7 @@ class Agent:
             output_types[param] = config["type"]
             # Run-metadata keys are populated by the Agent itself and exposed as outputs only, not inputs.
             if param not in self._run_method_params and param not in _RUN_METADATA_STATE_KEYS:
-                component.set_input_type(self, name=param, type=config["type"], default=_StateInputOmitted)
+                component.set_input_type(self, name=param, type=config["type"], default=_InputOmitted)
         component.set_output_types(self, **output_types)
 
         # --- Prompt builders ---
@@ -663,7 +663,9 @@ class Agent:
             if required_variables == "*" or (isinstance(required_variables, list) and var_name in required_variables):
                 component.set_input_type(self, name=var_name, type=Any)
             else:
-                component.set_input_type(self, name=var_name, type=Any, default=None)
+                # Use the sentinel so a variable the Pipeline did not provide is left out of the prompt variables,
+                # as when calling `run` directly, instead of being rendered as "None".
+                component.set_input_type(self, name=var_name, type=Any, default=_InputOmitted)
 
     def warm_up(self) -> None:
         """Warm up the tools, hooks, and the underlying chat generator."""
@@ -957,7 +959,7 @@ class Agent:
               meeting an exit condition), or a custom reason a hook supplied through the `stop_run` state key.
             - Additional keys from `state_schema` passed as inputs or set during the run.
         """
-        kwargs = {key: value for key, value in kwargs.items() if value is not _StateInputOmitted}
+        kwargs = {key: value for key, value in kwargs.items() if value is not _InputOmitted}
         agent_inputs = {"messages": messages, "streaming_callback": streaming_callback, **kwargs}
         self.warm_up()
         # warm up tools passed at runtime
@@ -1054,7 +1056,7 @@ class Agent:
               meeting an exit condition), or a custom reason a hook supplied through the `stop_run` state key.
             - Additional keys from `state_schema` passed as inputs or set during the run.
         """
-        kwargs = {key: value for key, value in kwargs.items() if value is not _StateInputOmitted}
+        kwargs = {key: value for key, value in kwargs.items() if value is not _InputOmitted}
         agent_inputs = {"messages": messages, "streaming_callback": streaming_callback, **kwargs}
         await self.warm_up_async()
         # warm up tools passed at runtime
