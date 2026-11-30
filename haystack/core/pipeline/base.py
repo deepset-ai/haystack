@@ -1588,31 +1588,32 @@ class PipelineBase:  # noqa: PLW1641
         return component_name, topological_sort
 
     def _find_components_blocking_pipeline(
-        self, priority_queue: FIFOPriorityQueue, component_visits: dict[str, int], inputs: InputsType
+        self, component_visits: dict[str, int], inputs: InputsType
     ) -> tuple[list[str], list[str]]:
         """
         Finds the components that are most likely blocking the pipeline execution.
+
+        Assumes every component in the pipeline is blocked.
 
         :returns:
             The list of component names that are most likely blocking the pipeline execution and their corresponding
             component types.
         """
-        # 1. Go through all components in priority queue (should all be blocked at this point)
-        comps_in_queue: list[str] = [comp_name for _, _, comp_name in priority_queue._queue]
+        # 1. Go through all components in the pipeline (all blocked at this point)
+        all_comps: list[str] = list(self.graph.nodes)
 
         # 2. Check which components have entries in inputs.
         comps_with_inputs = []
-        for comp_name in comps_in_queue:
+        for comp_name in all_comps:
             # If component has non-empty inputs and is blocked it means that the component is waiting for more inputs
             # to run, so it could be blocking the pipeline.
             if inputs.get(comp_name):
                 comps_with_inputs.append(comp_name)
 
-        # If there are no components with any inputs we fallback to checking all components in the queue.
-        # This isn't always ideal since already executed components can also be in the queue at this point also
-        # with blocked priority.
+        # If there are no components with any inputs we fallback to checking all components.
+        # This isn't always ideal since already executed components are also blocked at this point.
         if not comps_with_inputs:
-            comps_with_inputs = comps_in_queue
+            comps_with_inputs = all_comps
 
         # 3. Only keep components with the lowest number of visits. Mostly needed to handle the fallback case if no
         #    components with inputs are found.
