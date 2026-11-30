@@ -234,7 +234,8 @@ class TestHTMLToDocument:
 
         assert doc.content == default_doc.content
         assert doc.meta["file_path"] == "what_is_haystack.html"
-        assert doc.meta["title"] == "What is Haystack? | Haystack"
+        # Some Trafilatura versions strip the " | Haystack" site name suffix from the title.
+        assert doc.meta["title"].startswith("What is Haystack?")
         assert doc.meta["description"].startswith("Haystack is an open source Python framework")
         assert doc.meta["sitename"] == "Haystack"
         assert "author" not in doc.meta
@@ -270,7 +271,8 @@ class TestHTMLToDocument:
 
         doc = converter.run(sources=[stream])["documents"][0]
 
-        assert doc.meta["title"] == "What is Haystack? | Haystack"
+        # Some Trafilatura versions strip the " | Haystack" site name suffix from the title.
+        assert doc.meta["title"].startswith("What is Haystack?")
 
     @pytest.mark.parametrize(
         "mock_kwargs", [{"side_effect": ValueError("broken page")}, {"return_value": None}], ids=["error", "none"]
