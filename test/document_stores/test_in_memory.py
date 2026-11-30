@@ -993,6 +993,27 @@ class TestMemoryDocumentStore(
 
         assert counts == {"tags": 3, "source": 2}
 
+    def test_count_unique_metadata_by_filter_keeps_int_float_bool_distinct(
+        self, document_store: InMemoryDocumentStore
+    ) -> None:
+        """Count int 1, float 1.0, bool True, and str '1' as distinct unique metadata values."""
+        document_store.write_documents(
+            [
+                Document(content="a", meta={"page": 1}),
+                Document(content="b", meta={"page": 1.0}),
+                Document(content="c", meta={"page": True}),
+                Document(content="d", meta={"page": "1"}),
+                Document(content="e", meta={"page": 1}),
+            ]
+        )
+
+        counts = document_store.count_unique_metadata_by_filter(filters={}, metadata_fields=["page"])
+        assert counts == {"page": 4}
+
+        values, total = document_store.get_metadata_field_unique_values(metadata_field="page", size=100)
+        assert total == counts["page"]
+        assert len(values) == 4
+
     def test_get_metadata_field_unique_values_with_composite_metadata(
         self, document_store: InMemoryDocumentStore, documents_with_composite_metadata: list[Document]
     ) -> None:
