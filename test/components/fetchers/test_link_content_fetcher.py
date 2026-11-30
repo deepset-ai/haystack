@@ -92,6 +92,28 @@ class TestLinkContentFetcher:
             "follow_redirects": True,
         }
 
+    def test_the_timeout_does_not_cover_the_wait_for_a_pool_slot(self):
+        """A plain number in httpx times every dimension, pool included.
+
+        The default pool holds 100 connections. Once a batch is larger than
+        that, the extra requests wait inside the client, that wait is charged
+        against the same few seconds meant for the request itself, and healthy
+        URLs fail with ``httpx.PoolTimeout`` before they are ever sent.
+        """
+        fetcher = LinkContentFetcher(timeout=3)
+
+        timeout = httpx.Timeout(fetcher._build_client_kwargs()["timeout"])
+
+        assert timeout.pool is None
+        assert (timeout.connect, timeout.read, timeout.write) == (3, 3, 3)
+
+    def test_an_explicit_timeout_object_is_not_rewritten(self):
+        explicit = httpx.Timeout(5, pool=1)
+
+        fetcher = LinkContentFetcher(client_kwargs={"timeout": explicit})
+
+        assert fetcher._build_client_kwargs()["timeout"] is explicit
+
     def test_run_text(self):
         """Test fetching text content"""
         correct_response = b"Example test response"
@@ -573,7 +595,7 @@ class TestLinkContentFetcherAsync:
             _ = (await fetcher.run_async(urls=["https://example.com"]))["streams"]
 
             AsyncClientMock.assert_called_once_with(
-                headers={"X-Client-Default": "client-value"}, timeout=3, follow_redirects=True
+                headers={"X-Client-Default": "client-value"}, timeout=httpx.Timeout(3, pool=None), follow_redirects=True
             )
             assert aclient.get.await_count == 1
             sent_headers = aclient.get.call_args.kwargs["headers"]

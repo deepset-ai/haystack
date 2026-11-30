@@ -207,6 +207,17 @@ class LinkContentFetcher:
         """
         client_kwargs = {**self.client_kwargs}
 
+        # A bare number means "this many seconds for every timeout dimension",
+        # and one of those dimensions is the wait for a free connection in the
+        # pool. With the default 100-connection pool, anything beyond 100
+        # concurrent URLs charges that queueing time to the same few seconds
+        # meant for the request, and healthy URLs come back as
+        # httpx.PoolTimeout before they are ever sent. Keep the per-request
+        # limits the caller asked for and leave the pool wait unbounded.
+        timeout = client_kwargs.get("timeout")
+        if isinstance(timeout, (int, float)):
+            client_kwargs["timeout"] = httpx.Timeout(timeout, pool=None)
+
         # Optional HTTP/2 support
         if self.http2:
             try:

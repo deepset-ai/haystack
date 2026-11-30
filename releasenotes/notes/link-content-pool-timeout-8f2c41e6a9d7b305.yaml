@@ -1,0 +1,7 @@
+---
+fixes:
+  - |
+    ``LinkContentFetcher.run_async`` no longer drops healthy URLs when given more than 100 of them. The request
+    timeout also covered the wait for a free connection in the HTTP client's pool, so URLs beyond the pool size
+    failed with ``httpx.PoolTimeout`` before they were sent. The pool wait is now exempt from the timeout, while the
+    per-request limits stay as configured.
