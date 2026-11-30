@@ -249,12 +249,10 @@ class TestCore:
         assert args["city"] == "Paris"
         assert args["state"] is state
 
-    def test_inject_state_args_does_not_deepcopy_non_picklable_state_values(self):
-        # Regression: `_inject_state_args` must read live state via `state.data`
-        # (not `state.get`, which deepcopies), so non-picklable values such as
-        # locks, DB connections, open files, or generators survive the hop into
-        # the tool. See AGENTS.md: "Read live Haystack State resources via
-        # state.data.get(...) or state.data[...] - avoids deep-copy bugs".
+    def test_inject_state_args_falls_back_to_live_value_when_deepcopy_fails(self):
+        # Regression: when a state value cannot be deepcopied (locks, DB connections,
+        # open files, generators), `_inject_state_args` must fall back to the live
+        # reference instead of raising TypeError from argument injection.
         import threading
 
         lock = threading.Lock()
@@ -273,13 +271,13 @@ class TestCore:
 
         args = _inject_state_args(tool=tool, llm_args={}, state=state)
 
-        # Identity check, not equality: the injected value must be the live object,
-        # not a copy. Before the fix this raised TypeError from deepcopy.
+        # The injected value must be the live lock, not a copy.
         assert args["resource"] is lock
 
-    def test_inject_state_args_injects_live_state_value_without_copy(self):
-        # The injected argument must be the same object held in state, so tools
-        # that read large shared structures do not pay a per-call deepcopy.
+    def test_inject_state_args_deepcopies_picklable_values(self):
+        # Picklable values (the common case) must be deepcopied so that tools
+        # which mutate their arguments as scratch space do not alter State
+        # unless they declare `outputs_to_state`.
         docs = [Document(content="a"), Document(content="b")]
 
         def tool_using_docs(documents) -> int:
@@ -296,7 +294,35 @@ class TestCore:
 
         args = _inject_state_args(tool=tool, llm_args={}, state=state)
 
-        assert args["documents"] is docs
+        # The injected list must be a deepcopy, not the live State list.
+        assert args["documents"] is not docs
+        assert args["documents"] == docs
+
+    def test_inject_state_args_tool_mutation_does_not_leak_into_state(self):
+        # A tool that mutates its argument in place must not change the value
+        # held in State when it has not declared `outputs_to_state`.
+        docs = [Document(content="a"), Document(content="b"), Document(content="c")]
+
+        def newest(documents) -> str:
+            documents.sort(key=lambda d: d.content, reverse=True)
+            top = documents.pop(0)
+            return top.content
+
+        tool = Tool(
+            name="newest",
+            description="Returns the newest document and mutates its input list.",
+            parameters={"type": "object", "properties": {}},
+            function=newest,
+            inputs_from_state={"docs": "documents"},
+        )
+        state = State(schema={"docs": {"type": list[Document]}}, data={"docs": docs})
+
+        args = _inject_state_args(tool=tool, llm_args={}, state=state)
+        # Simulate the tool mutating its argument.
+        tool.function(**args)
+
+        # State must be untouched - the tool did not declare outputs_to_state.
+        assert [d.content for d in state.data["docs"]] == ["a", "b", "c"]
 
 
 class TestRunTool:

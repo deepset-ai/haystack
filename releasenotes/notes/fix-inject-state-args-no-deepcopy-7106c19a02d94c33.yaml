@@ -1,10 +1,18 @@
 ---
+upgrade:
+  - |
+    Tools declared via ``inputs_from_state`` whose state value cannot be
+    ``deepcopy``'d (for example a lock, a database connection, an open file, or
+    a generator) now receive the live object instead of raising ``TypeError``
+    at argument injection. Deepcopyable values are still passed by deep copy,
+    so tools that mutate their arguments do not alter ``State`` unless they
+    declare ``outputs_to_state``. Tools that rely on sharing a non-picklable
+    handle via ``inputs_from_state`` should treat the injected value as shared
+    across concurrent tool calls.
 fixes:
   - |
     Fixed ``Agent`` crashing with a ``TypeError`` when a tool declared via
     ``inputs_from_state`` receives a non-deepcopyable value from ``State``
     (for example a lock, a database connection, an open file, or a generator).
-    ``_inject_state_args`` now reads state through ``state.data.get(...)``
-    instead of ``state.get(...)``, matching the invariant documented in
-    ``AGENTS.md`` and avoiding a per-call ``deepcopy`` on every tool
-    invocation.
+    ``_inject_state_args`` now falls back to the live value when ``deepcopy``
+    raises, while preserving the deepcopy for all other values.
