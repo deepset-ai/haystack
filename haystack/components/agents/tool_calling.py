@@ -70,6 +70,17 @@ def _merge_tool_outputs_into_state(tool: Tool, result: Any, state: State) -> Non
     :raises RuntimeError: If writing an output value into the state fails.
     """
     if not isinstance(result, dict):
+        # Non-dict result can still be used by entries without a source (whole result)
+        for state_key, config in (tool.outputs_to_state or {}).items():
+            source_key = config.get("source", None)
+            if source_key:
+                # Need source_key but result isn't a dict - skip
+                continue
+            # No source -> use whole result, even if non-dict
+            try:
+                state.set(state_key, result, handler_override=config.get("handler"))
+            except Exception as e:
+                raise RuntimeError(f"Tool '{tool.name}': failed to merge outputs into state. {e}") from e
         return
 
     for state_key, config in (tool.outputs_to_state or {}).items():
