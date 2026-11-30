@@ -31,8 +31,10 @@ Each time it runs, the hook checks the messages it hasn't checked yet: user and 
 Every entity type the hook finds maps to an action, and a message gets the strictest action among its entities:
 
 - `"redact"` (default): Each entity is replaced with a placeholder such as `<PERSON>`.
-- `"block"`: The message's text is replaced with `block_message`, and the model is told which entity types were found and not to ask for or repeat them. The Agent's final reply gets `block_message` alone.
+- `"block"`: The message's text is replaced with `block_message`, followed by a note telling the model which entity types were found and not to ask for or repeat them. The Agent's final reply gets `block_message` alone, since it goes to the user.
 - `"stop"`: The message is redacted and the run stops before the next LLM call, with `exit_reason` set to `"pii_detected"`.
+
+The hook rewrites messages in place and never adds messages to the conversation.
 
 ## Where to register it
 
@@ -60,8 +62,8 @@ hooks = {
 | `score_threshold` | `0.35` | Minimum confidence score (0–1) for a detected entity to count. |
 | `entity_score_thresholds` | `None` | Per-entity-type thresholds that override `score_threshold`, for example `{"PERSON": 0.6}` to ignore low-confidence name matches. |
 | `entity_actions` | `None` | Per-entity-type actions, one of `"redact"`, `"block"`, or `"stop"`, for example `{"CREDIT_CARD": "block"}`. Entity types not listed are redacted. |
-| `on_error` | `"block"` | What to do with a message when Presidio fails to check it: `"block"` replaces it with `block_message`, `"stop"` also stops the run, and `"pass"` leaves it unchanged, which can let PII through. |
-| `block_message` | `"[This message was removed because it contained sensitive information.]"` | The text that replaces the text of a blocked message. |
+| `on_error` | `"block"` | What to do with a message when Presidio fails to check it: `"block"` replaces it with `block_message` and a note for the model, `"stop"` also stops the run, and `"pass"` leaves it unchanged, which can let PII through. |
+| `block_message` | `"[This message was removed because it contained sensitive information.]"` | The text that replaces the text of a blocked message. Except in the Agent's final reply, a note for the model follows it. |
 | `models` | `None` | Advanced override: spaCy model configurations, for example `[{"lang_code": "fr", "model_name": "fr_core_news_md"}]`. If `None`, the model is selected based on `language`. |
 
 The hook loads the spaCy model when the Agent warms up. A typo in an entity type in `entities`, `entity_score_thresholds`, or `entity_actions` raises a `ValueError` at that point.
