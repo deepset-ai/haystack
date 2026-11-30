@@ -1,0 +1,7 @@
+---
+fixes:
+  - |
+    ``OpenAIChatGenerator`` now works with tools on ``gpt-6.1-terra``. Over the Chat Completions API, this model
+    accepts tools only with ``reasoning_effort="none"`` and returned HTTP 400 otherwise. When a request to it
+    includes tools and ``generation_kwargs`` doesn't set ``reasoning_effort``, ``OpenAIChatGenerator`` now sends
+    ``reasoning_effort="none"``.
