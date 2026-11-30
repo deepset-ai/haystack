@@ -200,6 +200,13 @@ class InMemoryDocumentStore:
         self.bm25_algorithm = bm25_algorithm
         self.bm25_algorithm_inst = self._dispatch_bm25()
         self.bm25_parameters = bm25_parameters or {}
+
+        _VALID_EMBEDDING_SIMILARITY_FUNCTIONS = ("dot_product", "cosine")
+        if embedding_similarity_function not in _VALID_EMBEDDING_SIMILARITY_FUNCTIONS:
+            raise ValueError(
+                f"Embedding similarity function '{embedding_similarity_function}' is not supported. "
+                f"Supported functions are: {_VALID_EMBEDDING_SIMILARITY_FUNCTIONS}"
+            )
         self.embedding_similarity_function = embedding_similarity_function
 
         # keep track of whether we own the executor if we created it we must also clean it up
