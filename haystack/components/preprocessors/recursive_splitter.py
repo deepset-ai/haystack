@@ -161,8 +161,9 @@ class RecursiveDocumentSplitter:
         return SentenceSplitter(**sentence_splitter_params)
 
     def _tokenize(self, text: str) -> tuple["tiktoken.Encoding", list[int]]:
+        """Return the tokenizer and the ordinary token IDs for the text."""
         tokenizer = self.tiktoken_tokenizer
-        assert tokenizer is not None
+        assert tokenizer is not None  # warm_up() initializes the tokenizer before token processing.
         return tokenizer, tokenizer.encode_ordinary(text)
 
     def _split_chunk(self, current_chunk: str, *, overlap_length: int) -> tuple[str, str]:
@@ -336,8 +337,7 @@ class RecursiveDocumentSplitter:
         if self.split_units == "char":
             return len(text)
         # token
-        # at this point we know that the tokenizer is already initialized
-        return len(self.tiktoken_tokenizer.encode_ordinary(text))  # type: ignore
+        return len(self._tokenize(text)[1])
 
     def _chunk_text(self, text: str) -> list[str]:
         """
