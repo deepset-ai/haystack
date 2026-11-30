@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    When the model called a tool the ``Agent`` doesn't have, the error result was sent back to the model but never
+    passed to the ``streaming_callback``, and a step where every call named an unknown tool streamed no
+    ``tool_call_results`` chunk at all. These error results are now streamed like any other tool result.
