@@ -270,19 +270,11 @@ class TestPPTXToDocument:
 
     def test_include_speaker_notes(self):
         # Notes are added after the slide text, on the same page, so the number of pages stays the same.
-        converter = PPTXToDocument(
-            link_format="markdown",
-            include_speaker_notes=True,
-        )
+        converter = PPTXToDocument(link_format="markdown", include_speaker_notes=True)
         documents = converter.run(sources=[_pptx_with_speaker_notes()])["documents"]
 
         assert len(documents) == 1
-        assert documents[0].content == (
-            "Q3 Results\n"
-            "Revenue grew 18%.\n"
-            "[Report](https://example.com)"
-            "\fThanks"
-        )
+        assert documents[0].content == ("Q3 Results\nRevenue grew 18%.\n[Report](https://example.com)\fThanks")
 
     def test_include_speaker_notes_with_empty_notes(self, test_files_path):
         # sample_pptx.pptx has notes slides whose notes are empty, so the output must not change.
