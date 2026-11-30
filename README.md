@@ -147,7 +147,7 @@
 | haystack/core/component/types.py                                           |       42 |        3 |     93% |     88-90 |
 | haystack/core/errors.py                                                    |       72 |       10 |     86% |60-67, 127, 142-144, 151-153, 166 |
 | haystack/core/pipeline/\_\_init\_\_.py                                     |        2 |        0 |    100% |           |
-| haystack/core/pipeline/base.py                                             |      653 |       30 |     95% |283-284, 288, 503, 723, 760-770, 960, 1028, 1614, 1781, 1785, 1842-1848, 1860-1868 |
+| haystack/core/pipeline/base.py                                             |      653 |       30 |     95% |283-284, 288, 503, 723, 760-770, 960, 1028, 1615, 1782, 1786, 1843-1849, 1861-1869 |
 | haystack/core/pipeline/breakpoint.py                                       |      110 |       11 |     90% |52, 71, 90, 98, 125-130, 198 |
 | haystack/core/pipeline/component\_checks.py                                |       66 |        0 |    100% |           |
 | haystack/core/pipeline/descriptions.py                                     |        6 |        0 |    100% |           |
