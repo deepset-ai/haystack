@@ -72,6 +72,29 @@ class ListChatMessageAcceptor:
 
 
 @component
+class OptionalListStrAcceptor:
+    @component.output_types(result=list[str] | None)
+    def run(self, query: str, texts: list[str] | None = None) -> dict[str, list[str] | None]:
+        return {"result": texts}
+
+
+@component
+class SilentRouter:
+    @component.output_types(left=str, right=str)
+    def run(self) -> dict[str, str]:
+        return {}
+
+
+def _pipeline_with_unfed_auto_variadic_input() -> Pipeline:
+    p = Pipeline()
+    p.add_component("router", SilentRouter())
+    p.add_component("receiver", OptionalListStrAcceptor())
+    p.connect("router.left", "receiver.texts")
+    p.connect("router.right", "receiver.texts")
+    return p
+
+
+@component
 class WrongOutput:
     @component.output_types(output=str)
     def run(self, value: str) -> dict[str, str]:
@@ -493,6 +516,16 @@ class TestPipeline:
         p.connect("list_producer.messages", "receiver.messages")
         result = p.run({})
         assert [m.text for m in result["receiver"]["result"]] == ["hello", "world", "!"]
+
+    def test_run_auto_variadic_input_with_no_sender_output_gets_default(self):
+        """An auto-joined list input that no sender feeds gets its own default, not the default wrapped in a list."""
+        result = _pipeline_with_unfed_auto_variadic_input().run({"receiver": {"query": "q"}})
+        assert result["receiver"]["result"] is None
+
+    @pytest.mark.asyncio
+    async def test_run_async_auto_variadic_input_with_no_sender_output_gets_default(self):
+        result = await _pipeline_with_unfed_auto_variadic_input().run_async({"receiver": {"query": "q"}})
+        assert result["receiver"]["result"] is None
 
     def test_connect_rejects_list_of_documents_to_single_document(self):
         @component
