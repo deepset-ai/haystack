@@ -65,7 +65,7 @@
             <a id="nextFileLink" class="nav" href="z_fd3f9c8f3e4c697c___init___py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.17.5">coverage.py v7.17.5</a>,
-            created at 2026-11-30 14:44 +0000
+            created at 2026-12-01 10:19 +0000
         </p>
         <aside class="hidden">
             <button type="button" class="button_next_chunk" data-shortcut="j"></button>
@@ -826,7 +826,7 @@
     <p class="run"><span class="n"><a id="t744" href="#t744">744</a></span><span class="t">        <span class="key">for</span> <span class="nam">field</span> <span class="key">in</span> <span class="nam">metadata_fields</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t745" href="#t745">745</a></span><span class="t">            <span class="nam">key</span> <span class="op">=</span> <span class="nam">field</span><span class="op">.</span><span class="nam">removeprefix</span><span class="op">(</span><span class="str">&quot;meta.&quot;</span><span class="op">)</span> <span class="key">if</span> <span class="nam">field</span><span class="op">.</span><span class="nam">startswith</span><span class="op">(</span><span class="str">&quot;meta.&quot;</span><span class="op">)</span> <span class="key">else</span> <span class="nam">field</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t746" href="#t746">746</a></span><span class="t">            <span class="nam">values</span> <span class="op">=</span> <span class="op">{</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run run2"><span class="n"><a id="t747" href="#t747">747</a></span><span class="t">                <span class="nam">_make_metadata_value_hashable</span><span class="op">(</span><span class="nam">doc</span><span class="op">.</span><span class="nam">meta</span><span class="op">.</span><span class="nam">get</span><span class="op">(</span><span class="nam">key</span><span class="op">)</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run run2"><span class="n"><a id="t747" href="#t747">747</a></span><span class="t">                <span class="op">(</span><span class="nam">type</span><span class="op">(</span><span class="nam">doc</span><span class="op">.</span><span class="nam">meta</span><span class="op">[</span><span class="nam">key</span><span class="op">]</span><span class="op">)</span><span class="op">.</span><span class="nam">__name__</span><span class="op">,</span> <span class="nam">_make_metadata_value_hashable</span><span class="op">(</span><span class="nam">doc</span><span class="op">.</span><span class="nam">meta</span><span class="op">[</span><span class="nam">key</span><span class="op">]</span><span class="op">)</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t748" href="#t748">748</a></span><span class="t">                <span class="key">for</span> <span class="nam">doc</span> <span class="key">in</span> <span class="nam">docs</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t749" href="#t749">749</a></span><span class="t">                <span class="key">if</span> <span class="nam">key</span> <span class="key">in</span> <span class="nam">doc</span><span class="op">.</span><span class="nam">meta</span> <span class="key">and</span> <span class="nam">doc</span><span class="op">.</span><span class="nam">meta</span><span class="op">[</span><span class="nam">key</span><span class="op">]</span> <span class="key">is</span> <span class="key">not</span> <span class="key">None</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t750" href="#t750">750</a></span><span class="t">            <span class="op">}</span>&nbsp;</span><span class="r"></span></p>
@@ -1322,7 +1322,7 @@
             <a class="nav" href="z_fd3f9c8f3e4c697c___init___py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.17.5">coverage.py v7.17.5</a>,
-            created at 2026-11-30 14:44 +0000
+            created at 2026-12-01 10:19 +0000
         </p>
     </div>
 </footer>
