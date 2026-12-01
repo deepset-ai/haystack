@@ -333,6 +333,41 @@ class TestFaithfulnessEvaluator:
         ):
             component.run(questions=["q"], contexts=[["c"]], predicted_answers=["a"])
 
+    def test_run_returns_nan_for_null_statements_without_raising(self, monkeypatch, caplog):
+        monkeypatch.setenv("OPENAI_API_KEY", "test-api-key")
+        component = FaithfulnessEvaluator(raise_on_failure=False)
+
+        def chat_generator_run(self, *args, **kwargs):
+            return {
+                "replies": [ChatMessage.from_assistant('{"statements": null, "statement_scores": null}')]
+            }
+
+        monkeypatch.setattr("haystack.components.evaluators.llm_evaluator.OpenAIChatGenerator.run", chat_generator_run)
+
+        results = component.run(questions=["q"], contexts=[["c"]], predicted_answers=["a"])
+
+        assert results["results"][0]["status"] == "error"
+        assert results["results"][0]["statements"] == []
+        assert math.isnan(results["results"][0]["score"])
+        assert math.isnan(results["score"])
+
+    def test_run_raises_for_null_statements(self, monkeypatch):
+        monkeypatch.setenv("OPENAI_API_KEY", "test-api-key")
+        component = FaithfulnessEvaluator()
+
+        def chat_generator_run(self, *args, **kwargs):
+            return {
+                "replies": [ChatMessage.from_assistant('{"statements": null, "statement_scores": null}')]
+            }
+
+        monkeypatch.setattr("haystack.components.evaluators.llm_evaluator.OpenAIChatGenerator.run", chat_generator_run)
+
+        with pytest.raises(
+            ValueError,
+            match="expected `statements` and `statement_scores` to be lists, got NoneType",
+        ):
+            component.run(questions=["q"], contexts=[["c"]], predicted_answers=["a"])
+
     def test_run_all_failures_returns_nan_and_error_statuses(self, monkeypatch):
         monkeypatch.setenv("OPENAI_API_KEY", "test-api-key")
         component = FaithfulnessEvaluator(raise_on_failure=False)

@@ -215,6 +215,28 @@ class FaithfulnessEvaluator(LLMEvaluator):
 
         # calculate average statement faithfulness score per query
         for idx, res in enumerate(result["results"]):
+            if res is not None and (
+                not isinstance(res["statements"], list) or not isinstance(res["statement_scores"], list)
+            ):
+                # The shared parser only checks that the keys exist, so a valid JSON
+                # reply can still carry a non-list value (e.g. null). Treat it like
+                # any other malformed reply (#13933).
+                value_type = (
+                    type(res["statement_scores"]).__name__
+                    if isinstance(res["statements"], list)
+                    else type(res["statements"]).__name__
+                )
+                if self.raise_on_failure:
+                    raise ValueError(
+                        "FaithfulnessEvaluator expected `statements` and `statement_scores` to be lists, "
+                        f"got {value_type}."
+                    )
+                logger.warning(
+                    "Input {idx}: expected `statements` and `statement_scores` to be lists, got {value_type}.",
+                    idx=idx,
+                    value_type=value_type,
+                )
+                res = None
             if res is not None and len(res["statements"]) != len(res["statement_scores"]):
                 message = (
                     "FaithfulnessEvaluator expected one score per statement, but received "
