@@ -38,6 +38,22 @@ class TestMarkdownToDocument:
             assert "What to build with Haystack" in doc.content
             assert "# git clone https://github.com/deepset-ai/haystack.git" in doc.content
 
+    @pytest.mark.parametrize("br_tag", ["<br>", "<br/>", "<br />", "<BR>"])
+    def test_run_keeps_words_apart_around_br_tags(self, br_tag):
+        markdown = chr(10).join(
+            [
+                "| Role | Duties |",
+                "|---|---|",
+                "| Admin | Create users" + br_tag + "Reset passwords |",
+            ]
+        )
+        converter = MarkdownToDocument()
+
+        documents = converter.run(sources=[ByteStream.from_string(markdown)])["documents"]
+
+        assert "Create users" + chr(10) + "Reset passwords" in documents[0].content
+        assert "usersReset" not in documents[0].content
+
     def test_run_preserves_markdown_table_by_default(self):
         source = ByteStream(data=b"| A | B |\n| --- | --- |\n| one | two |")
         converter = MarkdownToDocument()

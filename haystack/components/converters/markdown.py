@@ -27,6 +27,10 @@ _FRONTMATTER_PATTERN = re.compile(
     r"\A---[ \t]*\r?\n(?P<frontmatter>.*?)^---[ \t]*(?:\r?\n|$)", re.DOTALL | re.MULTILINE
 )
 
+# Matches the common `<br>` spellings so they can be replaced before parsing;
+# see the `run()` method for why (#14022).
+_BR_TAG_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
+
 
 def _render_table_cell_open(tokens: list[Any], idx: int, _options: Any, _env: Any) -> str:
     """Insert a space before every table cell except the first."""
@@ -142,6 +146,13 @@ class MarkdownToDocument:
                 encoding = bytestream.meta.get("encoding", self.encoding)
                 file_content = bytestream.data.decode(encoding)
                 file_content, frontmatter = self._extract_frontmatter(file_content, source)
+                # The commonmark parser renders raw inline HTML as nothing, so a
+                # `<br>` would silently join the words on either side into one
+                # word (e.g. `Create users<br>Reset passwords` becomes
+                # `Create usersReset passwords`, which keyword search can no
+                # longer find). A line break is the closest plain-text
+                # equivalent of `<br>` (#14022).
+                file_content = _BR_TAG_RE.sub("\n", file_content)
                 text = parser.render(file_content)
             except Exception as conversion_e:
                 logger.warning(
