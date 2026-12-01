@@ -433,9 +433,7 @@ class Pipeline(PipelineBase):
                 if priority == ComponentPriority.BLOCKED:
                     if self._is_pipeline_possibly_blocked(current_pipeline_outputs=pipeline_outputs):
                         # Pipeline is most likely blocked (most likely a configuration issue) so we raise a warning.
-                        self._find_components_blocking_pipeline(
-                            priority_queue=priority_queue, component_visits=component_visits, inputs=inputs
-                        )
+                        self._find_components_blocking_pipeline(component_visits=component_visits, inputs=inputs)
                     # We always exit the loop since we cannot run the next component.
                     break
 
@@ -979,9 +977,7 @@ class Pipeline(PipelineBase):
                     if priority == ComponentPriority.BLOCKED and not running_tasks:
                         if self._is_pipeline_possibly_blocked(current_pipeline_outputs=pipeline_outputs):
                             # Pipeline is most likely blocked (most likely a configuration issue) so we raise a warning.
-                            self._find_components_blocking_pipeline(
-                                priority_queue=priority_queue, component_visits=component_visits, inputs=inputs
-                            )
+                            self._find_components_blocking_pipeline(component_visits=component_visits, inputs=inputs)
                         # We always exit the loop since we cannot run the next component.
                         break
 

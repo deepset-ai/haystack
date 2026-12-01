@@ -60,6 +60,11 @@ Creates a CSVToDocument component.
 - **delimiter** (<code>str</code>) – CSV delimiter used when parsing in row mode (passed to `csv.DictReader`).
 - **quotechar** (<code>str</code>) – CSV quote character used when parsing in row mode (passed to `csv.DictReader`).
 
+**Raises:**
+
+- <code>ValueError</code> – If `conversion_mode` is neither `"file"` nor `"row"`, or if `delimiter` or `quotechar`
+  has a length other than one character.
+
 #### run
 
 ```python
@@ -267,6 +272,8 @@ Converts files to FileContent objects.
 **Parameters:**
 
 - **sources** (<code>list\[str | Path | ByteStream\]</code>) – List of file paths or ByteStream objects to convert.
+  For a ByteStream, the file name is taken from `meta["file_name"]`, or else from the base name of
+  `meta["file_path"]`.
 - **extra** (<code>dict\[str, Any\] | list\[dict\[str, Any\]\] | None</code>) – Optional extra information to attach to the FileContent objects. Can be used to store provider-specific
   information.
   To avoid serialization issues, values should be JSON serializable.
@@ -1365,6 +1372,8 @@ print(documents[0].content)
 __init__(
     store_full_path: bool = False,
     link_format: Literal["markdown", "plain", "none"] = "none",
+    *,
+    include_speaker_notes: bool = False
 ) -> None
 ```
 
@@ -1378,6 +1387,9 @@ Create a PPTXToDocument component.
 - `"markdown"`: `[text](url)`
 - `"plain"`: `text (url)`
 - `"none"`: Only the text is extracted, link addresses are ignored.
+- **include_speaker_notes** (<code>bool</code>) – If True, the speaker notes of each slide are added after the text of that slide, on the same page.
+  Links in the notes are formatted according to `link_format`. Slides without notes are not affected.
+  If False, speaker notes are ignored.
 
 #### to_dict
 
