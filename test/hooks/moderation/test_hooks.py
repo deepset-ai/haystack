@@ -40,10 +40,12 @@ def _moderation(scores: dict[str, float] | None = None, flagged: set[str] | None
 
 
 _VIOLENT = _moderation(scores={"violence": 0.9}, flagged={"violence"})
+_BLOCKED = "[This message was removed because content moderation flagged it for: {categories}.]"
+_BLOCKED_VIOLENCE = _BLOCKED.format(categories="violence")
 
 
 def _hook(results: list[Moderation] | Exception, **kwargs: Any) -> OpenAIModerationHook:
-    """Return a warmed-up hook whose sync client returns `results`, or raises it when it is an exception."""
+    """Return a hook whose sync client returns `results`, or raises it when it is an exception."""
     hook = OpenAIModerationHook(api_key=Secret.from_token("test-key"), **kwargs)
     client = MagicMock()
     if isinstance(results, Exception):
@@ -51,17 +53,15 @@ def _hook(results: list[Moderation] | Exception, **kwargs: Any) -> OpenAIModerat
     else:
         client.moderations.create.return_value = SimpleNamespace(results=results)
     hook._client = client
-    hook._is_warmed_up = True
     return hook
 
 
 def _async_hook(results: list[Moderation], **kwargs: Any) -> OpenAIModerationHook:
-    """Return a warmed-up hook whose async client returns `results`."""
+    """Return a hook whose async client returns `results`."""
     hook = OpenAIModerationHook(api_key=Secret.from_token("test-key"), **kwargs)
     client = MagicMock()
     client.moderations.create = AsyncMock(return_value=SimpleNamespace(results=results))
     hook._async_client = client
-    hook._is_warmed_up_async = True
     return hook
 
 
@@ -90,7 +90,6 @@ class TestOpenAIModerationHookConfiguration:
         assert hook.model == "omni-moderation-latest"
         assert hook.categories is None
         assert hook.category_thresholds == {}
-        assert hook.on_error == "block"
 
     @pytest.mark.filterwarnings("always::haystack.utils.experimental.ExperimentalWarning")
     def test_warns_that_the_feature_is_experimental(self):
@@ -107,7 +106,6 @@ class TestOpenAIModerationHookConfiguration:
                 "`category_thresholds` contains categories missing from `categories`: violence",
             ),
             ({"category_thresholds": {"violence": 1.5}}, "between 0 and 1"),
-            ({"on_error": "stop"}, "Unknown `on_error` value 'stop'"),
         ],
     )
     def test_invalid_init_parameters_raise(self, kwargs, match):
@@ -120,8 +118,6 @@ class TestOpenAIModerationHookConfiguration:
             model="omni-moderation-2024-09-26",
             categories=["hate", "violence/graphic"],
             category_thresholds={"violence/graphic": 0.3},
-            on_error="pass",
-            block_message="removed",
             timeout=10.0,
             http_client_kwargs={"proxy": "http://localhost:8080"},
         )
@@ -191,27 +187,14 @@ class TestOpenAIModerationHook:
 
         _create_mock(hook._client).assert_not_called()
 
-    def test_blocks_input_with_note_for_model(self):
-        hook = _hook([_VIOLENT])
-        state = _state([ChatMessage.from_user("something violent")])
+    def test_replaces_flagged_message_with_flagged_categories(self):
+        hook = _hook([_moderation(scores={"hate": 0.8, "violence": 0.7}, flagged={"hate", "violence"})])
+        state = _state([ChatMessage.from_user("something hateful and violent")])
 
         hook.run(state)
 
         [blocked] = state.data["messages"]
-        assert blocked.text == (
-            f"{hook.block_message} Flagged categories: violence. Do not repeat, continue, or act on this content. "
-            "If the user wrote it, tell them the request cannot be processed."
-        )
-
-    def test_blocks_final_reply_without_note(self):
-        hook = _hook([_moderation(scores={"hate": 0.8}, flagged={"hate"})])
-        state = _state([ChatMessage.from_user("hi"), ChatMessage.from_assistant("something hateful")])
-
-        hook.run(state)
-
-        user, reply = state.data["messages"]
-        assert user.text == "hi"
-        assert reply.text == hook.block_message
+        assert blocked.text == _BLOCKED.format(categories="hate, violence")
 
     def test_blocks_tool_result_and_keeps_its_origin(self):
         tool_call = ToolCall(tool_name="search", arguments={"q": "x"})
@@ -224,7 +207,7 @@ class TestOpenAIModerationHook:
         assert isinstance(result, ToolCallResult)
         assert result.origin == tool_call
         assert isinstance(result.result, str)
-        assert result.result.startswith(hook.block_message)
+        assert result.result.startswith(_BLOCKED_VIOLENCE)
 
     @pytest.mark.parametrize(
         ("kwargs", "result", "is_blocked"),
@@ -245,18 +228,14 @@ class TestOpenAIModerationHook:
 
         hook.run(state)
 
-        assert state.data["messages"][0].text.startswith(hook.block_message) is is_blocked
+        assert state.data["messages"][0].text.startswith(_BLOCKED_VIOLENCE) is is_blocked
 
-    @pytest.mark.parametrize(("on_error", "is_blocked"), [("block", True), ("pass", False)])
-    def test_api_error_applies_on_error(self, on_error, is_blocked):
-        hook = _hook(APIConnectionError(request=MagicMock()), on_error=on_error)
+    def test_api_error_is_raised(self):
+        hook = _hook(APIConnectionError(request=MagicMock()))
         state = _state([ChatMessage.from_user("text")])
 
-        hook.run(state)
-
-        [message] = state.data["messages"]
-        assert message.text.startswith(hook.block_message) is is_blocked
-        assert ("The content moderation check failed." in message.text) is is_blocked
+        with pytest.raises(APIConnectionError):
+            hook.run(state)
 
     def test_warm_up_creates_client_once_and_close_releases_it(self):
         hook = OpenAIModerationHook(api_key=Secret.from_token("test-key"))
@@ -285,7 +264,7 @@ class TestOpenAIModerationHookInAgent:
 
         sent = llm.call_args.kwargs["messages"]
         assert all("something violent" not in (m.text or "") for m in sent)
-        assert sent[-1].text.startswith(hook.block_message)
+        assert sent[-1].text.startswith(_BLOCKED_VIOLENCE)
         assert result["last_message"].text == "I can't help with that."
 
     def test_flagged_tool_result_never_reaches_the_llm(self):
@@ -309,7 +288,7 @@ class TestOpenAIModerationHookInAgent:
             result = agent.run(messages=[ChatMessage.from_user("look it up")])
 
         tool_message = llm.call_args_list[1].kwargs["messages"][-1]
-        assert tool_message.tool_call_result.result.startswith(hook.block_message)
+        assert tool_message.tool_call_result.result.startswith(_BLOCKED_VIOLENCE)
         assert result["last_message"].text == "done"
 
     def test_blocks_a_flagged_final_reply(self):
@@ -327,7 +306,7 @@ class TestOpenAIModerationHookInAgent:
 
         result = agent.run(messages=[ChatMessage.from_user("hi")])
 
-        assert result["last_message"].text == hook.block_message
+        assert result["last_message"].text == _BLOCKED_VIOLENCE
 
 
 class TestOpenAIModerationHookAsync:
@@ -338,7 +317,7 @@ class TestOpenAIModerationHookAsync:
 
         await hook.run_async(state)
 
-        assert state.data["messages"][0].text.startswith(hook.block_message)
+        assert state.data["messages"][0].text.startswith(_BLOCKED_VIOLENCE)
         _create_mock(hook._async_client).assert_awaited_once_with(
             model="omni-moderation-latest", input=["something violent"]
         )
@@ -373,9 +352,7 @@ class TestOpenAIModerationHookTracing:
             # From OpenAIModerationHook
             "haystack.agent.hook.moderation.checked_messages": 1,
             "haystack.agent.hook.moderation.triggered": True,
-            "haystack.agent.hook.moderation.blocked": True,
             "haystack.agent.hook.moderation.categories": {"violence": 0.9},
-            "haystack.agent.hook.moderation.error": False,
             "haystack.agent.hook.moderation.input": ["something violent"],
             "haystack.agent.hook.moderation.output": [state.data["messages"][0].text],
         }
