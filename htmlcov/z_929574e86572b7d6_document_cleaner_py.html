@@ -54,8 +54,8 @@
             </div>
         </aside>
         <h2>
-            <span class="text">129 statements &nbsp;</span>
-            <button type="button" class="run button_toggle_run" value="run" data-shortcut="r" title="Toggle lines run">128<span class="text"> run</span></button>
+            <span class="text">130 statements &nbsp;</span>
+            <button type="button" class="run button_toggle_run" value="run" data-shortcut="r" title="Toggle lines run">129<span class="text"> run</span></button>
             <button type="button" class="mis show_mis button_toggle_mis" value="mis" data-shortcut="m" title="Toggle lines missing">1<span class="text"> missing</span></button>
             <button type="button" class="exc show_exc button_toggle_exc" value="exc" data-shortcut="x" title="Toggle lines excluded">0<span class="text"> excluded</span></button>
         </h2>
@@ -65,7 +65,7 @@
             <a id="nextFileLink" class="nav" href="z_929574e86572b7d6_document_preprocessor_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.17.5">coverage.py v7.17.5</a>,
-            created at 2026-12-01 15:29 +0000
+            created at 2026-12-01 15:41 +0000
         </p>
         <aside class="hidden">
             <button type="button" class="button_next_chunk" data-shortcut="j"></button>
@@ -448,8 +448,11 @@
     <p class="run"><span class="n"><a id="t366" href="#t366">366</a></span><span class="t">        <span class="nam">seqs_ngrams</span> <span class="op">=</span> <span class="nam">map</span><span class="op">(</span><span class="nam">partial</span><span class="op">(</span><span class="nam">self</span><span class="op">.</span><span class="nam">_allngram</span><span class="op">,</span> <span class="nam">min_ngram</span><span class="op">=</span><span class="nam">min_ngram</span><span class="op">,</span> <span class="nam">max_ngram</span><span class="op">=</span><span class="nam">max_ngram</span><span class="op">)</span><span class="op">,</span> <span class="nam">sequences</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t367" href="#t367">367</a></span><span class="t">        <span class="nam">intersection</span> <span class="op">=</span> <span class="nam">reduce</span><span class="op">(</span><span class="nam">set</span><span class="op">.</span><span class="nam">intersection</span><span class="op">,</span> <span class="nam">seqs_ngrams</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t368" href="#t368">368</a></span><span class="t">&nbsp;</span><span class="r"></span></p>
-    <p class="run"><span class="n"><a id="t369" href="#t369">369</a></span><span class="t">        <span class="nam">longest</span> <span class="op">=</span> <span class="nam">max</span><span class="op">(</span><span class="nam">intersection</span><span class="op">,</span> <span class="nam">key</span><span class="op">=</span><span class="nam">len</span><span class="op">,</span> <span class="nam">default</span><span class="op">=</span><span class="str">&quot;&quot;</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run"><span class="n"><a id="t370" href="#t370">370</a></span><span class="t">        <span class="key">return</span> <span class="nam">longest</span> <span class="key">if</span> <span class="nam">longest</span><span class="op">.</span><span class="nam">strip</span><span class="op">(</span><span class="op">)</span> <span class="key">else</span> <span class="str">&quot;&quot;</span>&nbsp;</span><span class="r"></span></p>
+    <p class="pln"><span class="n"><a id="t369" href="#t369">369</a></span><span class="t">        <span class="com"># Set order depends on hash randomization, so break ties by position to keep the result stable across runs.</span>&nbsp;</span><span class="r"></span></p>
+    <p class="pln"><span class="n"><a id="t370" href="#t370">370</a></span><span class="t">        <span class="com"># Every common ngram is a substring of the first sequence, so find() always finds it.</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run"><span class="n"><a id="t371" href="#t371">371</a></span><span class="t">        <span class="nam">first_sequence</span> <span class="op">=</span> <span class="nam">sequences</span><span class="op">[</span><span class="num">0</span><span class="op">]</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run"><span class="n"><a id="t372" href="#t372">372</a></span><span class="t">        <span class="nam">longest</span> <span class="op">=</span> <span class="nam">max</span><span class="op">(</span><span class="nam">intersection</span><span class="op">,</span> <span class="nam">key</span><span class="op">=</span><span class="key">lambda</span> <span class="nam">ngram</span><span class="op">:</span> <span class="op">(</span><span class="nam">len</span><span class="op">(</span><span class="nam">ngram</span><span class="op">)</span><span class="op">,</span> <span class="op">-</span><span class="nam">first_sequence</span><span class="op">.</span><span class="nam">find</span><span class="op">(</span><span class="nam">ngram</span><span class="op">)</span><span class="op">)</span><span class="op">,</span> <span class="nam">default</span><span class="op">=</span><span class="str">&quot;&quot;</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run"><span class="n"><a id="t373" href="#t373">373</a></span><span class="t">        <span class="key">return</span> <span class="nam">longest</span> <span class="key">if</span> <span class="nam">longest</span><span class="op">.</span><span class="nam">strip</span><span class="op">(</span><span class="op">)</span> <span class="key">else</span> <span class="str">&quot;&quot;</span>&nbsp;</span><span class="r"></span></p>
 </main>
 <footer>
     <div class="content">
@@ -459,7 +462,7 @@
             <a class="nav" href="z_929574e86572b7d6_document_preprocessor_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.17.5">coverage.py v7.17.5</a>,
-            created at 2026-12-01 15:29 +0000
+            created at 2026-12-01 15:41 +0000
         </p>
     </div>
 </footer>
