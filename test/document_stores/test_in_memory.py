@@ -275,6 +275,30 @@ def test_filter_mutation_does_not_clobber_a_concurrent_overwrite(
         other.shutdown()
 
 
+def test_update_by_filter_does_not_mutate_original_documents_or_other_stores() -> None:
+    doc = Document(content="hello", meta={"status": "draft", "source": "test"})
+    docs = [doc]
+
+    store_a = InMemoryDocumentStore()
+    store_b = InMemoryDocumentStore()
+
+    try:
+        store_a.write_documents(docs)
+        store_b.write_documents(docs)
+
+        updated_count = store_a.update_by_filter(
+            filters={"field": "meta.status", "operator": "==", "value": "draft"}, meta={"status": "published"}
+        )
+
+        assert updated_count == 1
+        assert store_a.filter_documents()[0].meta == {"status": "published", "source": "test"}
+        assert doc.meta == {"status": "draft", "source": "test"}
+        assert store_b.filter_documents()[0].meta == {"status": "draft", "source": "test"}
+    finally:
+        store_a.shutdown()
+        store_b.shutdown()
+
+
 @pytest.mark.parametrize("empty_snapshot", [False, True])
 def test_load_from_disk_restores_snapshot(tmp_path: Path, empty_snapshot: bool) -> None:
     store = InMemoryDocumentStore(shared=True)
@@ -969,6 +993,27 @@ class TestMemoryDocumentStore(
 
         assert counts == {"tags": 3, "source": 2}
 
+    def test_count_unique_metadata_by_filter_keeps_int_float_bool_distinct(
+        self, document_store: InMemoryDocumentStore
+    ) -> None:
+        """Count int 1, float 1.0, bool True, and str '1' as distinct unique metadata values."""
+        document_store.write_documents(
+            [
+                Document(content="a", meta={"page": 1}),
+                Document(content="b", meta={"page": 1.0}),
+                Document(content="c", meta={"page": True}),
+                Document(content="d", meta={"page": "1"}),
+                Document(content="e", meta={"page": 1}),
+            ]
+        )
+
+        counts = document_store.count_unique_metadata_by_filter(filters={}, metadata_fields=["page"])
+        assert counts == {"page": 4}
+
+        values, total = document_store.get_metadata_field_unique_values(metadata_field="page", size=100)
+        assert total == counts["page"]
+        assert len(values) == 4
+
     def test_get_metadata_field_unique_values_with_composite_metadata(
         self, document_store: InMemoryDocumentStore, documents_with_composite_metadata: list[Document]
     ) -> None:
@@ -1210,6 +1255,45 @@ class TestMemoryDocumentStore(
         nfd = unicodedata.normalize("NFD", nfc)
         assert nfd != nfc
         assert tokenize(nfd) == tokenize(nfc) == ["\uc11c", "\uc6b8", "\uc740"]
+
+    def test_bm25_tokenization_keeps_combining_marks(self, in_memory_doc_store):
+        tokenize = in_memory_doc_store._tokenize_bm25
+
+        # Vowel signs are combining marks, which `\w` does not match, so words in these scripts used to be cut
+        # into fragments (Sinhala "ජනාධිපතිවරයා" became "ජන", "ධ", "පත", "වරය").
+        sinhala = "ජනාධිපතිවරයා පාර්ලිමේන්තුවට ගියේය."
+        assert tokenize(sinhala) == ["ජනාධිපතිවරයා", "පාර්ලිමේන්තුවට", "ගියේය"]
+        assert tokenize("தமிழ் மொழி") == ["தமிழ்", "மொழி"]
+        assert tokenize("বাংলা ভাষা") == ["বাংলা", "ভাষা"]
+        assert tokenize("كَتَبَ الطَّالِبُ") == ["كَتَبَ", "الطَّالِبُ"]
+
+        # The danda (।, ॥) is punctuation, so it still separates words.
+        hindi = "भारत की राजधानी नई दिल्ली है। ठीक है॥"
+        assert tokenize(hindi) == ["भारत", "की", "राजधानी", "नई", "दिल्ली", "है", "ठीक", "है"]
+
+        # A zero-width joiner inside a word (Sinhala "ශ්‍රී") keeps the word whole, and is not a token alone.
+        assert tokenize("ශ්\u200dරී ලංකාව") == ["ශ්\u200dරී", "ලංකාව"]
+        assert tokenize("a \u200d b") == ["a", "b"]
+
+        # Decomposed Latin letters stay whole too.
+        assert tokenize("cafe\u0301") == ["café"]
+        # A combining mark with no base character is not a token on its own.
+        assert tokenize("a \u0301 b") == ["a", "b"]
+
+    def test_bm25_retrieval_with_combining_mark_script_query(self, in_memory_doc_store):
+        # With words cut into fragments, the Tamil query "தமிழ்" (Tamil) also matched "தம்பி" (younger brother)
+        # and "மகிழ்ச்சியாக" (happily), which only share fragments with it. Only the document with the word
+        # itself should match.
+        tamil = "தமிழ் மொழி இலங்கையில் பேசப்படுகிறது."
+        docs = [
+            Document(content=tamil),
+            Document(content="தம்பி மழையில் நனைந்தான்."),
+            Document(content="அவன் மிகவும் மகிழ்ச்சியாக இருந்தான்."),
+        ]
+        in_memory_doc_store.write_documents(docs)
+
+        results = in_memory_doc_store.bm25_retrieval(query="தமிழ்", top_k=3)
+        assert [doc.content for doc in results] == [tamil]
 
     def test_bm25_retrieval_with_single_char_query(self, in_memory_doc_store):
         docs = [
