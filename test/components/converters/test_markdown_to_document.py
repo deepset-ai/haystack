@@ -66,7 +66,7 @@ class TestMarkdownToDocument:
 
         assert documents[0].content == "A B one two\n\nC D three four"
 
-    @pytest.mark.parametrize("line_break", ["<br>", "<br/>", "<br />", "<BR>", '<br class="x">'])
+    @pytest.mark.parametrize("line_break", ["<br>", "<br/>", "<br />", "<BR>", '<br class="x">', "</br>"])
     @pytest.mark.parametrize("table_to_single_line", [False, True])
     def test_run_keeps_words_around_line_break_tag_apart(self, line_break, table_to_single_line):
         source = ByteStream.from_string(f"Monday{line_break}Tuesday")

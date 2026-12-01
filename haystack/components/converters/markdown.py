@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 _FRONTMATTER_PATTERN = re.compile(
     r"\A---[ \t]*\r?\n(?P<frontmatter>.*?)^---[ \t]*(?:\r?\n|$)", re.DOTALL | re.MULTILINE
 )
-_LINE_BREAK_TAG_PATTERN = re.compile(r"<br[\s/>]", re.IGNORECASE)
+_LINE_BREAK_TAG_PATTERN = re.compile(r"</?br[\s/>]", re.IGNORECASE)
 
 
 def _render_html_inline(tokens: list[Any], idx: int, _options: Any, _env: Any) -> str:
