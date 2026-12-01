@@ -5,6 +5,7 @@
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import replace
+from math import isnan
 from typing import Any, Literal
 
 from dateutil.parser import parse as date_parse
@@ -299,6 +300,15 @@ class MetaFieldRanker:
         # If meta_value_type is provided try to parse the meta values
         parsed_meta = self._parse_meta(docs_with_meta_field=docs_with_meta_field, meta_value_type=meta_value_type)
         tuple_parsed_meta_and_docs = list(zip(parsed_meta, docs_with_meta_field, strict=True))
+
+        # A NaN meta value compares false with everything, so sorted() would
+        # silently stop sorting; handle it like a missing value (#13935).
+        nan_ids = {doc.id for value, doc in tuple_parsed_meta_and_docs if isinstance(value, float) and isnan(value)}
+        if nan_ids:
+            nan_docs = [doc for _, doc in tuple_parsed_meta_and_docs if doc.id in nan_ids]
+            docs_missing_meta_field = [*docs_missing_meta_field, *nan_docs]
+            docs_with_meta_field = [doc for doc in docs_with_meta_field if doc.id not in nan_ids]
+            tuple_parsed_meta_and_docs = [(value, doc) for value, doc in tuple_parsed_meta_and_docs if doc.id not in nan_ids]
 
         # Sort the documents by self.meta_field
         reverse = sort_order == "descending"

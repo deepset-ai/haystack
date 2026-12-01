@@ -158,6 +158,25 @@ class TestMetaFieldRanker:
         assert [doc.id for doc in output["documents"]] == expected_ids
         assert "Tried to sort Documents with IDs 1,3, but got TypeError with the message:" in caplog.text
 
+    @pytest.mark.parametrize(
+        ("missing_meta", "expected_ids"),
+        [("drop", ["Chair", "Shelf", "Lamp"]), ("top", ["Desk", "Chair", "Shelf", "Lamp"]), ("bottom", ["Chair", "Shelf", "Lamp", "Desk"])],
+    )
+    def test_nan_meta_value_is_handled_like_missing(self, missing_meta, expected_ids):
+        ranker = MetaFieldRanker(
+            meta_field="price", weight=1.0, sort_order="ascending", meta_value_type="float", missing_meta=missing_meta
+        )
+        docs = [
+            Document(id="1", content="Lamp", meta={"price": "30"}),
+            Document(id="2", content="Desk", meta={"price": "nan"}),
+            Document(id="3", content="Chair", meta={"price": "10"}),
+            Document(id="4", content="Shelf", meta={"price": "20"}),
+        ]
+
+        output = ranker.run(documents=docs)
+
+        assert [doc.content for doc in output["documents"]] == expected_ids
+
     def test_warning_if_meta_value_parsing_error(self, caplog):
         ranker = MetaFieldRanker(meta_field="rating", meta_value_type="float")
         docs_before = [
