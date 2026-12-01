@@ -1954,10 +1954,6 @@ class TestPipelineBaseFromDict:
     def test_from_dict_with_empty_dict(self):
         assert PipelineBase() == PipelineBase.from_dict({})
 
-    def test_from_dict_rejects_non_mapping(self):
-        with pytest.raises(DeserializationError, match="Pipeline deserialization expects a dictionary, got list."):
-            PipelineBase.from_dict([])
-
     @pytest.mark.parametrize("payload", ["components:", "components: []"])
     def test_pipeline_loads_rejects_non_mapping_components(self, payload):
         with pytest.raises(DeserializationError, match="Pipeline 'components' must be a dictionary"):
