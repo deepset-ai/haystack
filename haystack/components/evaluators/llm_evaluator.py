@@ -239,8 +239,9 @@ class LLMEvaluator:
             If the API is "openai" and the response contains a "meta" key, the metadata from OpenAI will be included
             in the output dictionary, under the key "meta".
         :raises ValueError:
-            Only in the case that  `raise_on_failure` is set to True and the received inputs are not lists or have
-            different lengths, or if the output is not a valid JSON or doesn't contain the expected keys.
+            If the received inputs are missing, are not lists, have different lengths, or are empty lists.
+            If `raise_on_failure` is set to True, also if the output is not a valid JSON or doesn't contain the
+            expected keys.
         """
         self.warm_up()
 
@@ -275,7 +276,8 @@ class LLMEvaluator:
                 errors += 1
                 continue
 
-            parsed_result = self._parse_reply(result["replies"][0].text)
+            # the reply has no text, for example when the model refuses or the content is filtered
+            parsed_result = self._parse_reply(result["replies"][0].text or "")
             if parsed_result is None:
                 results.append(None)
                 errors += 1
@@ -312,8 +314,9 @@ class LLMEvaluator:
         :raises TypeError:
             If the chat generator does not support async execution.
         :raises ValueError:
-            Only in the case that  `raise_on_failure` is set to True and the received inputs are not lists or have
-            different lengths, or if the output is not a valid JSON or doesn't contain the expected keys.
+            If the received inputs are missing, are not lists, have different lengths, or are empty lists.
+            If `raise_on_failure` is set to True, also if the output is not a valid JSON or doesn't contain the
+            expected keys.
         """
 
         await self.warm_up_async()
@@ -359,7 +362,8 @@ class LLMEvaluator:
                 errors += 1
                 continue
 
-            parsed_result = self._parse_reply(result["replies"][0].text)
+            # the reply has no text, for example when the model refuses or the content is filtered
+            parsed_result = self._parse_reply(result["replies"][0].text or "")
             if parsed_result is None:
                 results.append(None)
                 errors += 1
@@ -476,6 +480,7 @@ class LLMEvaluator:
         :raises ValueError:
             If not all expected inputs are present in the received inputs
             If the received inputs are not lists or have different lengths
+            If the received input lists are empty
         """
         # Validate that all expected inputs are present in the received inputs
         for param in expected:
@@ -499,4 +504,9 @@ class LLMEvaluator:
                 f"LLM evaluator expects all input lists to have the same length but received {inputs} with lengths "
                 f"{[len(_input) for _input in inputs]}."
             )
+            raise ValueError(msg)
+
+        # Validate that the received inputs are not empty
+        if length == 0:
+            msg = f"LLM evaluator expects non-empty input lists but received empty lists for {list(received.keys())}."
             raise ValueError(msg)
