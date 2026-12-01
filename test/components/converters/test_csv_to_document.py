@@ -235,6 +235,13 @@ class TestCSVToDocument:
         with pytest.raises(RuntimeError):
             _ = conv.run(sources=[f], content_column="a")
 
+    def test_row_mode_unterminated_quote_raises_runtimeerror(self):
+        source = ByteStream(data=b'text,note\nhello,"unterminated\n', meta={"file_path": "malformed.csv"})
+        converter = CSVToDocument(conversion_mode="row")
+
+        with pytest.raises(RuntimeError, match="could not parse CSV rows.*unexpected end of data"):
+            converter.run(sources=[source], content_column="text")
+
     def test_row_mode_ragged_row_does_not_crash(self):
         # A data row with more fields than the header (e.g. an unquoted comma inside a value).
         # Previously the surplus value landed under the None key, which broke Document id

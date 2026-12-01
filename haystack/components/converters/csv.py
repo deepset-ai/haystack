@@ -174,13 +174,21 @@ class CSVToDocument:
                 # header, e.g. an unquoted comma inside a value) land under an explicit string key
                 # instead of the default ``None`` key, which would break ``Document`` id generation.
                 reader = csv.DictReader(
-                    io.StringIO(data), delimiter=self.delimiter, quotechar=self.quotechar, restkey="extra_columns"
+                    io.StringIO(data),
+                    delimiter=self.delimiter,
+                    quotechar=self.quotechar,
+                    restkey="extra_columns",
+                    strict=True,
                 )
             except Exception as e:
                 raise RuntimeError(f"CSVToDocument(row): could not parse CSV rows for {source}: {e}") from e
 
             # Validate header contains content_column; strict error if missing
-            header = reader.fieldnames or []
+            try:
+                header = reader.fieldnames or []
+            except csv.Error as e:
+                raise RuntimeError(f"CSVToDocument(row): could not parse CSV rows for {source}: {e}") from e
+
             if content_column not in header:
                 raise ValueError(
                     f"CSVToDocument(row): content_column='{content_column}' not found in header "
@@ -188,14 +196,17 @@ class CSVToDocument:
                 )
 
             # Build documents; if a row processing fails, raise immediately (no skip)
-            for i, row in enumerate(reader):
-                try:
-                    doc = self._build_document_from_row(
-                        row=row, base_meta=merged_metadata, row_index=i, content_column=content_column
-                    )
-                except Exception as e:
-                    raise RuntimeError(f"CSVToDocument(row): failed to process row {i} for {source}: {e}") from e
-                documents.append(doc)
+            try:
+                for i, row in enumerate(reader):
+                    try:
+                        doc = self._build_document_from_row(
+                            row=row, base_meta=merged_metadata, row_index=i, content_column=content_column
+                        )
+                    except Exception as e:
+                        raise RuntimeError(f"CSVToDocument(row): failed to process row {i} for {source}: {e}") from e
+                    documents.append(doc)
+            except csv.Error as e:
+                raise RuntimeError(f"CSVToDocument(row): could not parse CSV rows for {source}: {e}") from e
 
         return {"documents": documents}
 
