@@ -1,4 +1,4 @@
-﻿---
+---
 fixes:
   - |
     Fixed two bugs in ``TopPSampler`` that silently disabled filtering:

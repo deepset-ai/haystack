@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    Make CSVToDocument row mode reject malformed quoted fields instead of
+    silently producing Documents with corrupted field values.

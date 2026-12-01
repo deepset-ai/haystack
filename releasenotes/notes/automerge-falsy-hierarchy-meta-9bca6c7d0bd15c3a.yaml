@@ -1,4 +1,4 @@
-﻿---
+---
 fixes:
   - |
     Fix ``AutoMergingRetriever`` rejecting documents whose hierarchy metadata uses
