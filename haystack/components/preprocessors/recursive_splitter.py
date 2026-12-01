@@ -3,7 +3,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import re
+from bisect import bisect_right
 from copy import deepcopy
+from itertools import accumulate
 from typing import Any, Final, Literal
 
 from haystack import Document, component, default_to_dict, logging
@@ -20,6 +22,11 @@ _UTF8_CONTINUATION_BYTES: Final = bytes(range(0x80, 0xC0))
 def _utf8_character_count(data: bytes) -> int:
     """Count characters whose leading byte is present, including an incomplete final character."""
     return len(data.translate(None, _UTF8_CONTINUATION_BYTES))
+
+
+def _utf8_complete_character_count(data: bytes) -> int:
+    """Count characters whose bytes are all present, dropping an incomplete final character."""
+    return len(data.decode("utf-8", errors="ignore"))
 
 
 @component
@@ -76,14 +83,14 @@ class RecursiveDocumentSplitter:
         """
         Initializes a RecursiveDocumentSplitter.
 
-        :param split_length: The target maximum length of each chunk, in units specified by `split_unit`.
+        :param split_length: The maximum length of each chunk, in units specified by `split_unit`.
         :param split_overlap: The number of overlapping units (words, characters, or tokens, per
             `split_unit`) between consecutive chunks.
         :param split_unit: The unit of the split_length parameter. It can be either "word", "char", or "token".
             If "token" is selected, the text will be split into tokens using tiktoken (see `tokenizer_encoding`).
-            Special-token strings are encoded as ordinary text. A chunk can exceed `split_length` to preserve a whole
-            character or include new text after an overlap. An overlap can contain fewer tokens than `split_overlap`
-            when its start falls inside a character.
+            Special-token strings are encoded as ordinary text. Token cuts never split a character, so a chunk only
+            exceeds `split_length` when a single character, or the overlap plus one new character, does not fit. An
+            overlap can contain fewer tokens than `split_overlap` when its start falls inside a character.
         :param separators: An optional list of separator strings to use for splitting the text. The string
             separators will be treated as regular expressions unless the separator is "sentence", in that case the
             text will be split into sentences using a custom sentence tokenizer based on NLTK.
@@ -184,7 +191,7 @@ class RecursiveDocumentSplitter:
 
         tokenizer, tokens = self._tokenize(current_chunk)
         prefix = tokenizer.decode_bytes(tokens[: self.split_length])
-        end = max(_utf8_character_count(prefix), overlap_length + 1)
+        end = max(_utf8_complete_character_count(prefix), overlap_length + 1)
         return current_chunk[:end], current_chunk[end:]
 
     def _apply_overlap(self, chunks: list[str]) -> list[str]:
@@ -477,13 +484,22 @@ class RecursiveDocumentSplitter:
                 chunks.append(text[i : i + self.split_length])
         else:  # token
             tokenizer, tokens = self._tokenize(text)
-            start = 0
-            for i in range(0, len(tokens), self.split_length):
-                data = tokenizer.decode_bytes(tokens[i : i + self.split_length])
-                end = start + _utf8_character_count(data)
-                if start < end:
-                    chunks.append(text[start:end])
-                    start = end
+            data = text.encode("utf-8")
+            # byte offset where each token ends
+            token_ends = list(accumulate(len(tokenizer.decode_single_token_bytes(token)) for token in tokens))
+            start_char = start_byte = first_token = 0
+            while first_token < len(tokens):
+                # keep the characters whose bytes all fall within the next `split_length` tokens
+                window_end = token_ends[min(first_token + self.split_length, len(tokens)) - 1]
+                char_count = _utf8_complete_character_count(data[start_byte:window_end])
+                # a single character longer than `split_length` is kept whole so the split advances
+                end_char = start_char + max(char_count, 1)
+                chunk = text[start_char:end_char]
+                chunks.append(chunk)
+                start_char = end_char
+                start_byte += len(chunk.encode("utf-8"))
+                # the next window starts at the first token this chunk did not fully use
+                first_token = bisect_right(token_ends, start_byte)
         return chunks
 
     def _add_overlap_info(self, curr_pos: int, new_doc: Document, new_docs: list[Document]) -> None:

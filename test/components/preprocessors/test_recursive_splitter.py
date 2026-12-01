@@ -1170,11 +1170,11 @@ def test_special_token_strings_are_split_as_literal_text(split_overlap):
 @pytest.mark.parametrize(
     ("text", "limits", "expected"),
     [
-        ("ab🍕cd", (4, 0), [("ab🍕", 0), ("cd", 3)]),
+        ("ab🍕cd", (4, 0), [("ab", 0), ("🍕", 2), ("cd", 3)]),
         ("🍕🍕", (1, 0), [("🍕", 0), ("🍕", 1)]),
         ("a🍕bcd", (6, 2), [("a🍕b", 0), ("bcd", 2)]),
-        ("ab한cd", (4, 0), [("ab한", 0), ("cd", 3)]),
-        ("ab.cd🍕", (6, 1), [("ab.", 0), (".cd🍕", 2)]),
+        ("ab한cd", (4, 0), [("ab", 0), ("한c", 2), ("d", 4)]),
+        ("ab.cd🍕", (6, 1), [("ab.", 0), (".cd", 2), ("d🍕", 4)]),
     ],
 )
 def test_token_splitting_preserves_unicode_and_source_offsets(
@@ -1201,10 +1201,9 @@ def test_token_splitting_preserves_unicode_and_source_offsets(
             pairwise(chunks), pairwise(expected), strict=True
         ):
             overlap = previous_start + len(previous_text) - current_start
-            assert previous.meta["_split_overlap"] == [{"doc_id": current.id, "range": (0, overlap)}]
-            assert current.meta["_split_overlap"] == [
-                {"doc_id": previous.id, "range": (len(previous_text) - overlap, len(previous_text))}
-            ]
+            previous_range = (len(previous_text) - overlap, len(previous_text))
+            assert {"doc_id": current.id, "range": (0, overlap)} in previous.meta["_split_overlap"]
+            assert {"doc_id": previous.id, "range": previous_range} in current.meta["_split_overlap"]
 
 
 @pytest.mark.integration
