@@ -744,7 +744,7 @@ class InMemoryDocumentStore:
         for field in metadata_fields:
             key = field.removeprefix("meta.") if field.startswith("meta.") else field
             values = {
-                _make_metadata_value_hashable(doc.meta.get(key))
+                (type(doc.meta[key]).__name__, _make_metadata_value_hashable(doc.meta[key]))
                 for doc in docs
                 if key in doc.meta and doc.meta[key] is not None
             }
