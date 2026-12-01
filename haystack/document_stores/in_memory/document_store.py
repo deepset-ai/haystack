@@ -197,6 +197,14 @@ class InMemoryDocumentStore:
             self._local_avg_doc_len: float = 0.0
             self._local_freq_vocab_for_idf: Counter = Counter()
 
+        if embedding_similarity_function not in ("dot_product", "cosine"):
+            # A typo such as "Cosine" would otherwise fall through to unscaled
+            # dot-product scoring and silently change the ranking (#13939).
+            raise ValueError(
+                f"embedding_similarity_function '{embedding_similarity_function}' is not supported. "
+                "Choose one of: 'dot_product', 'cosine'."
+            )
+
         self.bm25_algorithm = bm25_algorithm
         self.bm25_algorithm_inst = self._dispatch_bm25()
         self.bm25_parameters = bm25_parameters or {}

@@ -529,6 +529,10 @@ class TestMemoryDocumentStore(
     def test_invalid_bm25_algorithm(self):
         with pytest.raises(ValueError, match="BM25 algorithm 'invalid' is not supported"):
             InMemoryDocumentStore(bm25_algorithm="invalid")  # type: ignore[arg-type]
+    def test_embedding_similarity_function_raises_for_unsupported_value(self):
+        with pytest.raises(ValueError, match="embedding_similarity_function 'Cosine' is not supported"):
+            InMemoryDocumentStore(embedding_similarity_function="Cosine")  # type: ignore[arg-type]
+
 
     def test_write_documents(self, document_store):
         docs = [Document(id="1")]
