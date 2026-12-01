@@ -744,7 +744,7 @@ class InMemoryDocumentStore:
         for field in metadata_fields:
             key = field.removeprefix("meta.") if field.startswith("meta.") else field
             values = {
-                (type(doc.meta[key]).__name__, _make_metadata_value_hashable(doc.meta[key]))
+                (type(doc.meta[key]).__name__, _make_metadata_value_hashable(doc.meta[key], keep_types=True))
                 for doc in docs
                 if key in doc.meta and doc.meta[key] is not None
             }
@@ -823,7 +823,9 @@ class InMemoryDocumentStore:
         for doc in self.filter_documents(filters=filters):
             value = doc.meta.get(key)
             if value is not None:
-                unique_values.setdefault((type(value).__name__, _make_metadata_value_hashable(value)), value)
+                unique_values.setdefault(
+                    (type(value).__name__, _make_metadata_value_hashable(value, keep_types=True)), value
+                )
 
         if search_term:
             search_term_lower = search_term.lower()

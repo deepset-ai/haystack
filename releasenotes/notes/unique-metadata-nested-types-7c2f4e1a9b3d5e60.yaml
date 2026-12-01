@@ -1,0 +1,7 @@
+---
+fixes:
+  - |
+    ``InMemoryDocumentStore.count_unique_metadata_by_filter`` and ``get_metadata_field_unique_values``
+    now also keep mixed ``int``, ``float`` and ``bool`` values distinct when they are nested inside list,
+    tuple or dict metadata. Previously, for example ``[1]``, ``[1.0]`` and ``[True]`` were counted and
+    returned as a single unique value, unlike the top-level values ``1``, ``1.0`` and ``True``.

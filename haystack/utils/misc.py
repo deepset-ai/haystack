@@ -32,19 +32,28 @@ CUSTOM_MIMETYPES = {
 logger = logging.getLogger(__name__)
 
 
-def _make_metadata_value_hashable(value: Any) -> Any:
-    """Convert nested metadata values into values that can be used for deduplication."""
+def _make_metadata_value_hashable(value: Any, keep_types: bool = False) -> Any:
+    """
+    Convert nested metadata values into values that can be used for deduplication.
+
+    :param value: The metadata value to convert.
+    :param keep_types: If True, scalars are tagged with their type name, so that values that compare equal in
+        Python (for example ``1``, ``1.0`` and ``True``) stay distinct, also inside lists, tuples and dicts.
+    """
     if isinstance(value, list):
-        return ("list", tuple(_make_metadata_value_hashable(item) for item in value))
+        return ("list", tuple(_make_metadata_value_hashable(item, keep_types) for item in value))
     if isinstance(value, tuple):
-        return ("tuple", tuple(_make_metadata_value_hashable(item) for item in value))
+        return ("tuple", tuple(_make_metadata_value_hashable(item, keep_types) for item in value))
     if isinstance(value, dict):
         return (
             "dict",
             frozenset(
-                (_make_metadata_value_hashable(key), _make_metadata_value_hashable(item)) for key, item in value.items()
+                (_make_metadata_value_hashable(key, keep_types), _make_metadata_value_hashable(item, keep_types))
+                for key, item in value.items()
             ),
         )
+    if keep_types:
+        return (type(value).__name__, value)
     return value
 
 

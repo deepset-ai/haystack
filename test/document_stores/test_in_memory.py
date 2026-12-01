@@ -1014,6 +1014,26 @@ class TestMemoryDocumentStore(
         assert total == counts["page"]
         assert len(values) == 4
 
+    def test_count_unique_metadata_by_filter_keeps_nested_int_float_bool_distinct(
+        self, document_store: InMemoryDocumentStore
+    ) -> None:
+        """Keep int, float and bool values distinct inside lists and dicts, as for top-level values."""
+        document_store.write_documents(
+            [
+                Document(content="a", meta={"tags": [1], "source": {"id": 1}}),
+                Document(content="b", meta={"tags": [1.0], "source": {"id": 1.0}}),
+                Document(content="c", meta={"tags": [True], "source": {"id": True}}),
+                Document(content="d", meta={"tags": [1], "source": {"id": 1}}),
+            ]
+        )
+
+        counts = document_store.count_unique_metadata_by_filter(filters={}, metadata_fields=["tags", "source"])
+        assert counts == {"tags": 3, "source": 3}
+
+        values, total = document_store.get_metadata_field_unique_values(metadata_field="tags", size=100)
+        assert total == 3
+        assert sorted(repr(value) for value in values) == ["[1.0]", "[1]", "[True]"]
+
     def test_get_metadata_field_unique_values_with_composite_metadata(
         self, document_store: InMemoryDocumentStore, documents_with_composite_metadata: list[Document]
     ) -> None:
