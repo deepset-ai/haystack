@@ -88,7 +88,8 @@ class DocumentSplitter:
             `respect_sentence_boundary=True`, a single sentence longer than this limit is kept whole in its own split.
         :param split_overlap: The number of overlapping units for each split.
         :param split_threshold: The minimum number of units per split. If a split has fewer units
-            than the threshold, it's attached to the previous split.
+            than the threshold, it's attached to the previous split. With sentence-aware word splitting,
+            this applies to the final chunk.
         :param splitting_function: Necessary when `split_by` is set to "function".
             This is a function which must accept a single `str` as input and return a `list` of `str` as output,
             representing the chunks after splitting.
@@ -249,7 +250,10 @@ class DocumentSplitter:
 
         if self.respect_sentence_boundary:
             text_splits, splits_pages, splits_start_idxs = self._concatenate_sentences_based_on_word_amount(
-                sentences=units, split_length=self.split_length, split_overlap=self.split_overlap
+                sentences=units,
+                split_length=self.split_length,
+                split_overlap=self.split_overlap,
+                split_threshold=self.split_threshold,
             )
         else:
             text_splits, splits_pages, splits_start_idxs = self._concatenate_units(
@@ -535,7 +539,7 @@ class DocumentSplitter:
 
     @staticmethod
     def _concatenate_sentences_based_on_word_amount(
-        sentences: list[str], split_length: int, split_overlap: int
+        sentences: list[str], split_length: int, split_overlap: int, split_threshold: int
     ) -> tuple[list[str], list[int], list[int]]:
         """
         Groups the sentences into chunks of `split_length` words while respecting sentence boundaries.
@@ -546,6 +550,7 @@ class DocumentSplitter:
         :param sentences: The list of sentences to split.
         :param split_length: The maximum number of words in each split.
         :param split_overlap: The number of overlapping words in each split.
+        :param split_threshold: Minimum word count for keeping a separate final chunk if a previous chunk exists.
         :returns: A tuple containing the concatenated sentences, the start page numbers, and the start indices.
         """
         # chunk information
@@ -553,6 +558,7 @@ class DocumentSplitter:
         chunk_starting_page_number = 1
         chunk_start_idx = 0
         current_chunk: list[str] = []
+        num_sentences_to_keep = 0
         # output lists
         split_start_page_numbers = []
         list_of_splits: list[list[str]] = []
@@ -561,13 +567,17 @@ class DocumentSplitter:
         for sentence_idx, sentence in enumerate(sentences):
             current_chunk.append(sentence)
             chunk_word_count += len(sentence.split())
-            next_sentence_word_count = (
-                len(sentences[sentence_idx + 1].split()) if sentence_idx < len(sentences) - 1 else 0
-            )
+            is_last_sentence = sentence_idx == len(sentences) - 1
+            if is_last_sentence and list_of_splits and chunk_word_count < split_threshold:
+                # The previous chunk already contains the sentences carried over as overlap.
+                list_of_splits[-1].extend(current_chunk[num_sentences_to_keep:])
+                break
+
+            next_sentence_word_count = 0 if is_last_sentence else len(sentences[sentence_idx + 1].split())
 
             # Number of words in the current chunk plus the next sentence is larger than the split_length,
             # or we reached the last sentence
-            if (chunk_word_count + next_sentence_word_count) > split_length or sentence_idx == len(sentences) - 1:
+            if (chunk_word_count + next_sentence_word_count) > split_length or is_last_sentence:
                 #  Save current chunk and start a new one
                 list_of_splits.append(current_chunk)
                 split_start_page_numbers.append(chunk_starting_page_number)
