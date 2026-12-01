@@ -404,6 +404,13 @@ class TestConversionToStreamingChunks:
 
     def test_convert_streaming_chunks_scans_for_final_response_and_finish_reason(self) -> None:
         chunks = [
+            StreamingChunk(content="", meta={"type": "response.created", "received_at": "2026-12-01T10:00:00.000000"}),
+            StreamingChunk(
+                content="",
+                index=0,
+                reasoning=ReasoningContent(reasoning_text="", extra={"type": "reasoning"}),
+                meta={"received_at": "2026-12-01T10:00:00.050000"},
+            ),
             StreamingChunk(content="Hello", meta={"received_at": "2026-12-01T10:00:00.100000"}),
             StreamingChunk(
                 content="",

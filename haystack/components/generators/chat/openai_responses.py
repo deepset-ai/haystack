@@ -962,6 +962,20 @@ def _convert_response_chunk_to_streaming_chunk(  # noqa: PLR0911
     )
 
 
+def _get_completion_start_time(chunks: list[StreamingChunk]) -> str | None:
+    """
+    Get the `received_at` of the first chunk with text, reasoning text, a tool call or a refusal.
+
+    :param chunks: The list of all `StreamingChunk` objects.
+    :returns: The timestamp, or `None` if no chunk carries generated output.
+    """
+    for chunk in chunks:
+        reasoning_text = chunk.reasoning.reasoning_text if chunk.reasoning else ""
+        if chunk.content or reasoning_text or chunk.tool_calls or chunk.meta.get("refusal"):
+            return chunk.meta.get("received_at")
+    return None
+
+
 def _convert_streaming_chunks_to_chat_message(chunks: list[StreamingChunk]) -> ChatMessage:
     """
     Connects the streaming chunks into a single ChatMessage.
@@ -1079,8 +1093,7 @@ def _convert_streaming_chunks_to_chat_message(chunks: list[StreamingChunk]) -> C
     return ChatMessage.from_assistant(
         text=text or None,
         tool_calls=tool_calls,
-        # completion_start_time: when the first chunk arrived, as in OpenAIChatGenerator
-        meta={**final_response, "completion_start_time": chunks[0].meta.get("received_at") if chunks else None},
+        meta={**final_response, "completion_start_time": _get_completion_start_time(chunks)},
         reasoning=_reasoning_content_from_items(reasoning_items),
     )
 
