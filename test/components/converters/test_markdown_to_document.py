@@ -66,6 +66,44 @@ class TestMarkdownToDocument:
 
         assert documents[0].content == "A B one two\n\nC D three four"
 
+    @pytest.mark.parametrize("line_break", ["<br>", "<br/>", "<br />", "<BR>", '<br class="x">'])
+    @pytest.mark.parametrize("table_to_single_line", [False, True])
+    def test_run_keeps_words_around_line_break_tag_apart(self, line_break, table_to_single_line):
+        source = ByteStream.from_string(f"Monday{line_break}Tuesday")
+        converter = MarkdownToDocument(table_to_single_line=table_to_single_line)
+
+        documents = converter.run(sources=[source])["documents"]
+
+        assert documents[0].content == "Monday Tuesday"
+
+    @pytest.mark.parametrize(
+        ("table_to_single_line", "expected"),
+        [(False, "| A | B |\n| --- | --- |\n| one | two three |"), (True, "A B one two three")],
+    )
+    def test_run_keeps_words_around_line_break_tag_in_table_cell_apart(self, table_to_single_line, expected):
+        source = ByteStream(data=b"| A | B |\n| --- | --- |\n| one | two<br>three |")
+        converter = MarkdownToDocument(table_to_single_line=table_to_single_line)
+
+        documents = converter.run(sources=[source])["documents"]
+
+        assert documents[0].content == expected
+
+    def test_run_keeps_line_break_tag_in_code(self):
+        source = ByteStream(data=b"Use `a<br>b` here")
+        converter = MarkdownToDocument()
+
+        documents = converter.run(sources=[source])["documents"]
+
+        assert documents[0].content == "Use a<br>b here"
+
+    def test_run_drops_other_inline_html_tags_without_adding_spaces(self):
+        source = ByteStream(data=b"H<sub>2</sub>O and a<branch>b")
+        converter = MarkdownToDocument()
+
+        documents = converter.run(sources=[source])["documents"]
+
+        assert documents[0].content == "H2O and ab"
+
     def test_run_with_store_full_path_false(self, test_files_path):
         """
         Test if the component runs correctly with store_full_path=False
