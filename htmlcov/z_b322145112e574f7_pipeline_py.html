@@ -54,8 +54,8 @@
             </div>
         </aside>
         <h2>
-            <span class="text">331 statements &nbsp;</span>
-            <button type="button" class="run button_toggle_run" value="run" data-shortcut="r" title="Toggle lines run">322<span class="text"> run</span></button>
+            <span class="text">328 statements &nbsp;</span>
+            <button type="button" class="run button_toggle_run" value="run" data-shortcut="r" title="Toggle lines run">319<span class="text"> run</span></button>
             <button type="button" class="mis show_mis button_toggle_mis" value="mis" data-shortcut="m" title="Toggle lines missing">9<span class="text"> missing</span></button>
             <button type="button" class="exc show_exc button_toggle_exc" value="exc" data-shortcut="x" title="Toggle lines excluded">0<span class="text"> excluded</span></button>
         </h2>
@@ -65,7 +65,7 @@
             <a id="nextFileLink" class="nav" href="z_b322145112e574f7_utils_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.17.5">coverage.py v7.17.5</a>,
-            created at 2026-12-01 13:53 +0000
+            created at 2026-12-01 15:29 +0000
         </p>
         <aside class="hidden">
             <button type="button" class="button_next_chunk" data-shortcut="j"></button>
@@ -1414,16 +1414,12 @@
     <p class="run run2"><span class="n"><a id="t1332" href="#t1332">1332</a></span><span class="t">            <span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t1333" href="#t1333">1333</a></span><span class="t">            <span class="nam">comp_inputs</span><span class="op">[</span><span class="str">&quot;streaming_callback&quot;</span><span class="op">]</span> <span class="op">=</span> <span class="nam">make_forwarder</span><span class="op">(</span><span class="nam">user_callback</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t1334" href="#t1334">1334</a></span><span class="t">&nbsp;</span><span class="r"></span></p>
-    <p class="run"><span class="n"><a id="t1335" href="#t1335">1335</a></span><span class="t">        <span class="key">async</span> <span class="key">def</span> <span class="nam">runner</span><span class="op">(</span><span class="op">)</span> <span class="op">-&gt;</span> <span class="nam">dict</span><span class="op">[</span><span class="nam">str</span><span class="op">,</span> <span class="nam">Any</span><span class="op">]</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run"><span class="n"><a id="t1336" href="#t1336">1336</a></span><span class="t">            <span class="key">try</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run"><span class="n"><a id="t1337" href="#t1337">1337</a></span><span class="t">                <span class="key">return</span> <span class="key">await</span> <span class="nam">self</span><span class="op">.</span><span class="nam">run_async</span><span class="op">(</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run run2"><span class="n"><a id="t1338" href="#t1338">1338</a></span><span class="t">                    <span class="nam">new_data</span><span class="op">,</span> <span class="nam">include_outputs_from</span><span class="op">=</span><span class="nam">include_outputs_from</span><span class="op">,</span> <span class="nam">concurrency_limit</span><span class="op">=</span><span class="nam">concurrency_limit</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run run2"><span class="n"><a id="t1339" href="#t1339">1339</a></span><span class="t">                <span class="op">)</span>&nbsp;</span><span class="r"></span></p>
-    <p class="pln"><span class="n"><a id="t1340" href="#t1340">1340</a></span><span class="t">            <span class="key">finally</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run"><span class="n"><a id="t1341" href="#t1341">1341</a></span><span class="t">                <span class="key">await</span> <span class="nam">queue</span><span class="op">.</span><span class="nam">put</span><span class="op">(</span><span class="nam">PipelineStreamHandle</span><span class="op">.</span><span class="nam">_END_OF_STREAM</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
-    <p class="pln"><span class="n"><a id="t1342" href="#t1342">1342</a></span><span class="t">&nbsp;</span><span class="r"></span></p>
-    <p class="run"><span class="n"><a id="t1343" href="#t1343">1343</a></span><span class="t">        <span class="nam">task</span> <span class="op">=</span> <span class="nam">asyncio</span><span class="op">.</span><span class="nam">create_task</span><span class="op">(</span><span class="nam">runner</span><span class="op">(</span><span class="op">)</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run"><span class="n"><a id="t1344" href="#t1344">1344</a></span><span class="t">        <span class="key">return</span> <span class="nam">PipelineStreamHandle</span><span class="op">(</span><span class="nam">queue</span><span class="op">=</span><span class="nam">queue</span><span class="op">,</span> <span class="nam">task</span><span class="op">=</span><span class="nam">task</span><span class="op">,</span> <span class="nam">cancel_on_abandon</span><span class="op">=</span><span class="nam">cancel_on_abandon</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run"><span class="n"><a id="t1335" href="#t1335">1335</a></span><span class="t">        <span class="nam">task</span> <span class="op">=</span> <span class="nam">asyncio</span><span class="op">.</span><span class="nam">create_task</span><span class="op">(</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run run2"><span class="n"><a id="t1336" href="#t1336">1336</a></span><span class="t">            <span class="nam">self</span><span class="op">.</span><span class="nam">run_async</span><span class="op">(</span><span class="nam">new_data</span><span class="op">,</span> <span class="nam">include_outputs_from</span><span class="op">=</span><span class="nam">include_outputs_from</span><span class="op">,</span> <span class="nam">concurrency_limit</span><span class="op">=</span><span class="nam">concurrency_limit</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run run2"><span class="n"><a id="t1337" href="#t1337">1337</a></span><span class="t">        <span class="op">)</span>&nbsp;</span><span class="r"></span></p>
+    <p class="pln"><span class="n"><a id="t1338" href="#t1338">1338</a></span><span class="t">        <span class="com"># A done callback, unlike a `finally` in the task, also fires when the task is cancelled before it starts.</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run"><span class="n"><a id="t1339" href="#t1339">1339</a></span><span class="t">        <span class="nam">task</span><span class="op">.</span><span class="nam">add_done_callback</span><span class="op">(</span><span class="key">lambda</span> <span class="nam">_</span><span class="op">:</span> <span class="nam">queue</span><span class="op">.</span><span class="nam">put_nowait</span><span class="op">(</span><span class="nam">PipelineStreamHandle</span><span class="op">.</span><span class="nam">_END_OF_STREAM</span><span class="op">)</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run"><span class="n"><a id="t1340" href="#t1340">1340</a></span><span class="t">        <span class="key">return</span> <span class="nam">PipelineStreamHandle</span><span class="op">(</span><span class="nam">queue</span><span class="op">=</span><span class="nam">queue</span><span class="op">,</span> <span class="nam">task</span><span class="op">=</span><span class="nam">task</span><span class="op">,</span> <span class="nam">cancel_on_abandon</span><span class="op">=</span><span class="nam">cancel_on_abandon</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
 </main>
 <footer>
     <div class="content">
@@ -1433,7 +1429,7 @@
             <a class="nav" href="z_b322145112e574f7_utils_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.17.5">coverage.py v7.17.5</a>,
-            created at 2026-12-01 13:53 +0000
+            created at 2026-12-01 15:29 +0000
         </p>
     </div>
 </footer>
