@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    Fixed a bug in asynchronous pipeline runs where a component scheduled alongside
+    other ready components could run more than ``max_runs_per_component`` times.
