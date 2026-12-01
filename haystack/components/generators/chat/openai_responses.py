@@ -1079,7 +1079,8 @@ def _convert_streaming_chunks_to_chat_message(chunks: list[StreamingChunk]) -> C
     return ChatMessage.from_assistant(
         text=text or None,
         tool_calls=tool_calls,
-        meta=final_response,
+        # completion_start_time: when the first chunk arrived, as in OpenAIChatGenerator
+        meta={**final_response, "completion_start_time": chunks[0].meta.get("received_at") if chunks else None},
         reasoning=_reasoning_content_from_items(reasoning_items),
     )
 

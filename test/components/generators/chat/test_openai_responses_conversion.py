@@ -404,7 +404,7 @@ class TestConversionToStreamingChunks:
 
     def test_convert_streaming_chunks_scans_for_final_response_and_finish_reason(self) -> None:
         chunks = [
-            StreamingChunk(content="Hello", meta={"received_at": ANY}),
+            StreamingChunk(content="Hello", meta={"received_at": "2026-12-01T10:00:00.100000"}),
             StreamingChunk(
                 content="",
                 finish_reason="stop",
@@ -427,6 +427,7 @@ class TestConversionToStreamingChunks:
             "id": "resp_123",
             "usage": {"input_tokens": 1, "output_tokens": 2, "total_tokens": 3},
             "finish_reason": "stop",
+            "completion_start_time": "2026-12-01T10:00:00.100000",
         }
 
     @pytest.mark.parametrize(
@@ -607,6 +608,7 @@ class TestConversionToStreamingChunks:
                 },
                 "store": True,
                 "finish_reason": "tool_calls",
+                "completion_start_time": ANY,
             },
         )
 
@@ -1297,6 +1299,7 @@ class TestConversionToStreamingChunks:
             "finish_reason": "stop",
             "annotations": [citation],
             "annotation_offsets": [len(intro)],
+            "completion_start_time": ANY,
         }
 
     def test_streaming_refusal_does_not_duplicate_done_events(self) -> None:
