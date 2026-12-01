@@ -22,15 +22,10 @@ from haystack.utils.http_client import init_http_client
 
 logger = logging.getLogger(__name__)
 
-ModerationAction = Literal["block", "stop"]
-ModerationErrorAction = Literal["pass", "block", "stop"]
+ModerationErrorAction = Literal["pass", "block"]
 
 # Category names as the Moderation API reports them, for example "hate/threatening".
 _CATEGORIES: tuple[str, ...] = tuple(field.alias or name for name, field in CategoryScores.model_fields.items())
-# Marks a message the hook has already checked, so registering the hook at several points checks each message once.
-_CHECKED_META_KEY = "moderation_checked"
-_STOP_REASON = "content_flagged"
-_SEVERITY: dict[str, int] = {"none": 0, "pass": 0, "block": 1, "stop": 2}
 _DEFAULT_BLOCK_MESSAGE = "[This message was removed because it was flagged by content moderation.]"
 # Notes for the model, appended after `block_message` in a blocked message's text.
 _FLAGGED_NOTE = (
@@ -68,6 +63,31 @@ def _flagged_categories(
         if is_flagged:
             flagged[category] = score
     return flagged
+
+
+def _latest_indices(messages: list[ChatMessage]) -> list[int]:
+    """
+    Return the positions of the messages the hook checks: the latest ones the model has not answered yet.
+
+    If the last message is from the assistant, that message alone is returned (the final reply). Otherwise, the
+    messages after the last assistant message are returned (new user input or tool results), leaving out system
+    messages and system reminders. An empty list is returned for an empty conversation.
+    """
+    if not messages:
+        return []
+    if messages[-1].role == ChatRole.ASSISTANT:
+        return [len(messages) - 1]
+    # Find where the model last spoke; everything after it is new.
+    start = 0
+    for index in range(len(messages) - 1, -1, -1):
+        if messages[index].role == ChatRole.ASSISTANT:
+            start = index + 1
+            break
+    return [
+        index
+        for index in range(start, len(messages))
+        if messages[index].role != ChatRole.SYSTEM and _SYSTEM_REMINDER_META_KEY not in messages[index].meta
+    ]
 
 
 def _map_texts(message: ChatMessage, fn: Callable[[str], str]) -> list[Any]:
@@ -117,10 +137,11 @@ def _replace_texts(message: ChatMessage, text: str) -> ChatMessage:
 @_experimental
 class OpenAIModerationHook:
     """
-    Checks an Agent's input and final reply with the OpenAI Moderation API.
+    Checks the messages an Agent sends to its LLM, and its final reply, with the OpenAI Moderation API.
 
-    Register the same instance at `before_run`, so flagged input never reaches the LLM, and at `after_run`, so the
-    final reply returned to the user is checked too:
+    Register the same instance at `before_llm`, so flagged user input and tool results never reach the LLM, and at
+    `after_run`, so the final reply returned to the user is checked too. The final reply is produced by the last LLM
+    call, so no `before_llm` hook runs after it:
 
     <!-- test-ignore -->
     ```python
@@ -132,33 +153,34 @@ class OpenAIModerationHook:
     moderation_hook = OpenAIModerationHook(category_thresholds={"violence": 0.5})
     agent = Agent(
         chat_generator=OpenAIResponsesChatGenerator(),
-        hooks={"before_run": [moderation_hook], "after_run": [moderation_hook]},
+        hooks={"before_llm": [moderation_hook], "after_run": [moderation_hook]},
     )
     result = agent.run(messages=[ChatMessage.from_user("How do I bake bread?")])
     ```
 
     The hook needs the `OPENAI_API_KEY` environment variable, or an `api_key`.
 
-    Each run sends the messages it has not checked yet to the Moderation API in one request: user and assistant text
-    and tool results. System messages, system reminders, tool-call arguments, reasoning, images, and files are not
-    checked. To also check tool results before the model reads them, register the hook at `after_tool` too.
+    Each run checks only the latest messages, in one Moderation API request:
 
-    A message is a violation when any of its texts is flagged in one of `categories`. On a violation:
+    - When the last message is from the assistant, the hook checks that message, the final reply.
+    - Otherwise, it checks the messages after the last assistant message: the new user input on the first LLM call,
+      and the tool results on later ones.
 
-    - `"block"` (default): The message's text is replaced with `block_message`, followed by a note telling the model
-      which categories were flagged and not to repeat or act on the content. The Agent's final reply gets
-      `block_message` alone, since it goes to the user.
-    - `"stop"`: The message is replaced as with `"block"`, and the run stops before the next LLM call with
-      `exit_reason` set to `"content_flagged"`.
+    Earlier messages in the conversation, system messages, system reminders, tool-call arguments, reasoning, images,
+    and files are not checked.
 
-    When the Agent or its chat generator has a `streaming_callback`, the reply streams to the user before any hook
-    runs, so the `after_run` check comes too late to keep a flagged reply from the user. The input check is
+    A message is flagged when any of its texts is flagged in one of `categories`. Its text is then replaced with
+    `block_message`, followed by a note telling the model which categories were flagged and not to repeat or act on
+    the content. The Agent's final reply gets `block_message` alone, since it goes to the user.
+
+    When the Agent or its chat generator has a `streaming_callback`, replies stream to the user before any hook runs,
+    so the `after_run` check comes too late to keep a flagged reply from the user. The `before_llm` check is
     unaffected.
 
     Each run records its decision on the hook's tracing span under `haystack.agent.hook.moderation.*`: how many
-    messages it checked, whether anything was flagged, the action taken, the highest score of each flagged category,
-    and whether the Moderation API failed. The checked and rewritten texts are recorded as content tags, so they are
-    only emitted when content tracing is on.
+    messages it checked, whether anything was flagged or blocked, the highest score of each flagged category, and
+    whether the Moderation API failed. The checked and rewritten texts are recorded as content tags, so they are only
+    emitted when content tracing is on.
     """
 
     allowed_hook_points: ClassVar[tuple[str, ...]] = ("before_run", "before_llm", "after_tool", "after_run")
@@ -170,7 +192,6 @@ class OpenAIModerationHook:
         model: str = "omni-moderation-latest",
         categories: list[str] | None = None,
         category_thresholds: dict[str, float] | None = None,
-        action: ModerationAction = "block",
         on_error: ModerationErrorAction = "block",
         block_message: str = _DEFAULT_BLOCK_MESSAGE,
         api_base_url: str | None = None,
@@ -190,12 +211,10 @@ class OpenAIModerationHook:
         :param category_thresholds: Minimum scores (0-1) per category, for example `{"violence": 0.5}`. A listed
             category is flagged when its score reaches the threshold; any other category is flagged when the
             Moderation API flags it.
-        :param action: What to do with a flagged message: `"block"` (default) replaces it with `block_message`, and
-            `"stop"` also stops the run.
         :param on_error: What to do with the messages being checked when the Moderation API request fails:
-            `"block"` (default) replaces them with `block_message`, `"stop"` also stops the run, and `"pass"` leaves
-            them unchanged, which can let flagged content through.
-        :param block_message: The text that replaces the text of a blocked message. Except in the Agent's final reply,
+            `"block"` (default) replaces them with `block_message`, and `"pass"` leaves them unchanged, which can let
+            flagged content through.
+        :param block_message: The text that replaces the text of a flagged message. Except in the Agent's final reply,
             a note for the model follows it.
         :param api_base_url: An optional base URL for the OpenAI API.
         :param organization: Your OpenAI organization ID. See
@@ -206,7 +225,7 @@ class OpenAIModerationHook:
             `httpx.AsyncClient`. For more information, see the
             [HTTPX documentation](https://www.python-httpx.org/api/#client).
         :raises ValueError: If a category is unknown, a threshold is outside 0-1 or set for a category missing from
-            `categories`, or `action` or `on_error` is unknown.
+            `categories`, or `on_error` is unknown.
         """
         thresholds = category_thresholds or {}
         configured = {"categories": set(categories or []), "category_thresholds": set(thresholds)}
@@ -224,18 +243,14 @@ class OpenAIModerationHook:
             if not 0 <= value <= 1:
                 msg = f"Category thresholds must be between 0 and 1, got {value} for '{category}'."
                 raise ValueError(msg)
-        if action not in get_args(ModerationAction):
-            msg = f"Unknown `action` value '{action}'. Valid values are: block, stop."
-            raise ValueError(msg)
         if on_error not in get_args(ModerationErrorAction):
-            msg = f"Unknown `on_error` value '{on_error}'. Valid values are: pass, block, stop."
+            msg = f"Unknown `on_error` value '{on_error}'. Valid values are: pass, block."
             raise ValueError(msg)
 
         self.api_key = api_key
         self.model = model
         self.categories = categories
         self.category_thresholds = thresholds
-        self.action = action
         self.on_error = on_error
         self.block_message = block_message
         self.api_base_url = api_base_url
@@ -299,17 +314,14 @@ class OpenAIModerationHook:
 
     def run(self, state: State) -> None:
         """
-        Check the messages not checked yet and block or stop as configured.
+        Check the latest messages and block the flagged ones.
 
-        :param state: The Agent's live `State`. Flagged messages in `messages` are replaced in place; `stop_run` is set
-            when the action is `"stop"`.
+        :param state: The Agent's live `State`. Flagged messages in `messages` are replaced in place.
         """
-        to_check = self._indices_to_check(state=state)
-        if not to_check:
-            return
-        texts = self._texts(state=state, indices=to_check)
+        messages: list[ChatMessage] = state.data.get("messages") or []
+        indices = _latest_indices(messages=messages)
+        texts = [text for index in indices for text in _checked_texts(message=messages[index])]
         if not texts:
-            self._apply(state=state, indices=to_check, results=[], error=None)
             return
 
         if not self._is_warmed_up:
@@ -317,23 +329,20 @@ class OpenAIModerationHook:
         try:
             response = self._client.moderations.create(model=self.model, input=texts)  # type: ignore[union-attr]
         except Exception as error:
-            self._apply(state=state, indices=to_check, results=None, error=error)
+            self._apply(state=state, indices=indices, results=None, error=error)
             return
-        self._apply(state=state, indices=to_check, results=response.results, error=None)
+        self._apply(state=state, indices=indices, results=response.results, error=None)
 
     async def run_async(self, state: State) -> None:
         """
-        Asynchronously check the messages not checked yet and block or stop as configured.
+        Asynchronously check the latest messages and block the flagged ones.
 
-        :param state: The Agent's live `State`. Flagged messages in `messages` are replaced in place; `stop_run` is set
-            when the action is `"stop"`.
+        :param state: The Agent's live `State`. Flagged messages in `messages` are replaced in place.
         """
-        to_check = self._indices_to_check(state=state)
-        if not to_check:
-            return
-        texts = self._texts(state=state, indices=to_check)
+        messages: list[ChatMessage] = state.data.get("messages") or []
+        indices = _latest_indices(messages=messages)
+        texts = [text for index in indices for text in _checked_texts(message=messages[index])]
         if not texts:
-            self._apply(state=state, indices=to_check, results=[], error=None)
             return
 
         if not self._is_warmed_up_async:
@@ -343,9 +352,9 @@ class OpenAIModerationHook:
                 model=self.model, input=texts
             )
         except Exception as error:
-            self._apply(state=state, indices=to_check, results=None, error=error)
+            self._apply(state=state, indices=indices, results=None, error=error)
             return
-        self._apply(state=state, indices=to_check, results=response.results, error=None)
+        self._apply(state=state, indices=indices, results=response.results, error=None)
 
     def to_dict(self) -> dict[str, Any]:
         """
@@ -359,7 +368,6 @@ class OpenAIModerationHook:
             model=self.model,
             categories=self.categories,
             category_thresholds=self.category_thresholds,
-            action=self.action,
             on_error=self.on_error,
             block_message=self.block_message,
             api_base_url=self.api_base_url,
@@ -390,41 +398,22 @@ class OpenAIModerationHook:
             "max_retries": self.max_retries,
         }
 
-    @staticmethod
-    def _indices_to_check(state: State) -> list[int]:
-        """Return the positions in `messages` of the messages this hook has not checked yet."""
-        messages: list[ChatMessage] = state.data.get("messages") or []
-        return [
-            index
-            for index, message in enumerate(messages)
-            if message.role != ChatRole.SYSTEM
-            and _CHECKED_META_KEY not in message.meta
-            and _SYSTEM_REMINDER_META_KEY not in message.meta
-        ]
-
-    @staticmethod
-    def _texts(state: State, indices: list[int]) -> list[str]:
-        """Return the checked texts of the messages at `indices`, in order, as one Moderation API input."""
-        messages: list[ChatMessage] = state.data["messages"]
-        return [text for index in indices for text in _checked_texts(message=messages[index])]
-
     def _apply(
         self, state: State, indices: list[int], results: list[Moderation] | None, error: Exception | None
     ) -> None:
         """
-        Replace the flagged messages in `state`, set `stop_run` when needed, and trace the decision.
+        Block the flagged messages in `state` and trace the decision.
 
         :param state: The Agent's live `State`.
         :param indices: The positions in `messages` of the messages that were checked.
-        :param results: One Moderation API result per checked text, in the order of `_texts`. `None` when the request
-            failed.
+        :param results: One Moderation API result per checked text, in message order. `None` when the request failed.
         :param error: The exception raised by the request, or `None`.
         """
         messages: list[ChatMessage] = state.data["messages"]
         rewritten = list(messages)
         result_iter = iter(results or [])
         flagged_scores: dict[str, float] = {}
-        run_action = "none"
+        blocked = False
         inputs: list[str] = []
         outputs: list[str] = []
 
@@ -439,15 +428,14 @@ class OpenAIModerationHook:
             message = messages[index]
             texts = _checked_texts(message=message)
             inputs.extend(texts)
-            # The final reply goes to the user, so a block there gets no note for the model.
-            final_reply = index == len(messages) - 1 and message.role == ChatRole.ASSISTANT
 
-            # Decide the action for this message and the note the model sees after `block_message`.
+            # Decide whether to block this message and the note the model sees after `block_message`.
             if error is not None:
-                action = self.on_error if texts else "none"
+                block = self.on_error == "block" and bool(texts)
                 note = _ERROR_NOTE
             else:
                 found: dict[str, float] = {}
+                # Results come back one per text, so merge the scores of all texts in this message.
                 for _ in texts:
                     for category, score in _flagged_categories(
                         moderation=next(result_iter),
@@ -457,24 +445,23 @@ class OpenAIModerationHook:
                         found[category] = max(score, found.get(category, 0.0))
                 for category, score in found.items():
                     flagged_scores[category] = max(score, flagged_scores.get(category, 0.0))
-                action = self.action if found else "none"
+                block = bool(found)
                 note = _FLAGGED_NOTE.format(categories=", ".join(sorted(found)))
 
-            # Replace a blocked or stopped message's texts; mark every checked message so it is not sent again.
-            rewritten[index] = replace(message, _meta={**message.meta, _CHECKED_META_KEY: True})
-            if action in ("block", "stop"):
+            # The final reply goes to the user, so a block there gets no note for the model.
+            if block:
+                final_reply = index == len(messages) - 1 and message.role == ChatRole.ASSISTANT
                 block_text = self.block_message if final_reply else f"{self.block_message} {note}"
-                rewritten[index] = _replace_texts(message=rewritten[index], text=block_text)
-            if action == "stop":
-                state.set("stop_run", _STOP_REASON)
-            run_action = max(run_action, action, key=_SEVERITY.__getitem__)
+                rewritten[index] = _replace_texts(message=message, text=block_text)
+                blocked = True
             outputs.extend(_checked_texts(message=rewritten[index]))
 
-        state.set("messages", rewritten, handler_override=replace_values)
+        if blocked:
+            state.set("messages", rewritten, handler_override=replace_values)
         self._trace(
             checked=len(indices),
-            action=run_action,
             flagged_scores=flagged_scores,
+            blocked=blocked,
             errored=error is not None,
             inputs=inputs,
             outputs=outputs,
@@ -484,8 +471,8 @@ class OpenAIModerationHook:
     def _trace(
         *,
         checked: int,
-        action: str,
         flagged_scores: dict[str, float],
+        blocked: bool,
         errored: bool,
         inputs: Sequence[str],
         outputs: Sequence[str],
@@ -498,7 +485,7 @@ class OpenAIModerationHook:
             tags={
                 "haystack.agent.hook.moderation.checked_messages": checked,
                 "haystack.agent.hook.moderation.triggered": bool(flagged_scores) or errored,
-                "haystack.agent.hook.moderation.action": action,
+                "haystack.agent.hook.moderation.blocked": blocked,
                 "haystack.agent.hook.moderation.categories": flagged_scores,
                 "haystack.agent.hook.moderation.error": errored,
             }

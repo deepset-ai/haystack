@@ -1,13 +1,13 @@
 ---
 features:
   - |
-    Added ``OpenAIModerationHook`` in ``haystack.hooks.moderation``, which checks an Agent's input and final reply with
-    the OpenAI Moderation API. Register the same instance at ``before_run`` and ``after_run``. Choose which categories
-    count as a violation with ``categories``, and set per-category score thresholds with ``category_thresholds``.
-    A flagged message is replaced with ``block_message`` (``action="block"``), or also stops the run with
-    ``exit_reason="content_flagged"`` (``action="stop"``). If the Moderation API request fails, ``on_error`` blocks
-    the messages by default. Each check is recorded on the hook's tracing span under
-    ``haystack.agent.hook.moderation.*``.
+    Added ``OpenAIModerationHook`` in ``haystack.hooks.moderation``, which checks the messages an Agent sends to its
+    LLM, and its final reply, with the OpenAI Moderation API. Register the same instance at ``before_llm`` and
+    ``after_run``. Each check covers only the latest messages: the new user input, the tool results of the last step,
+    or the final reply. A flagged message is replaced with ``block_message`` before the LLM sees it. Choose which
+    categories count as a violation with ``categories``, and set per-category score thresholds with
+    ``category_thresholds``. If the Moderation API request fails, ``on_error`` blocks the messages by default. Each
+    check is recorded on the hook's tracing span under ``haystack.agent.hook.moderation.*``.
 
     .. code:: python
 
@@ -18,5 +18,5 @@ features:
         moderation_hook = OpenAIModerationHook(category_thresholds={"violence": 0.5})
         agent = Agent(
             chat_generator=OpenAIResponsesChatGenerator(),
-            hooks={"before_run": [moderation_hook], "after_run": [moderation_hook]},
+            hooks={"before_llm": [moderation_hook], "after_run": [moderation_hook]},
         )
