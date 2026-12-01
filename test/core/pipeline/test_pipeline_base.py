@@ -274,6 +274,11 @@ class TestPipelineBase:
         with open(f"{test_files_path}/yaml/test_pipeline.yaml") as f:
             assert f.read() == result
 
+    @pytest.mark.parametrize("payload", ["", "# only a comment", "[]", "42"])
+    def test_pipeline_loads_rejects_non_mapping_document(self, payload):
+        with pytest.raises(DeserializationError, match="expects a dictionary"):
+            PipelineBase.loads(payload)
+
     def test_pipeline_loads_invalid_data(self):
         invalid_yaml = """components:
         Comp1:
@@ -1948,6 +1953,11 @@ class TestPipelineBaseFromDict:
 
     def test_from_dict_with_empty_dict(self):
         assert PipelineBase() == PipelineBase.from_dict({})
+
+    @pytest.mark.parametrize("payload", ["components:", "components: []"])
+    def test_pipeline_loads_rejects_non_mapping_components(self, payload):
+        with pytest.raises(DeserializationError, match="Pipeline 'components' must be a dictionary"):
+            PipelineBase.loads(payload)
 
     def test_from_dict_with_components_instances(self):
         add_two = AddFixedValue(add=2)
