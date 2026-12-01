@@ -351,13 +351,10 @@ class OpenAIModerationHook:
         rewritten = list(messages)
         result_iter = iter(results)
         flagged_scores: dict[str, float] = {}
-        inputs: list[str] = []
-        outputs: list[str] = []
 
         for index in indices:
             message = messages[index]
             texts = _checked_texts(message=message)
-            inputs.extend(texts)
 
             # Results come back one per text, so merge the scores of all texts in this message.
             found: dict[str, float] = {}
@@ -375,17 +372,14 @@ class OpenAIModerationHook:
             if found:
                 block_text = _BLOCK_MESSAGE.format(categories=", ".join(sorted(found)))
                 rewritten[index] = _replace_texts(message=message, text=block_text)
-            outputs.extend(_checked_texts(message=rewritten[index]))
 
         if flagged_scores:
             state.set("messages", rewritten, handler_override=replace_values)
-        self._trace(checked=len(indices), flagged_scores=flagged_scores, inputs=inputs, outputs=outputs)
+        self._trace(checked=len(indices), flagged_scores=flagged_scores)
 
     @staticmethod
-    def _trace(
-        *, checked: int, flagged_scores: dict[str, float], inputs: Sequence[str], outputs: Sequence[str]
-    ) -> None:
-        """Record this run's decision on the hook's span, keeping the texts in content tags."""
+    def _trace(*, checked: int, flagged_scores: dict[str, float]) -> None:
+        """Record this run's decision on the hook's span: how many messages were checked and what was flagged."""
         span = tracing.tracer.current_span()
         if span is None:
             return
@@ -396,5 +390,3 @@ class OpenAIModerationHook:
                 "haystack.agent.hook.moderation.categories": flagged_scores,
             }
         )
-        span.set_content_tag("haystack.agent.hook.moderation.input", list(inputs))
-        span.set_content_tag("haystack.agent.hook.moderation.output", list(outputs))

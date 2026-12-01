@@ -353,6 +353,4 @@ class TestOpenAIModerationHookTracing:
             "haystack.agent.hook.moderation.checked_messages": 1,
             "haystack.agent.hook.moderation.triggered": True,
             "haystack.agent.hook.moderation.categories": {"violence": 0.9},
-            "haystack.agent.hook.moderation.input": ["something violent"],
-            "haystack.agent.hook.moderation.output": [state.data["messages"][0].text],
         }
