@@ -23,6 +23,7 @@ These guardrails can be used in a pipeline, whether it calls a chat generator di
 | --- | --- | --- | --- |
 | Provider moderation | Harmful content in the prompt or the reply | Provider setting | [Content moderation by the provider](#content-moderation-by-the-provider) |
 | `LLMMessagesRouter` with a guard model | Harmful content, checked by a model you choose | Pipeline component | [LLMMessagesRouter](../pipeline-components/routers/llmmessagesrouter.mdx) |
+| `TransformersPromptInjectionRouter` | Prompt injections in user messages or tool results | Pipeline component | [Prompt injection](#prompt-injection) |
 | `PresidioTextCleaner`, `PresidioDocumentCleaner` | PII reaching the model or the index | Pipeline component | [PresidioTextCleaner](../pipeline-components/preprocessors/presidiotextcleaner.mdx), [PresidioDocumentCleaner](../pipeline-components/preprocessors/presidiodocumentcleaner.mdx) |
 | `PresidioEntityExtractor` | PII you need to detect and act on yourself | Pipeline component | [PresidioEntityExtractor](../pipeline-components/extractors/presidioentityextractor.mdx) |
 
@@ -66,6 +67,10 @@ These examples use `OpenAIResponsesChatGenerator`, so they need the `OPENAI_API_
 ### Content moderation with a guard model
 
 To moderate content with a model you choose, put an [`LLMMessagesRouter`](../pipeline-components/routers/llmmessagesrouter.mdx) with a guard model, such as Llama Guard, Granite Guardian, ShieldGemma, or NemoGuard, in front of a chat generator or an Agent. The router can send safe messages on and route unsafe ones to a separate output. This is useful for self-hosted models, or to apply one moderation policy across several providers.
+
+### Prompt injection
+
+A prompt injection is text that tries to override the model's instructions, such as "Ignore all previous instructions". Put a [`TransformersPromptInjectionRouter`](../pipeline-components/routers/transformerspromptinjectionrouter.mdx) in front of a chat generator or an Agent. It checks the messages with a Hugging Face model trained to detect prompt injections, sends benign messages on, and routes injections to a separate output. To catch indirect injections, it can also check tool results, such as fetched web pages.
 
 ### PII
 
