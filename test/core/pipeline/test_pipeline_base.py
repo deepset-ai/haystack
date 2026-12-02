@@ -274,6 +274,11 @@ class TestPipelineBase:
         with open(f"{test_files_path}/yaml/test_pipeline.yaml") as f:
             assert f.read() == result
 
+    @pytest.mark.parametrize("payload", ["", "# only a comment", "[]", "42"])
+    def test_pipeline_loads_rejects_non_mapping_document(self, payload):
+        with pytest.raises(DeserializationError, match="expects a dictionary"):
+            PipelineBase.loads(payload)
+
     def test_pipeline_loads_invalid_data(self):
         invalid_yaml = """components:
         Comp1:
@@ -1949,6 +1954,11 @@ class TestPipelineBaseFromDict:
     def test_from_dict_with_empty_dict(self):
         assert PipelineBase() == PipelineBase.from_dict({})
 
+    @pytest.mark.parametrize("payload", ["components:", "components: []"])
+    def test_pipeline_loads_rejects_non_mapping_components(self, payload):
+        with pytest.raises(DeserializationError, match="Pipeline 'components' must be a dictionary"):
+            PipelineBase.loads(payload)
+
     def test_from_dict_with_components_instances(self):
         add_two = AddFixedValue(add=2)
         add_default = AddFixedValue()
@@ -2912,12 +2922,7 @@ class TestFindComponentsBlockingPipeline:
         pipe.add_component("comp2", FakeComponent())
         pipe.connect("comp1.value", "comp2.input_")
 
-        priority_queue = FIFOPriorityQueue()
-        priority_queue.push("comp1", ComponentPriority.BLOCKED)
-        priority_queue.push("comp2", ComponentPriority.BLOCKED)
-
         blocking_comps, blocking_comp_types = pipe._find_components_blocking_pipeline(
-            priority_queue=priority_queue,
             component_visits={"comp1": 1, "comp2": 0},
             inputs={
                 "comp1": {"input_": [{"sender": None, "value": "some user input"}]},
@@ -2938,13 +2943,7 @@ class TestFindComponentsBlockingPipeline:
         pipe.connect("comp1.value", "comp2.input_")
         pipe.connect("comp2.value", "comp3.input_")
 
-        priority_queue = FIFOPriorityQueue()
-        priority_queue.push("comp1", ComponentPriority.BLOCKED)
-        priority_queue.push("comp2", ComponentPriority.BLOCKED)
-        priority_queue.push("comp3", ComponentPriority.BLOCKED)
-
         blocking_comps, blocking_comp_types = pipe._find_components_blocking_pipeline(
-            priority_queue=priority_queue,
             component_visits={"comp1": 1, "comp2": 0, "comp3": 0},
             inputs={
                 "comp1": {"input_": [{"sender": None, "value": "some user input"}]},
@@ -2969,15 +2968,7 @@ class TestFindComponentsBlockingPipeline:
         pipe.connect("comp2.value", "blocking_comp.input_")
         pipe.connect("router.route2", "a_comp3.input_")
 
-        priority_queue = FIFOPriorityQueue()
-        priority_queue.push("comp1", ComponentPriority.BLOCKED)
-        priority_queue.push("router", ComponentPriority.BLOCKED)
-        priority_queue.push("comp2", ComponentPriority.BLOCKED)
-        priority_queue.push("blocking_comp", ComponentPriority.BLOCKED)
-        priority_queue.push("a_comp3", ComponentPriority.BLOCKED)
-
         blocking_comps, blocking_comp_types = pipe._find_components_blocking_pipeline(
-            priority_queue=priority_queue,
             component_visits={"comp1": 1, "router": 1, "comp2": 1, "a_comp3": 0, "blocking_comp": 0},
             inputs={
                 # Mimicking the user providing "route1" as input to the pipeline.run

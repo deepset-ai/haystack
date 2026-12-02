@@ -527,6 +527,7 @@ class TestOpenAIChatGenerator:
         [
             ("gpt-5.6-terra", {}, "none"),
             ("gpt-6-sol", {}, "none"),
+            ("gpt-6.1-terra", {}, "none"),
             ("gpt-5.6-terra", {"reasoning_effort": "low"}, "low"),
             ("gpt-5.4", {}, None),
         ],

@@ -859,6 +859,18 @@ class TestAgentRun:
         else:
             assert "top_k" not in output
 
+    def test_run_in_pipeline_leaves_out_omitted_optional_prompt_variable(self):
+        agent = Agent(
+            chat_generator=MockChatGenerator("Done"),
+            user_prompt="Tell me about {{ topic | default('anything') }}.",
+            required_variables=None,
+        )
+        pipeline = Pipeline()
+        pipeline.add_component("agent", agent)
+        output = pipeline.run(data={"agent": {"messages": []}})["agent"]
+
+        assert output["messages"][0].text == "Tell me about anything."
+
     @pytest.mark.asyncio
     async def test_generation_kwargs(self, monkeypatch):
         chat_generator = MockChatGenerator("Hello")
