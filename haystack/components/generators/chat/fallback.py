@@ -25,6 +25,7 @@ class FallbackChatGenerator:
 
     It forwards all parameters transparently to the underlying chat generators and returns the first successful result.
     Calls chat generators sequentially until one succeeds. Falls back on any exception raised by a generator.
+    You can also enable fallback when any reply is blocked by a content filter or cut short by a token limit.
     If all chat generators fail, it raises a RuntimeError with details.
 
     Timeout enforcement is fully delegated to the underlying chat generators. The fallback mechanism will only
@@ -62,8 +63,14 @@ class FallbackChatGenerator:
         :param chat_generators: A non-empty list of chat generator components to try in order.
         :param fallback_on_content_filter: Set to True to try the next generator if the provider reports
             that it filtered a response (`finish_reason="content_filter"`).
+            When streaming, the callback receives each chunk immediately. If the generator later reports this
+            finish reason, the callback has already received those chunks and will also receive any chunks from
+            the next generator.
         :param fallback_on_incomplete_response: Set to True to try the next generator if a reply was
             cut short by a token limit (`finish_reason="length"`).
+            When streaming, the callback receives each chunk immediately. If the generator later reports this
+            finish reason, the callback has already received those chunks and will also receive any chunks from
+            the next generator.
         """
         if not chat_generators:
             msg = "'chat_generators' must be a non-empty list"
