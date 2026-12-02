@@ -211,7 +211,7 @@
 | haystack/hooks/structured\_output/\_\_init\_\_.py                          |        5 |        0 |    100% |           |
 | haystack/hooks/structured\_output/hooks.py                                 |      101 |        1 |     99% |       184 |
 | haystack/hooks/tool\_result\_offloading/\_\_init\_\_.py                    |        5 |        0 |    100% |           |
-| haystack/hooks/tool\_result\_offloading/hooks.py                           |       77 |        2 |     97% |  184, 255 |
+| haystack/hooks/tool\_result\_offloading/hooks.py                           |       78 |        2 |     97% |  185, 256 |
 | haystack/hooks/tool\_result\_offloading/policies.py                        |       17 |        0 |    100% |           |
 | haystack/hooks/tool\_result\_offloading/stores.py                          |       34 |        0 |    100% |           |
 | haystack/hooks/tool\_result\_offloading/types/\_\_init\_\_.py              |        2 |        0 |    100% |           |
@@ -279,7 +279,7 @@
 | haystack/utils/type\_serialization.py                                      |      144 |        6 |     96% |106, 108, 260-261, 269, 285 |
 | haystack/utils/url\_validation.py                                          |        4 |        0 |    100% |           |
 | haystack/version.py                                                        |        5 |        2 |     60% |      9-10 |
-| **TOTAL**                                                                  | **19108** |  **610** | **97%** |           |
+| **TOTAL**                                                                  | **19109** |  **610** | **97%** |           |
 
 
 ## Setup coverage badge
