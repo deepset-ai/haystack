@@ -179,7 +179,8 @@ class JsonSchemaValidator:
                         or "arguments" not in call["function"]
                     ):
                         raise ValidationError(  # noqa: TRY301 - use the existing validation recovery handler
-                            "Expected a function call object with a 'function' object containing 'arguments'."
+                            'Expected a function call object of the form {"function": {"arguments": {...}}}, '
+                            "with the arguments matching the provided schema."
                         )
                     validate(instance=call["function"]["arguments"], schema=validation_schema)
             else:
