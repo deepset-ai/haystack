@@ -191,6 +191,7 @@ class RecursiveDocumentSplitter:
 
         tokenizer, tokens = self._tokenize(current_chunk)
         prefix = tokenizer.decode_bytes(tokens[: self.split_length])
+        # Cut at the last complete character, but take at least one new character past the overlap.
         end = max(_utf8_complete_character_count(prefix), overlap_length + 1)
         return current_chunk[:end], current_chunk[end:]
 
@@ -269,6 +270,7 @@ class RecursiveDocumentSplitter:
         if self.split_units == "token":
             tokenizer, tokens = self._tokenize(prev_chunk)
             suffix = tokenizer.decode_bytes(tokens[max(0, len(tokens) - self.split_overlap) :])
+            # If the suffix starts partway through a character, skipping that character shortens the overlap.
             overlap_start = len(prev_chunk) - _utf8_character_count(suffix)
         else:  # char
             overlap_start = max(0, len(prev_chunk) - self.split_overlap)
