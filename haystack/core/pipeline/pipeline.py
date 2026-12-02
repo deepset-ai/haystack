@@ -106,22 +106,24 @@ class PipelineStreamHandle:
         """
         Cancel the underlying pipeline task.
 
-        Bounded by `_CLEANUP_TIMEOUT_SECONDS` so that components cannot block cleanup indefinitely.
-        Cancellation of the caller is not suppressed: an expired request deadline must still raise
-        in the task that called `aclose()`.
+        Wait up to `_CLEANUP_TIMEOUT_SECONDS` for the pipeline task. If it is still running at the deadline,
+        request cancellation again. Cancellation of the caller propagates immediately.
         """
-        if not self._task.done():
-            self._task.cancel()
-            try:
-                # `asyncio.wait()` does not raise failures from the pipeline task, so cleanup
-                # errors stay suppressed here and are surfaced by `result` instead. Cancellation
-                # of this caller, unlike the pipeline task's outcome, must propagate.
-                _, pending = await asyncio.wait({self._task}, timeout=self._CLEANUP_TIMEOUT_SECONDS)
-                if pending:
-                    self._task.cancel()
-            finally:
-                if self._task.done() and not self._task.cancelled():
-                    self._task.exception()
+        if self._task.done():
+            return
+
+        self._task.cancel()
+        # Enforce the cleanup deadline even if the caller stops waiting.
+        cancel_timeout = self._task.get_loop().call_later(self._CLEANUP_TIMEOUT_SECONDS, self._task.cancel)
+
+        def _on_cleanup_done(task: asyncio.Task[dict[str, Any]]) -> None:
+            cancel_timeout.cancel()
+            if not task.cancelled():
+                task.exception()
+
+        self._task.add_done_callback(_on_cleanup_done)
+        # Waiting separately leaves any cleanup failure available through `result`.
+        await asyncio.wait({self._task}, timeout=self._CLEANUP_TIMEOUT_SECONDS)
 
 
 class Pipeline(PipelineBase):
