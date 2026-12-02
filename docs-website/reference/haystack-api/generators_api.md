@@ -1008,6 +1008,7 @@ Output:
 ```python
 SUPPORTED_MODELS: list[str] = [
     "gpt-6.1-sol",
+    "gpt-6.1-terra",
     "gpt-6-astra",
     "gpt-6-sol",
     "gpt-6-luna",
@@ -1076,9 +1077,10 @@ Creates an instance of OpenAIChatGenerator. Unless specified otherwise in `model
 - `max_completion_tokens`: An upper bound for the number of tokens that can be generated for a completion,
   including visible output tokens and reasoning tokens.
 - `reasoning_effort`: How much effort a reasoning model spends on reasoning, for example `"none"`,
-  `"low"`, or `"high"`. Over Chat Completions, gpt-5.6, gpt-6-sol, and gpt-6-luna models accept tools
-  only with `"none"`, so when you pass tools to these models without setting `reasoning_effort`, the
-  component sends `"none"`. To combine reasoning with tools, use `OpenAIResponsesChatGenerator`.
+  `"low"`, or `"high"`. Over Chat Completions, gpt-5.6, gpt-6-sol, gpt-6-luna, and gpt-6.1-terra models
+  accept tools only with `"none"`, so when you pass tools to these models without setting
+  `reasoning_effort`, the component sends `"none"`. To combine reasoning with tools, use
+  `OpenAIResponsesChatGenerator`.
 - `temperature`: What sampling temperature to use. Higher values mean the model will take more risks.
   Try 0.9 for more creative applications and 0 (argmax sampling) for ones with a well-defined answer.
 - `top_p`: An alternative to sampling with temperature, called nucleus sampling, where the model
