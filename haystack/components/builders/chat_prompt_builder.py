@@ -11,7 +11,7 @@ from haystack.dataclasses.chat_message import ChatMessage, ChatRole, TextContent
 from haystack.lazy_imports import LazyImport
 from haystack.utils import Jinja2TimeExtension
 from haystack.utils.jinja2_chat_extension import ChatMessageExtension
-from haystack.utils.jinja2_extensions import _extract_template_variables_and_assignments
+from haystack.utils.jinja2_extensions import _extract_template_variables_and_assignments, _InputOmitted
 from haystack.utils.jinja2_sandbox import HaystackSandboxedEnvironment
 
 logger = logging.getLogger(__name__)
@@ -39,7 +39,7 @@ class ChatPromptBuilder:
 
     Template variables in the template are required by default. To make any subset of variables optional,
     set `required_variables` to an explicit list of the variables that should remain required; any variable
-    not listed becomes optional and defaults to an empty string when missing.
+    not listed becomes optional and renders as an empty string when missing unless a Jinja2 default is used.
     Set `required_variables` to `None` to mark every variable as optional.
 
     ### Usage examples
@@ -199,7 +199,9 @@ class ChatPromptBuilder:
             if self.required_variables == "*" or var in self.required_variables:
                 component.set_input_type(self, var, Any)
             else:
-                component.set_input_type(self, var, Any, "")
+                # Use the sentinel so a variable omitted in a Pipeline stays undefined in Jinja2
+                # instead of bypassing Jinja2's default() filter or `is defined` checks.
+                component.set_input_type(self, var, Any, _InputOmitted)
 
     @component.output_types(prompt=list[ChatMessage])
     def run(
@@ -229,7 +231,7 @@ class ChatPromptBuilder:
         :raises ValueError:
             If `template` is empty or contains elements that are not instances of `ChatMessage`.
         """
-        kwargs = kwargs or {}
+        kwargs = {key: value for key, value in (kwargs or {}).items() if value is not _InputOmitted}
         template_variables = template_variables or {}
         template_variables_combined = {**kwargs, **template_variables}
 

@@ -320,6 +320,26 @@ Found {{ x }}
         res = builder.run(existing_documents=None)
         assert res["prompt"] == "Found no documents"
 
+    @pytest.mark.parametrize(
+        "optional_inputs",
+        [{}, {"answer_language": ""}, {"answer_language": "German"}],
+        ids=["omitted", "empty_string", "explicit"],
+    )
+    def test_run_in_pipeline_with_omitted_optional_variable_uses_jinja_default(self, optional_inputs):
+        template = (
+            "Question: {{ query }}\n"
+            "Answer in {{ answer_language | default('English') }}."
+            "{% if answer_language is defined %} (defined){% endif %}"
+        )
+        pipe = Pipeline()
+        pipe.add_component("prompt_builder", PromptBuilder(template=template, required_variables=["query"]))
+
+        result = pipe.run(data={"prompt_builder": {"query": "hi", **optional_inputs}})["prompt_builder"]["prompt"]
+        if "answer_language" in optional_inputs:
+            assert result == f"Question: hi\nAnswer in {optional_inputs['answer_language']}. (defined)"
+        else:
+            assert result == "Question: hi\nAnswer in English."
+
 
 class TestPromptBuilderWithJinja2TimeExtension:
     @pytest.fixture(autouse=True)

@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 from haystack import component, default_to_dict, logging
 from haystack.utils import Jinja2TimeExtension
-from haystack.utils.jinja2_extensions import _extract_template_variables_and_assignments
+from haystack.utils.jinja2_extensions import _extract_template_variables_and_assignments, _InputOmitted
 from haystack.utils.jinja2_sandbox import HaystackSandboxedEnvironment
 
 logger = logging.getLogger(__name__)
@@ -198,7 +198,9 @@ class PromptBuilder:
             if self.required_variables == "*" or var in self.required_variables:
                 component.set_input_type(self, var, Any)
             else:
-                component.set_input_type(self, var, Any, "")
+                # Use the sentinel so a variable omitted in a Pipeline stays undefined in Jinja2
+                # instead of bypassing Jinja2's default() filter or `is defined` checks.
+                component.set_input_type(self, var, Any, _InputOmitted)
 
     def to_dict(self) -> dict[str, Any]:
         """
@@ -236,7 +238,7 @@ class PromptBuilder:
         :raises ValueError:
             If any of the required template variables is not provided.
         """
-        kwargs = kwargs or {}
+        kwargs = {key: value for key, value in (kwargs or {}).items() if value is not _InputOmitted}
         template_variables = template_variables or {}
         template_variables_combined = {**kwargs, **template_variables}
         self._validate_variables(set(template_variables_combined.keys()))
