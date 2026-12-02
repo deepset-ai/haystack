@@ -282,6 +282,39 @@ class TestJsonSchemaValidator:
 
         assert result == {"validated": [message]}
 
+    @pytest.mark.parametrize(
+        "content",
+        [{}, {"function": {}}, 42, [{"function": {"arguments": {}}}, {"function": None}]],
+        ids=["empty_object", "missing_arguments", "non_object", "malformed_list_item"],
+    )
+    def test_malformed_function_call_returns_recovery_message(self, content):
+        validator = JsonSchemaValidator(
+            json_schema={"name": "collect", "description": "Collect values.", "parameters": True}
+        )
+        message = ChatMessage.from_assistant(json.dumps(content))
+
+        result = validator.run(messages=[message])
+
+        assert list(result) == ["validation_error"]
+        recovery_text = result["validation_error"][0].text
+        assert recovery_text is not None
+        assert 'Expected a function call object of the form {"function": {"arguments": {...}}}' in recovery_text
+        assert f"Generated JSON: {message.text}" in recovery_text
+
+    def test_malformed_function_call_uses_custom_error_template(self):
+        validator = JsonSchemaValidator(
+            json_schema={"name": "collect", "description": "Collect values.", "parameters": True},
+            error_template="{error_message} Failing JSON: {failing_json}",
+        )
+
+        result = validator.run(messages=[ChatMessage.from_assistant("{}")])
+
+        expected = (
+            'Expected a function call object of the form {"function": {"arguments": {...}}}, '
+            "with the arguments matching the provided schema. Failing JSON: {}"
+        )
+        assert result == {"validation_error": [ChatMessage.from_user(expected)]}
+
     #  Constructs a custom error recovery message when validation fails.
     def test_construct_custom_error_recovery_message(self):
         validator = JsonSchemaValidator()
