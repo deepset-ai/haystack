@@ -787,6 +787,63 @@ class TestCodeBlockExclusion:
         assert "header" not in docs[0].meta
 
 
+@pytest.mark.parametrize("keep_headers", [True, False])
+def test_html_comment_heading_preserves_section(keep_headers):
+    heading = "# 🍕 Pizza delivery"
+    body = "\n<!--\n# Old delivery policy\n-->\nDelivery takes 30 minutes."
+    splitter = MarkdownHeaderSplitter(keep_headers=keep_headers)
+    docs = splitter.run(documents=[Document(content=heading + body)])["documents"]
+
+    assert [(doc.meta["header"], doc.content) for doc in docs] == [
+        ("🍕 Pizza delivery", heading + body if keep_headers else body)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("block", "next_heading"),
+    [
+        pytest.param("   <!-- archived -->", True, id="single-line-comment"),
+        pytest.param("<!-->", True, id="closer-overlaps-opener"),
+        pytest.param("<!--\n~~~\n# hidden -->", True, id="fence-opener-inside-comment"),
+        pytest.param("~~~html\n<!--\n# hidden\n~~~", True, id="comment-opener-inside-fence"),
+        pytest.param("   <!--\r\n# Hidden\r\n-->\r\n<!--\r\n## Also hidden\r\n-->", True, id="adjacent-crlf-comments"),
+        pytest.param("    <!--", True, id="indented-code-does-not-open-comment"),
+        pytest.param("<!--\n# hidden", False, id="unclosed-comment"),
+    ],
+)
+def test_html_comment_section_boundaries(block, next_heading):
+    first = f"# Guide\nIntro\n{block}\n"
+    second = "## Contact\nEmail us."
+    docs = MarkdownHeaderSplitter().run(documents=[Document(content=first + second)])["documents"]
+
+    expected = (
+        [("Guide", [], first), ("Contact", ["Guide"], second)] if next_heading else [("Guide", [], first + second)]
+    )
+    assert [(doc.meta["header"], doc.meta["parent_headers"], doc.content) for doc in docs] == expected
+
+
+@pytest.mark.parametrize("keep_headers", [True, False])
+def test_html_comment_preserves_secondary_split_offsets(keep_headers):
+    text = "# 🍕 Menu\n<!--\n# Draft\n-->\nSame text.\n\f\n## Hours\nSame text."
+    splitter = MarkdownHeaderSplitter(
+        secondary_split="line", split_length=2, split_overlap=1, keep_headers=keep_headers
+    )
+    docs = splitter.run(documents=[Document(id="menu", content=text)])["documents"]
+
+    assert [(doc.meta["split_idx_start"], doc.content) for doc in docs] == [
+        (0, "# 🍕 Menu\n<!--\n") if keep_headers else (8, "\n<!--\n"),
+        (9, "<!--\n# Draft\n"),
+        (14, "# Draft\n-->\n"),
+        (22, "-->\nSame text.\n"),
+        (26, "Same text.\n\f\n"),
+        (39, "## Hours\nSame text.") if keep_headers else (47, "\nSame text."),
+    ]
+    assert [doc.meta["header"] for doc in docs] == ["🍕 Menu"] * 5 + ["Hours"]
+    assert [doc.meta["page_number"] for doc in docs] == [1] * 5 + [2]
+    assert [doc.meta["split_id"] for doc in docs] == list(range(6))
+    assert all(doc.meta["source_id"] == "menu" for doc in docs)
+
+
 def test_invalid_secondary_split_at_init():
     """Test that an invalid secondary split type raises an error at initialization time."""
     with pytest.raises(ValueError, match="split_by must be one of"):
