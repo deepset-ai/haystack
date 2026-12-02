@@ -1,0 +1,6 @@
+---
+enhancements:
+  - |
+    ``OpenAIResponsesChatGenerator`` and ``AzureOpenAIResponsesChatGenerator`` now set ``completion_start_time``
+    in the reply ``meta`` when streaming, like ``OpenAIChatGenerator`` already does. It holds the time the first chunk
+    with generated output arrived, so tracers such as Langfuse can report the time to first token for Responses API generators.
