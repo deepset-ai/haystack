@@ -303,9 +303,11 @@ class DocumentSplitter:
                 overlap_start = offsets[min(i + self.split_overlap, len(tokens))]
                 text_splits[-1] += full_text[overlap_start:chunk_end]
             else:
-                text_splits.append(full_text[chunk_start:chunk_end])
-                splits_pages.append(cur_page)
-                splits_start_idxs.append(chunk_start)
+                chunk_text = full_text[chunk_start:chunk_end]
+                if not self.skip_empty_documents or len(chunk_text) > 0:
+                    text_splits.append(chunk_text)
+                    splits_pages.append(cur_page)
+                    splits_start_idxs.append(chunk_start)
 
             if i + chunk_token_count == len(tokens):
                 break
