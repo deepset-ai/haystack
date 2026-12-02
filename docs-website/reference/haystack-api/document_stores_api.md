@@ -70,6 +70,10 @@ Initializes the DocumentStore.
   If `False` (the default), the timezone from the aware datetime is copied to the naive one before
   comparing.
 
+**Raises:**
+
+- <code>ValueError</code> – If `bm25_algorithm` or `embedding_similarity_function` is not supported.
+
 #### shutdown
 
 ```python
