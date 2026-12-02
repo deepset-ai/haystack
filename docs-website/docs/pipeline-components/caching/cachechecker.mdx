@@ -42,7 +42,7 @@ from haystack.document_stores.in_memory import InMemoryDocumentStore
 my_doc_store = InMemoryDocumentStore()
 
 # For URL-based caching
-cache_checker = CacheChecker(document_store=my_doc_store, cache_field="url")
+cache_checker = CacheChecker(document_store=my_doc_store, cache_field="meta.url")
 cache_check_results = cache_checker.run(
     items=[
         "https://example.com/resource",
@@ -57,7 +57,9 @@ print(
 )  # URLs that were not found in the cache, like ["https://example.com/resource"]
 
 # For caching based on a custom identifier
-cache_checker = CacheChecker(document_store=my_doc_store, cache_field="metadata_field")
+cache_checker = CacheChecker(
+    document_store=my_doc_store, cache_field="meta.metadata_field"
+)
 cache_check_results = cache_checker.run(items=["12345", "ABCDE"])
 print(
     cache_check_results["hits"],
@@ -95,7 +97,7 @@ from haystack.components.caching import CacheChecker
 
 cache_checker = CacheChecker(
     document_store=my_doc_store,
-    cache_field="url",
+    cache_field="meta.url",
     ttl=timedelta(hours=24),
 )
 ```
@@ -112,7 +114,7 @@ The timestamp field name is configurable via `time_field` (it defaults to `"cach
 ```python
 cache_checker = CacheChecker(
     document_store=my_doc_store,
-    cache_field="url",
+    cache_field="meta.url",
     ttl=timedelta(hours=24),
     time_field="last_indexed",
 )
