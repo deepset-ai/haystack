@@ -2,8 +2,10 @@
 upgrade:
   - |
     ``RecursiveDocumentSplitter`` now produces different chunk boundaries and a different chunk count for text
-    containing runs of blank lines or other whitespace. Re-split and re-index documents if you rely on stable chunk
-    boundaries.
+    containing runs of blank lines or other whitespace. With ``split_unit="char"`` or ``"token"`` and the
+    ``"sentence"`` separator (part of the default separators), chunk boundaries can also change where whitespace
+    follows a sentence. If your documents contain such text and you rely on stable chunk boundaries, re-split and
+    re-index them.
 fixes:
   - |
     ``RecursiveDocumentSplitter`` no longer returns chunks of only whitespace for text with runs of blank lines,
