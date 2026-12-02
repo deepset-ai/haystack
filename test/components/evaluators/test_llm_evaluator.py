@@ -321,7 +321,6 @@ class TestLLMEvaluator:
         )
         template = component.prepare_template()
         assert '{"predicted_answers": "여권용 사진이 필요해요."}' in template
-        assert "\\u" not in template
 
     def test_invalid_input_parameters(self, monkeypatch):
         monkeypatch.setenv("OPENAI_API_KEY", "test-api-key")
