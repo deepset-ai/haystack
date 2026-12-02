@@ -23,7 +23,16 @@ with LazyImport("Run 'pip install markdown-it-py mdit_plain'") as markdown_conve
 
 logger = logging.getLogger(__name__)
 
-_FRONTMATTER_PATTERN = re.compile(r"\A---[ \t]*\r?\n(?P<frontmatter>.*?)(?:\r?\n)---[ \t]*(?:\r?\n|$)", re.DOTALL)
+_FRONTMATTER_PATTERN = re.compile(
+    r"\A---[ \t]*\r?\n(?P<frontmatter>.*?)^---[ \t]*(?:\r?\n|$)", re.DOTALL | re.MULTILINE
+)
+_LINE_BREAK_TAG_PATTERN = re.compile(r"</?br[\s/>]", re.IGNORECASE)
+
+
+def _render_html_inline(tokens: list[Any], idx: int, _options: Any, _env: Any) -> str:
+    """Replace line break tags with a space to keep words apart and drop other inline HTML tags."""
+    # A newline would split the row when tables are not parsed
+    return " " if _LINE_BREAK_TAG_PATTERN.match(tokens[idx].content) else ""
 
 
 def _render_table_cell_open(tokens: list[Any], idx: int, _options: Any, _env: Any) -> str:
@@ -114,9 +123,10 @@ class MarkdownToDocument:
             - `documents`: List of created Documents
         """
         parser = MarkdownIt(renderer_cls=RendererPlain)
+        renderer: RendererPlain = parser.renderer
+        renderer.rules["html_inline"] = _render_html_inline
         if self.table_to_single_line:
             parser.enable("table")
-            renderer: RendererPlain = parser.renderer
             renderer.rules["table_open"] = _render_table_boundary
             renderer.rules["table_close"] = _render_table_boundary
             renderer.rules["th_open"] = _render_table_cell_open

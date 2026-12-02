@@ -153,8 +153,10 @@ Initialize the Azure OpenAI Chat Generator component.
   as an argument.
 - **timeout** (<code>float | None</code>) – Timeout for OpenAI client calls. If not set, it defaults to either the
   `OPENAI_TIMEOUT` environment variable, or 30 seconds.
+  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
 - **max_retries** (<code>int | None</code>) – Maximum number of retries to contact OpenAI after an internal error.
   If not set, it defaults to either the `OPENAI_MAX_RETRIES` environment variable, or set to 5.
+  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
 - **generation_kwargs** (<code>dict\[str, Any\] | None</code>) – Other parameters to use for the model. These parameters are sent directly to
   the OpenAI endpoint. For details, see [OpenAI documentation](https://platform.openai.com/docs/api-reference/chat).
   Some of the supported parameters:
@@ -365,7 +367,8 @@ Initialize the AzureOpenAIResponsesChatGenerator component.
 
 **Parameters:**
 
-- **api_key** (<code>Secret | Callable\[[], str\] | Callable\[[], Awaitable\[str\]\]</code>) – The API key to use for authentication. Can be:
+- **api_key** (<code>Secret | Callable\[[], str\] | Callable\[[], Awaitable\[str\]\]</code>) – The API key to use for authentication. Defaults to the `AZURE_OPENAI_API_KEY` environment
+  variable. If no key resolves, `warm_up()` raises a `ValueError`. Can be:
 - A `Secret` object containing the API key.
 - A `Secret` object containing the [Azure Active Directory token](https://www.microsoft.com/en-us/security/business/identity-access/microsoft-entra-id).
 - A function that returns an Azure Active Directory token.
@@ -378,8 +381,10 @@ Initialize the AzureOpenAIResponsesChatGenerator component.
   as an argument.
 - **timeout** (<code>float | None</code>) – Timeout for OpenAI client calls. If not set, it defaults to either the
   `OPENAI_TIMEOUT` environment variable, or 30 seconds.
+  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
 - **max_retries** (<code>int | None</code>) – Maximum number of retries to contact OpenAI after an internal error.
   If not set, it defaults to either the `OPENAI_MAX_RETRIES` environment variable, or set to 5.
+  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
 - **generation_kwargs** (<code>dict\[str, Any\] | None</code>) – Other parameters to use for the model. These parameters are sent
   directly to the OpenAI endpoint.
   See OpenAI [documentation](https://platform.openai.com/docs/api-reference/responses) for
@@ -1003,6 +1008,7 @@ Output:
 ```python
 SUPPORTED_MODELS: list[str] = [
     "gpt-6.1-sol",
+    "gpt-6.1-terra",
     "gpt-6-astra",
     "gpt-6-sol",
     "gpt-6-luna",
@@ -1050,10 +1056,6 @@ __init__(
 
 Creates an instance of OpenAIChatGenerator. Unless specified otherwise in `model`, uses OpenAI's gpt-5.6-terra.
 
-Before initializing the component, you can set the 'OPENAI_TIMEOUT' and 'OPENAI_MAX_RETRIES'
-environment variables to override the `timeout` and `max_retries` parameters respectively
-in the OpenAI client.
-
 **Parameters:**
 
 - **api_key** (<code>Secret</code>) – The OpenAI API key.
@@ -1075,9 +1077,10 @@ in the OpenAI client.
 - `max_completion_tokens`: An upper bound for the number of tokens that can be generated for a completion,
   including visible output tokens and reasoning tokens.
 - `reasoning_effort`: How much effort a reasoning model spends on reasoning, for example `"none"`,
-  `"low"`, or `"high"`. Over Chat Completions, gpt-5.6, gpt-6-sol, and gpt-6-luna models accept tools
-  only with `"none"`, so when you pass tools to these models without setting `reasoning_effort`, the
-  component sends `"none"`. To combine reasoning with tools, use `OpenAIResponsesChatGenerator`.
+  `"low"`, or `"high"`. Over Chat Completions, gpt-5.6, gpt-6-sol, gpt-6-luna, and gpt-6.1-terra models
+  accept tools only with `"none"`, so when you pass tools to these models without setting
+  `reasoning_effort`, the component sends `"none"`. To combine reasoning with tools, use
+  `OpenAIResponsesChatGenerator`.
 - `temperature`: What sampling temperature to use. Higher values mean the model will take more risks.
   Try 0.9 for more creative applications and 0 (argmax sampling) for ones with a well-defined answer.
 - `top_p`: An alternative to sampling with temperature, called nucleus sampling, where the model
@@ -1104,8 +1107,10 @@ in the OpenAI client.
     the `response_format` must be a JSON schema and not a Pydantic model.
 - **timeout** (<code>float | None</code>) – Timeout for OpenAI client calls. If not set, it defaults to either the
   `OPENAI_TIMEOUT` environment variable, or 30 seconds.
+  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
 - **max_retries** (<code>int | None</code>) – Maximum number of retries to contact OpenAI after an internal error.
   If not set, it defaults to either the `OPENAI_MAX_RETRIES` environment variable, or set to 5.
+  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
 - **tools** (<code>ToolsType | None</code>) – A list of Tool and/or Toolset objects, or a single Toolset for which the model can prepare calls.
 - **tools_strict** (<code>bool</code>) – Whether to enable strict schema adherence for tool calls. If set to `True`, the model will follow exactly
   the schema provided in the `parameters` field of the tool definition, but this may increase latency.
@@ -1335,10 +1340,6 @@ __init__(
 
 Creates an instance of OpenAIResponsesChatGenerator. Uses OpenAI's gpt-5.6-terra by default.
 
-Before initializing the component, you can set the 'OPENAI_TIMEOUT' and 'OPENAI_MAX_RETRIES'
-environment variables to override the `timeout` and `max_retries` parameters respectively
-in the OpenAI client.
-
 **Parameters:**
 
 - **api_key** (<code>Secret</code>) – The OpenAI API key.
@@ -1399,8 +1400,10 @@ in the OpenAI client.
     is enrolled in the zero data retention program).
 - **timeout** (<code>float | None</code>) – Timeout for OpenAI client calls. If not set, it defaults to either the
   `OPENAI_TIMEOUT` environment variable, or 30 seconds.
+  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
 - **max_retries** (<code>int | None</code>) – Maximum number of retries to contact OpenAI after an internal error.
   If not set, it defaults to either the `OPENAI_MAX_RETRIES` environment variable, or set to 5.
+  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
 - **tools** (<code>ToolsType | list\[dict\] | None</code>) – The tools that the model can use to prepare calls. This parameter can accept either a
   mixed list of Haystack `Tool` objects and Haystack `Toolset`. Or you can pass a dictionary of
   OpenAI/MCP tool definitions.
@@ -1607,8 +1610,10 @@ Creates an instance of OpenAIImageGenerator. Unless specified otherwise in `mode
 - **organization** (<code>str | None</code>) – The Organization ID, defaults to `None`.
 - **timeout** (<code>float | None</code>) – Timeout for OpenAI Client calls. If not set, it is inferred from the `OPENAI_TIMEOUT` environment variable
   or set to 30.
+  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
 - **max_retries** (<code>int | None</code>) – Maximum retries to establish contact with OpenAI if it returns an internal error. If not set, it is inferred
   from the `OPENAI_MAX_RETRIES` environment variable or set to 5.
+  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
 - **http_client_kwargs** (<code>dict\[str, Any\] | None</code>) – A dictionary of keyword arguments to configure a custom `httpx.Client`or `httpx.AsyncClient`.
   For more information, see the [HTTPX documentation](https://www.python-httpx.org/api/#client).
 
