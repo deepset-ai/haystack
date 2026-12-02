@@ -573,7 +573,6 @@ class InMemoryDocumentStore:
             tokens = self._tokenize_bm25(document.content)
             self._bm25_attr[document.id] = BM25DocumentStats(Counter(tokens), len(tokens))
             self._freq_vocab_for_idf.update(set(tokens))
-            # An integer total avoids roundoff leaving a nonzero average after the last tokens are removed.
             self._total_doc_len += len(tokens)
         return written_documents
 
