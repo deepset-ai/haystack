@@ -33,7 +33,7 @@
 | haystack/components/converters/image/image\_utils.py                       |      129 |        5 |     96% |76-80, 102, 107-108 |
 | haystack/components/converters/image/pdf\_to\_image.py                     |       46 |        3 |     93% |   137-141 |
 | haystack/components/converters/json.py                                     |       96 |       11 |     89% |237-238, 240-243, 247-248, 263-264, 295-297 |
-| haystack/components/converters/markdown.py                                 |       81 |        9 |     89% |138-140, 146-152, 170, 191-196 |
+| haystack/components/converters/markdown.py                                 |       85 |        9 |     89% |146-148, 154-160, 178, 199-204 |
 | haystack/components/converters/msg.py                                      |       88 |        5 |     94% |94, 115, 177-179 |
 | haystack/components/converters/multi\_file\_converter.py                   |       50 |        0 |    100% |           |
 | haystack/components/converters/output\_adapter.py                          |       71 |        1 |     99% |       133 |
@@ -279,7 +279,7 @@
 | haystack/utils/type\_serialization.py                                      |      144 |        6 |     96% |106, 108, 260-261, 269, 285 |
 | haystack/utils/url\_validation.py                                          |        4 |        0 |    100% |           |
 | haystack/version.py                                                        |        5 |        2 |     60% |      9-10 |
-| **TOTAL**                                                                  | **19109** |  **610** | **97%** |           |
+| **TOTAL**                                                                  | **19113** |  **610** | **97%** |           |
 
 
 ## Setup coverage badge
