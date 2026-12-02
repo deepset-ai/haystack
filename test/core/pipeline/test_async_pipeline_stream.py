@@ -534,8 +534,10 @@ async def test_aclose_retrieves_late_cleanup_failure(cancel_caller, monkeypatch)
             cleanup_started.set()
             try:
                 await release.wait()
-            finally:
-                raise RuntimeError("close failed")
+            except asyncio.CancelledError:
+                # Keep cleanup pending after the timeout's second cancellation.
+                await release.wait()
+            raise RuntimeError("close failed")
 
     async def close_stream():
         task = asyncio.create_task(failing_cleanup())
@@ -550,6 +552,7 @@ async def test_aclose_retrieves_late_cleanup_failure(cancel_caller, monkeypatch)
                     await caller
             else:
                 await caller
+            assert not task.done()
         finally:
             release.set()
             # Let the task fail without reading its exception from this test.
