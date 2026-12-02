@@ -6,7 +6,7 @@ security:
     Rich markup in parameter keys and values.
     Previously, LLM-generated parameters could hide or rewrite parts of the confirmation prompt, so a user might
     approve a tool call without seeing its full arguments.
-    Thanks to `holistis <https://github.com/holistis>`_ for reporting this issue.
+    Thanks to holistis (https://github.com/holistis) for reporting this issue.
 fixes:
   - |
     ``RichConsoleUI`` no longer raises ``rich.errors.MarkupError`` when a tool parameter contains square-bracket text
