@@ -101,7 +101,7 @@
 | haystack/components/preprocessors/hierarchical\_document\_splitter.py      |       70 |        0 |    100% |           |
 | haystack/components/preprocessors/markdown\_header\_splitter.py            |      184 |        6 |     97% |293-294, 309-310, 374, 442 |
 | haystack/components/preprocessors/python\_code\_splitter.py                |      314 |       14 |     96% |153, 170, 198, 205, 303, 331-333, 435-437, 439, 552, 632 |
-| haystack/components/preprocessors/recursive\_splitter.py                   |      275 |       20 |     93% |171-174, 215-217, 256-258, 271-273, 310, 350, 499, 505-508 |
+| haystack/components/preprocessors/recursive\_splitter.py                   |      283 |        2 |     99% |  310, 498 |
 | haystack/components/preprocessors/sentence\_tokenizer.py                   |       95 |        2 |     98% |     97-98 |
 | haystack/components/preprocessors/text\_cleaner.py                         |       31 |        0 |    100% |           |
 | haystack/components/query/\_\_init\_\_.py                                  |        5 |        0 |    100% |           |
@@ -279,7 +279,7 @@
 | haystack/utils/type\_serialization.py                                      |      144 |        6 |     96% |106, 108, 260-261, 269, 285 |
 | haystack/utils/url\_validation.py                                          |        4 |        0 |    100% |           |
 | haystack/version.py                                                        |        5 |        2 |     60% |      9-10 |
-| **TOTAL**                                                                  | **19119** |  **610** | **97%** |           |
+| **TOTAL**                                                                  | **19127** |  **592** | **97%** |           |
 
 
 ## Setup coverage badge
