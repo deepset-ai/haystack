@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    `ByteStream.from_file_path` now guesses a MIME type from Python's built-in table before falling back to the platform database.
+    On platforms whose database disagrees with the IANA types - Windows reports `.csv` as `application/vnd.ms-excel` - components keyed on
+    MIME types such as `FileTypeRouter` stopped matching the files they were meant to route.

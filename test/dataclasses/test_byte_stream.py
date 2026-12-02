@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import mimetypes
 import warnings
 
 import pytest
@@ -83,6 +84,19 @@ def test_guessed_mime_type_falls_back_for_an_extension_the_builtin_table_lacks(t
 
     guessed = ByteStream.from_file_path(xlsx_file, guess_mime_type=True).mime_type
     assert guessed == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def test_guessed_mime_type_ignores_a_platform_database_that_disagrees(tmp_path, monkeypatch):
+    """The built-in table decides, whatever the platform database says about the extension.
+
+    Patching the platform lookup keeps the case reproducible on CI, where the Linux
+    database happens to agree with the built-in table for `.csv`.
+    """
+    monkeypatch.setattr(mimetypes, "guess_type", lambda *args, **kwargs: ("application/vnd.ms-excel", None))
+    csv_file = tmp_path / "spam.csv"
+    csv_file.touch()
+
+    assert ByteStream.from_file_path(csv_file, guess_mime_type=True).mime_type == "text/csv"
 
 
 def test_explicit_mime_type_is_not_overwritten_by_guessing(tmp_path):
