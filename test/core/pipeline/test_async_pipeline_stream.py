@@ -4,6 +4,7 @@
 
 import asyncio
 import contextlib
+import gc
 import logging
 from typing import Any
 
@@ -501,7 +502,64 @@ async def test_aclose_respects_caller_deadline():
     scope.reschedule(loop.time() - 1)
     await asyncio.sleep(0)
 
-    with pytest.raises(TimeoutError):
-        await caller
+    try:
+        with pytest.raises(TimeoutError):
+            await caller
 
-    instance.release.set()
+        _, pending = await asyncio.wait({handle._task}, timeout=2)
+        assert not pending, "the pipeline task must be cancelled again at the cleanup deadline"
+        assert handle._task.cancelled()
+    finally:
+        instance.release.set()
+        await asyncio.wait({handle._task})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cancel_caller", [True, False], ids=["caller-cancelled", "cleanup-timeout"])
+async def test_aclose_retrieves_late_cleanup_failure(cancel_caller, monkeypatch):
+    if not cancel_caller:
+        monkeypatch.setattr(PipelineStreamHandle, "_CLEANUP_TIMEOUT_SECONDS", 0)
+    loop = asyncio.get_running_loop()
+    reported = []
+    previous_handler = loop.get_exception_handler()
+    release = asyncio.Event()
+    started = asyncio.Event()
+    cleanup_started = asyncio.Event()
+
+    async def failing_cleanup():
+        started.set()
+        try:
+            await asyncio.Future()
+        finally:
+            cleanup_started.set()
+            try:
+                await release.wait()
+            finally:
+                raise RuntimeError("close failed")
+
+    async def close_stream():
+        task = asyncio.create_task(failing_cleanup())
+        await started.wait()
+        handle = PipelineStreamHandle(queue=asyncio.Queue(), task=task)
+        caller = asyncio.create_task(handle.aclose())
+        try:
+            await cleanup_started.wait()
+            if cancel_caller:
+                caller.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await caller
+            else:
+                await caller
+        finally:
+            release.set()
+            # Let the task fail without reading its exception from this test.
+            await asyncio.wait({task})
+
+    loop.set_exception_handler(lambda _loop, context: reported.append(context["message"]))
+    try:
+        await close_stream()
+        gc.collect()
+        await asyncio.sleep(0)
+        assert "Task exception was never retrieved" not in reported
+    finally:
+        loop.set_exception_handler(previous_handler)
