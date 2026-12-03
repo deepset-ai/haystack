@@ -62,6 +62,8 @@ router = TransformersPromptInjectionRouter(
 
 By default, the component raises an exception if classification fails. Set `on_error="injection"` to route the messages to `injection` instead, so that a failure never lets unchecked messages through. The error is added to the `prompt_injection_error` field in the `meta` of the checked messages.
 
+### Authentication
+
 Authentication with a Hugging Face API token is only required to access private or gated models. You can pass the token at initialization with `token`, or set the `HF_API_TOKEN` or `HF_TOKEN` environment variable.
 
 To see the full list of parameters, check out our [API reference](/reference/integrations-transformers#transformerspromptinjectionrouter).
