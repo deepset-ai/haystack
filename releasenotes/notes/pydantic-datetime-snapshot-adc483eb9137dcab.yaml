@@ -5,3 +5,5 @@ fixes:
     output is a pydantic model with a ``datetime``, ``date``, ``UUID`` or ``Decimal`` field and snapshot saving is
     enabled. Pydantic models are now serialized in JSON mode, so the snapshot file is written correctly and can be
     loaded to resume the pipeline. The same serialization is used for the ``Agent`` ``State``.
+    Pydantic ``Json[...]`` fields, including those in nested models, also retain their encoded JSON representation
+    so snapshots can be loaded to resume the pipeline without validation errors.

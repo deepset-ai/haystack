@@ -40,6 +40,14 @@ class ModelWithNonJsonFields(pydantic.BaseModel):
     amount: Decimal
 
 
+class _JsonModel(pydantic.BaseModel):
+    value: pydantic.Json[list[int]]
+
+
+class _NestedJsonModel(pydantic.BaseModel):
+    value: _JsonModel
+
+
 class CustomEnum(Enum):
     ONE = "one"
     TWO = "two"
@@ -318,6 +326,19 @@ def test_serialize_pydantic_model_with_non_json_fields_is_json_safe():
     # `json.dumps` raises TypeError if a datetime, date, UUID or Decimal is left in the payload
     restored = _deserialize_value_with_schema(json.loads(json.dumps(serialized)))
     assert restored == model
+
+
+@pytest.mark.parametrize(
+    "value",
+    [_JsonModel(value="[1,2]"), _NestedJsonModel(value=_JsonModel(value="[1,2]"))],
+    ids=["json-field", "nested-json-field"],
+)
+def test_serialize_and_deserialize_pydantic_models_with_json_fields(value):
+    serialized = _serialize_value_with_schema(value)
+    restored = _deserialize_value_with_schema(json.loads(json.dumps(serialized)))
+
+    assert restored == value
+    assert type(restored) is type(value)
 
 
 def test_serialize_and_deserialize_value_with_schema_with_various_types():

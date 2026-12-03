@@ -36,6 +36,14 @@ class _Event(pydantic.BaseModel):
     happened_at: datetime
 
 
+class _JsonSnapshotModel(pydantic.BaseModel):
+    value: pydantic.Json[list[int]]
+
+
+class _NestedJsonSnapshotModel(pydantic.BaseModel):
+    value: _JsonSnapshotModel
+
+
 _EMPTY_OBJECT_PAYLOAD = {"serialization_schema": {"type": "object", "properties": {}}, "serialized_data": {}}
 
 
@@ -217,6 +225,35 @@ def test_breakpoint_with_pydantic_model_with_datetime_field_saves_resumable_snap
 
     resumed = pipeline.run(data={}, pipeline_snapshot=load_pipeline_snapshot(snapshot_files[0]))
     assert resumed == {"echo": {"v": event}}
+
+
+@pytest.mark.parametrize(
+    "value",
+    [_JsonSnapshotModel(value="[1,2]"), _NestedJsonSnapshotModel(value=_JsonSnapshotModel(value="[1,2]"))],
+    ids=["json-field", "nested-json-field"],
+)
+def test_resume_from_snapshot_file_preserves_pydantic_models(value, tmp_path, monkeypatch):
+    monkeypatch.setenv(HAYSTACK_PIPELINE_SNAPSHOT_SAVE_ENABLED, "true")
+
+    @component
+    class EchoModel:
+        @component.output_types(value=pydantic.BaseModel)
+        def run(self, value: pydantic.BaseModel) -> dict[str, pydantic.BaseModel]:
+            return {"value": value}
+
+    pipeline = Pipeline()
+    pipeline.add_component("echo", EchoModel())
+    expected = pipeline.run(data={"echo": {"value": value}})
+    with pytest.raises(BreakpointException, match="echo"):
+        pipeline.run(
+            data={"echo": {"value": value}},
+            break_point=Breakpoint(component_name="echo", snapshot_file_path=str(tmp_path)),
+        )
+    snapshot_files = list(tmp_path.glob("echo_*.json"))
+    assert len(snapshot_files) == 1
+    resumed = pipeline.run(data={}, pipeline_snapshot=load_pipeline_snapshot(snapshot_files[0]))
+    assert resumed == expected
+    assert type(resumed["echo"]["value"]) is type(value)
 
 
 @component
