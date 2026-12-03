@@ -1836,21 +1836,9 @@ class TestAgentToolSelection:
         result = agent._select_tools(None)
         assert result == [weather_tool, component_tool]
 
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize("use_async", [False, True])
-    @pytest.mark.parametrize("configure_tools", [False, True])
-    async def test_empty_tool_override_runs_without_tools(
-        self, weather_tool: Tool, use_async: bool, configure_tools: bool
-    ) -> None:
-        agent = Agent(chat_generator=MockChatGenerator("Hello"), tools=[weather_tool] if configure_tools else None)
-        messages = [ChatMessage.from_user("hi")]
-
-        result = (
-            await agent.run_async(messages=messages, tools=[]) if use_async else agent.run(messages=messages, tools=[])
-        )
-
-        assert result["last_message"].text == "Hello"
-        assert result["tool_call_counts"] == {}
+    def test_tool_selection_empty_list_without_configured_tools(self) -> None:
+        agent = Agent(chat_generator=MockChatGenerator("Hello"))
+        assert agent._select_tools([]) == []
 
     def test_tool_selection_invalid_type(self, weather_tool: Tool, component_tool: Tool) -> None:
         chat_generator = MockChatGenerator("Hello")

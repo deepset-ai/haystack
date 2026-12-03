@@ -898,6 +898,7 @@ class Agent:
         if tools is None:
             return _spawn_tools(tools=self.tools)
 
+        # Handle explicit empty overrides before all() treats them as lists of names.
         if isinstance(tools, list) and not tools:
             return []
 
