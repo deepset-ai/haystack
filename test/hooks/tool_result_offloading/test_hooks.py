@@ -172,6 +172,35 @@ class TestToolResultOffloadHookBehavior:
         assert first_ref != second_ref
         assert store.read(first_ref) == "PARIS" * 20
         assert store.read(second_ref) == "TOKYO" * 20
+        entries = list(Path(tmp_path).iterdir())
+        assert len(entries) == 2
+        assert all(entry.is_file() and entry.suffix == ".txt" and entry.stat().st_size > 0 for entry in entries)
+
+    @pytest.mark.parametrize(
+        ("tool_name", "call_id"),
+        [
+            pytest.param("search", "functions.search:0", id="provider_colon_id"),
+            pytest.param("search", "call:a:b", id="multi_colon_id"),
+            pytest.param("search", "call/sub", id="slash_in_id"),
+            pytest.param("mcp/read", "c1", id="slash_in_tool_name"),
+            pytest.param("server:tool", "../../../escape", id="colon_tool_and_traversal_id"),
+        ],
+    )
+    def test_sanitizes_tool_name_and_call_id_for_store_keys(self, tmp_path, tool_name, call_id):
+        store = FileSystemToolResultStore(root=tmp_path)
+        hook = ToolResultOffloadHook(store=store, offload_strategies={"*": AlwaysOffload()})
+        payload = "RESULT" * 20
+        state = _state_with_messages([_tool_message(tool_name, payload, call_id=call_id)])
+        hook.run(state)
+        offloaded = state.data["messages"][0]
+        assert offloaded.tool_call_result.result.startswith("Tool result offloaded")
+        ref = Path(offloaded.meta["tool_result_offloaded"][0])
+        assert ref.parent == tmp_path.resolve()
+        assert ref.is_file()
+        assert ref.suffix == ".txt"
+        assert ref.stat().st_size == len(payload)
+        assert store.read(str(ref)) == payload
+        assert list(tmp_path.iterdir()) == [ref]
 
     def test_only_trailing_tool_results_are_offloaded(self, tmp_path):
         store = FileSystemToolResultStore(root=tmp_path)
@@ -230,16 +259,23 @@ class TestToolResultOffloadHookBehavior:
         assert (tmp_path / "request").exists()
         assert not (tmp_path / "default").exists()
 
-    def test_failed_write_leaves_result_in_context_and_offloads_the_rest(self, tmp_path, caplog):
-        # A call id with `..` makes the key resolve outside the store root, so that write raises.
+    def test_failed_write_leaves_result_in_context_and_offloads_the_rest(self, tmp_path, caplog, monkeypatch):
         store = FileSystemToolResultStore(root=tmp_path)
+        real_write = store.write
+
+        def fail_first_tool(*, key: str, content: str | bytes) -> str:
+            if "_a_" in key:
+                raise OSError("disk full")
+            return real_write(key=key, content=content)
+
+        monkeypatch.setattr(store, "write", fail_first_tool)
         hook = ToolResultOffloadHook(store=store, offload_strategies={"*": AlwaysOffload()})
-        escaping = _tool_message("a", "E" * 50, call_id="../../../escape")
+        failing = _tool_message("a", "E" * 50, call_id="c1")
         valid = _tool_message("b", "V" * 50, call_id="c2")
-        state = _state_with_messages([escaping, valid])
+        state = _state_with_messages([failing, valid])
         hook.run(state)
         out = state.data["messages"]
-        assert out[0] == escaping
+        assert out[0] == failing
         assert out[1].tool_call_result.result.startswith("Tool result offloaded")
         assert store.read(out[1].meta["tool_result_offloaded"][0]) == "V" * 50
         assert "Failed to offload the result of tool 'a' to FileSystemToolResultStore" in caplog.text

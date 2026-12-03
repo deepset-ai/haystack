@@ -1,0 +1,7 @@
+---
+fixes:
+  - |
+    Sanitize tool names, tool-call IDs, and binary file suffixes when building store keys in ``ToolResultOffloadHook``
+    and ``ToolResultOffloadCompactor``. Previously, provider call IDs containing colons (such as ``functions.search:0``)
+    or namespaced tool names containing slashes could fail to write on Windows, write into NTFS alternate data streams,
+    or create unintended nested directories inside ``FileSystemToolResultStore``.
