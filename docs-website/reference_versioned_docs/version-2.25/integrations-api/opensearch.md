@@ -1633,6 +1633,8 @@ refer to the [documentation](https://docs.haystack.deepset.ai/docs/metadata-filt
   equality: they match documents whose content contains the value as a phrase, that is, the same words in the
   same order and next to each other, ignoring case and punctuation. For example, `==` with the value
   `"Foo Document"` matches a document with the content `"A foo document."`, and `!=` excludes it.
+  Filters on `content` are useful to select documents containing a phrase; for relevance-ranked text search,
+  use a retriever.
 
 **Returns:**
 
@@ -1656,6 +1658,8 @@ refer to the [documentation](https://docs.haystack.deepset.ai/docs/metadata-filt
   equality: they match documents whose content contains the value as a phrase, that is, the same words in the
   same order and next to each other, ignoring case and punctuation. For example, `==` with the value
   `"Foo Document"` matches a document with the content `"A foo document."`, and `!=` excludes it.
+  Filters on `content` are useful to select documents containing a phrase; for relevance-ranked text search,
+  use a retriever.
 
 **Returns:**
 
