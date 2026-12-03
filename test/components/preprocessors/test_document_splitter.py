@@ -169,6 +169,16 @@ class TestSplittingByFunctionOrCharacterRegex:
         crlf_docs = splitter.run(documents=[Document(content=crlf)])["documents"]
         assert [d.content.replace("\r\n", "\n") for d in crlf_docs] == [d.content for d in lf_docs]
 
+    def test_split_by_passage_mixed_line_endings(self):
+        splitter = DocumentSplitter(split_by="passage", split_length=1, split_overlap=0)
+        text = "one\r\n\ntwo\n\r\nthree\r\n\r\nfour"
+        docs = splitter.run(documents=[Document(content=text)])["documents"]
+        assert [doc.content for doc in docs] == ["one\r\n\n", "two\n\r\n", "three\r\n\r\n", "four"]
+        assert [doc.meta["split_idx_start"] for doc in docs] == [0, 6, 12, 21]
+        for doc in docs:
+            start = doc.meta["split_idx_start"]
+            assert text[start : start + len(doc.content)] == doc.content
+
     def test_split_by_period_trailing_delimiter_creates_one_chunk(self):
         splitter = DocumentSplitter(split_by="period", split_length=3, split_overlap=1)
         result = splitter.run(documents=[Document(content="s1.s2.s3.")])
