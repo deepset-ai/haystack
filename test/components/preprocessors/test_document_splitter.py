@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import re
+from typing import Literal
 from unittest.mock import Mock
 
 import pytest
@@ -917,6 +918,14 @@ class TestSplittingNLTKSentenceSplitter:
             rebuilt += document.content
         assert rebuilt == text
 
+    @pytest.mark.parametrize("split_by", ["sentence", "word"])
+    def test_run_keeps_trailing_whitespace_on_last_chunk(self, split_by: Literal["sentence", "word"]) -> None:
+        splitter = DocumentSplitter(split_by=split_by, split_length=1, respect_sentence_boundary=split_by == "word")
+
+        documents = splitter.run(documents=[Document(content="One. Two.\n\n")])["documents"]
+
+        assert [doc.content for doc in documents] == ["One. ", "Two.\n\n"]
+
     def test_run_split_by_word_respect_sentence_boundary(self) -> None:
         document_splitter = DocumentSplitter(
             split_by="word",
@@ -1307,15 +1316,3 @@ class TestSplittingByTokenIntegration:
             expected_page = 1 + text[: d.meta["split_idx_start"] + leading_breaks].count("\f")
             assert d.meta["page_number"] == expected_page
         assert docs[-1].meta["page_number"] == 3
-
-
-class TestSplitBySentenceKeepsTrailingWhiteSpace:
-    @pytest.mark.parametrize("split_by, kwargs", [("sentence", {}), ("word", {"respect_sentence_boundary": True})])
-    def test_chunks_reassemble_the_original_text(self, split_by: str, kwargs: dict) -> None:
-        text = "One two. Three four.\n\n"
-        splitter = DocumentSplitter(split_by=split_by, split_length=2, split_overlap=0, **kwargs)
-        splitter.warm_up()
-
-        result = splitter.run(documents=[Document(content=text)])
-
-        assert "".join(doc.content for doc in result["documents"]) == text

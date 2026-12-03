@@ -149,6 +149,15 @@ def test_split_sentences_keeps_white_spaces_after_a_closing_quote(text: str) -> 
         assert sentences[index]["start"] == sentences[index - 1]["end"]
 
 
+@pytest.mark.parametrize("keep_white_spaces, expected_last", [(True, "Two. \f\n"), (False, "Two.")])
+def test_split_sentences_trailing_whitespace(keep_white_spaces: bool, expected_last: str) -> None:
+    splitter = SentenceSplitter(keep_white_spaces=keep_white_spaces)
+
+    sentences = splitter.split_sentences("One. Two. \f\n")
+
+    assert sentences[-1] == {"sentence": expected_last, "start": 5, "end": 5 + len(expected_last)}
+
+
 def test_split_sentences_keeps_a_cited_question_joined() -> None:
     # a quoted question is not a sentence boundary, the split rules must keep joining it
     text = 'She asked "Are you sure?" Then she left.'
@@ -230,19 +239,3 @@ def test_period_context_re_does_not_swallow_unexpected_errors() -> None:
 
     with pytest.raises(RuntimeError, match="unexpected"):
         FailingLanguageVars().period_context_re()
-
-
-@pytest.mark.parametrize("text", ["One. Two.\n", "One. Two.\n\n", "One. Two.\f", "One. Two.  ", "One.   "])
-def test_split_sentences_keeps_trailing_white_spaces(text: str) -> None:
-    splitter = SentenceSplitter(language="en", keep_white_spaces=True)
-    sentences = splitter.split_sentences(text)
-
-    assert "".join(sentence["sentence"] for sentence in sentences) == text
-    assert sentences[-1]["end"] == len(text)
-
-
-def test_split_sentences_drops_trailing_white_spaces_when_not_kept() -> None:
-    splitter = SentenceSplitter(language="en", keep_white_spaces=False)
-    sentences = splitter.split_sentences("One. Two.\n\n")
-
-    assert sentences[-1]["sentence"] == "Two."

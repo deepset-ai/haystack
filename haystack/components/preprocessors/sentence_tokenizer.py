@@ -180,7 +180,7 @@ class SentenceSplitter:
         :param extend_abbreviations: If True, the abbreviations used by NLTK's PunktTokenizer are extended by a list
             of curated abbreviations if available. If False, the default abbreviations are used.
             Currently supported languages are: en, de.
-        :param keep_white_spaces: If True, the tokenizer will keep white spaces between sentences.
+        :param keep_white_spaces: If True, preserve whitespace between sentences and after the last sentence.
         """
         nltk_imports.check()
         self.language = language
