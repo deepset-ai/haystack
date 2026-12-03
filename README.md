@@ -61,7 +61,7 @@
 | haystack/components/evaluators/document\_ndcg.py                           |       75 |        0 |    100% |           |
 | haystack/components/evaluators/document\_recall.py                         |       83 |        2 |     98% |   125-129 |
 | haystack/components/evaluators/faithfulness.py                             |       56 |        0 |    100% |           |
-| haystack/components/evaluators/llm\_evaluator.py                           |      171 |        1 |     99% |       267 |
+| haystack/components/evaluators/llm\_evaluator.py                           |      171 |        1 |     99% |       268 |
 | haystack/components/evaluators/sas\_evaluator.py                           |       64 |        4 |     94% |   190-200 |
 | haystack/components/extractors/\_\_init\_\_.py                             |        5 |        0 |    100% |           |
 | haystack/components/extractors/image/\_\_init\_\_.py                       |        5 |        0 |    100% |           |
