@@ -114,6 +114,15 @@ class MarkdownHeaderSplitter:
             re.MULTILINE | re.DOTALL,
         )
 
+        # Matches CommonMark HTML blocks (types 6/7) starting with a tag on a line
+        # (after up to 3 spaces) and running until the next blank line or end of text.
+        self._html_block_pattern = re.compile(
+            r"^[ ]{0,3}</?[a-zA-Z][a-zA-Z0-9-]*(?:[ \t/>][^\n]*)?(?:\n|\Z)"
+            r".*?"
+            r"(?=\n[ \t]*\r?(?:\n|\Z)|\Z)",
+            re.MULTILINE | re.DOTALL,
+        )
+
         self._is_warmed_up = False
 
         # initialize secondary_splitter only if needed
@@ -146,16 +155,22 @@ class MarkdownHeaderSplitter:
         """
         logger.debug("Splitting text by markdown headers")
 
-        # Headers and fenced code blocks both arrive in source order. Each fence only needs to be visited once.
+        # Headers, fenced code blocks, and HTML blocks all arrive in source order.
         code_blocks = self._code_block_pattern.finditer(text)
         code_block = next(code_blocks, None)
+        html_blocks = self._html_block_pattern.finditer(text)
+        html_block = next(html_blocks, None)
         matches = []
         for match in self._header_pattern.finditer(text):
             if len(match.group(1)) not in self._header_split_levels_set:
                 continue
             while code_block is not None and code_block.end() <= match.start():
                 code_block = next(code_blocks, None)
-            if code_block is None or match.start() < code_block.start():
+            while html_block is not None and html_block.end() <= match.start():
+                html_block = next(html_blocks, None)
+            in_code = code_block is not None and match.start() >= code_block.start()
+            in_html = html_block is not None and match.start() >= html_block.start()
+            if not in_code and not in_html:
                 matches.append(match)
 
         # return unsplit if no headers found
