@@ -794,6 +794,22 @@ class TestChatPromptBuilderDynamic:
             expected = "Question: hi\nAnswer in English."
         assert result == [ChatMessage.from_user(expected)]
 
+    def test_pipeline_inputs_omits_sentinel_default(self):
+        template = [
+            ChatMessage.from_user("Question: {{ query }}\nAnswer in {{ answer_language | default('English') }}.")
+        ]
+        pipe = Pipeline()
+        pipe.add_component("prompt_builder", ChatPromptBuilder(template=template, required_variables=["query"]))
+
+        inputs = pipe.inputs()
+        assert inputs["prompt_builder"]["answer_language"] == {"type": Any, "is_mandatory": False}
+        assert "default_value" not in inputs["prompt_builder"]["answer_language"]
+        serializable = {
+            comp: {name: {**meta, "type": str(meta["type"])} for name, meta in sockets.items()}
+            for comp, sockets in inputs.items()
+        }
+        json.dumps(serializable)
+
 
 class TestChatPromptBuilderWithStrTemplate:
     def test_init(self):
@@ -1216,3 +1232,22 @@ Hello, my name is {{name}}!
         else:
             expected = "Question: hi\nAnswer in English."
         assert result == [ChatMessage.from_user(expected)]
+
+    def test_pipeline_inputs_omits_sentinel_default_str_template(self):
+        template = (
+            '{% message role="user" %}'
+            "Question: {{ query }}\n"
+            "Answer in {{ answer_language | default('English') }}."
+            "{% endmessage %}"
+        )
+        pipe = Pipeline()
+        pipe.add_component("prompt_builder", ChatPromptBuilder(template=template, required_variables=["query"]))
+
+        inputs = pipe.inputs()
+        assert inputs["prompt_builder"]["answer_language"] == {"type": Any, "is_mandatory": False}
+        assert "default_value" not in inputs["prompt_builder"]["answer_language"]
+        serializable = {
+            comp: {name: {**meta, "type": str(meta["type"])} for name, meta in sockets.items()}
+            for comp, sockets in inputs.items()
+        }
+        json.dumps(serializable)

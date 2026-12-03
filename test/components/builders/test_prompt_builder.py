@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import json
 import logging
 from typing import Any
 from unittest.mock import patch
@@ -339,6 +340,20 @@ Found {{ x }}
             assert result == f"Question: hi\nAnswer in {optional_inputs['answer_language']}. (defined)"
         else:
             assert result == "Question: hi\nAnswer in English."
+
+    def test_pipeline_inputs_omits_sentinel_default(self):
+        template = "Question: {{ query }}\nAnswer in {{ answer_language | default('English') }}."
+        pipe = Pipeline()
+        pipe.add_component("prompt_builder", PromptBuilder(template=template, required_variables=["query"]))
+
+        inputs = pipe.inputs()
+        assert inputs["prompt_builder"]["answer_language"] == {"type": Any, "is_mandatory": False}
+        assert "default_value" not in inputs["prompt_builder"]["answer_language"]
+        serializable = {
+            comp: {name: {**meta, "type": str(meta["type"])} for name, meta in sockets.items()}
+            for comp, sockets in inputs.items()
+        }
+        json.dumps(serializable)
 
 
 class TestPromptBuilderWithJinja2TimeExtension:

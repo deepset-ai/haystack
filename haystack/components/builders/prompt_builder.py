@@ -5,8 +5,9 @@
 from typing import Any, Literal
 
 from haystack import component, default_to_dict, logging
+from haystack.core.component.types import _InputOmitted
 from haystack.utils import Jinja2TimeExtension
-from haystack.utils.jinja2_extensions import _extract_template_variables_and_assignments, _InputOmitted
+from haystack.utils.jinja2_extensions import _extract_template_variables_and_assignments
 from haystack.utils.jinja2_sandbox import HaystackSandboxedEnvironment
 
 logger = logging.getLogger(__name__)

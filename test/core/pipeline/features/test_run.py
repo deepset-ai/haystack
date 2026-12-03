@@ -28,7 +28,7 @@ from haystack.components.preprocessors import DocumentCleaner, DocumentSplitter
 from haystack.components.retrievers.in_memory import InMemoryBM25Retriever
 from haystack.components.routers import ConditionalRouter, FileTypeRouter
 from haystack.components.routers.conditional_router import Route
-from haystack.core.component.types import Variadic
+from haystack.core.component.types import Variadic, _InputOmitted
 from haystack.dataclasses import ByteStream, ChatMessage, ChatRole, GeneratedAnswer, TextContent
 from haystack.document_stores.in_memory import InMemoryDocumentStore
 from haystack.document_stores.types import DuplicatePolicy
@@ -49,7 +49,6 @@ from haystack.testing.sample_components import (
     TextSplitter,
     Threshold,
 )
-from haystack.utils.jinja2_extensions import _InputOmitted
 from test.core.pipeline.features.conftest import FixedGenerator, PipelineRunData
 
 pytestmark = [pytest.mark.usefixtures("pipeline_run_mode"), pytest.mark.integration]

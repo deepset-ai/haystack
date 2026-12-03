@@ -13,16 +13,6 @@ with LazyImport(message='Run "pip install arrow>=1.3.0"') as arrow_import:
     import arrow
 
 
-class _InputOmitted:
-    """
-    Sentinel used as the default for optional template variable input sockets.
-
-    When a Pipeline omits an optional variable, it supplies this sentinel, which
-    `run` filters out so the variable remains undefined in Jinja2. Explicitly
-    provided values, including `""` and `None`, are preserved.
-    """
-
-
 class Jinja2TimeExtension(Extension):
     """A Jinja2 extension for formatting dates and times."""
 
