@@ -179,6 +179,7 @@ export default {
                 'pipeline-components/agents-1/step-budget-reminder',
                 'pipeline-components/agents-1/structured-output',
                 'pipeline-components/agents-1/backup-answer',
+                'pipeline-components/agents-1/presidio-pii',
               ],
             },
             'pipeline-components/agents-1/state',

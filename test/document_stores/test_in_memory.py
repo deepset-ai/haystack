@@ -342,6 +342,42 @@ def test_load_from_disk_rejects_invalid_documents_before_replacing_shared_index(
     assert [doc.id for doc in store.bm25_retrieval("keep")] == ["current"]
 
 
+@pytest.mark.parametrize("shared", [False, True])
+@pytest.mark.parametrize("operation", ["delete", "overwrite"])
+def test_bm25_okapi_removing_all_tokens_keeps_empty_documents_searchable(
+    shared: bool, operation: Literal["delete", "overwrite"]
+) -> None:
+    writer = InMemoryDocumentStore(bm25_algorithm="BM25Okapi", shared=shared)
+    reader = InMemoryDocumentStore(bm25_algorithm="BM25Okapi", index=writer.index) if shared else writer
+    reference = InMemoryDocumentStore(bm25_algorithm="BM25Okapi", shared=False)
+    documents = [Document(id=str(i), content="word " * length) for i, length in enumerate([5, 4, 5, 5, 5, 5])]
+    expected_ids = {"empty"}
+
+    try:
+        writer.write_documents(documents=[*documents, Document(id="empty", content="")])
+        if operation == "delete":
+            writer.delete_documents(document_ids=[doc.id for doc in documents])
+        else:
+            writer.write_documents(
+                documents=[Document(id=doc.id, content="") for doc in documents], policy=DuplicatePolicy.OVERWRITE
+            )
+            expected_ids.update(doc.id for doc in documents)
+
+        results = reader.bm25_retrieval(query="word")
+        assert {doc.id: doc.score for doc in results} == dict.fromkeys(expected_ids, 0.0)
+
+        writer.write_documents(
+            documents=[Document(id="new", content="word word extra"), Document(id="other", content="extra")]
+        )
+        reference.write_documents(documents=writer.filter_documents())
+        expected_scores = {doc.id: doc.score for doc in reference.bm25_retrieval(query="word")}
+        assert {doc.id: doc.score for doc in reader.bm25_retrieval(query="word")} == pytest.approx(expected_scores)
+    finally:
+        writer.shutdown()
+        reader.shutdown()
+        reference.shutdown()
+
+
 class TestMemoryDocumentStore(
     DocumentStoreBaseExtendedTests,
     UpdateByFilterAsyncTest,
@@ -529,6 +565,10 @@ class TestMemoryDocumentStore(
     def test_invalid_bm25_algorithm(self):
         with pytest.raises(ValueError, match="BM25 algorithm 'invalid' is not supported"):
             InMemoryDocumentStore(bm25_algorithm="invalid")  # type: ignore[arg-type]
+
+    def test_invalid_embedding_similarity_function(self):
+        with pytest.raises(ValueError, match="Embedding similarity function 'Cosine' is not supported"):
+            InMemoryDocumentStore(embedding_similarity_function="Cosine")  # type: ignore[arg-type]
 
     def test_write_documents(self, document_store):
         docs = [Document(id="1")]
@@ -993,6 +1033,27 @@ class TestMemoryDocumentStore(
 
         assert counts == {"tags": 3, "source": 2}
 
+    def test_count_unique_metadata_by_filter_keeps_int_float_bool_distinct(
+        self, document_store: InMemoryDocumentStore
+    ) -> None:
+        """Count int 1, float 1.0, bool True, and str '1' as distinct unique metadata values."""
+        document_store.write_documents(
+            [
+                Document(content="a", meta={"page": 1}),
+                Document(content="b", meta={"page": 1.0}),
+                Document(content="c", meta={"page": True}),
+                Document(content="d", meta={"page": "1"}),
+                Document(content="e", meta={"page": 1}),
+            ]
+        )
+
+        counts = document_store.count_unique_metadata_by_filter(filters={}, metadata_fields=["page"])
+        assert counts == {"page": 4}
+
+        values, total = document_store.get_metadata_field_unique_values(metadata_field="page", size=100)
+        assert total == counts["page"]
+        assert len(values) == 4
+
     def test_get_metadata_field_unique_values_with_composite_metadata(
         self, document_store: InMemoryDocumentStore, documents_with_composite_metadata: list[Document]
     ) -> None:
@@ -1235,6 +1296,45 @@ class TestMemoryDocumentStore(
         assert nfd != nfc
         assert tokenize(nfd) == tokenize(nfc) == ["\uc11c", "\uc6b8", "\uc740"]
 
+    def test_bm25_tokenization_keeps_combining_marks(self, in_memory_doc_store):
+        tokenize = in_memory_doc_store._tokenize_bm25
+
+        # Vowel signs are combining marks, which `\w` does not match, so words in these scripts used to be cut
+        # into fragments (Sinhala "ජනාධිපතිවරයා" became "ජන", "ධ", "පත", "වරය").
+        sinhala = "ජනාධිපතිවරයා පාර්ලිමේන්තුවට ගියේය."
+        assert tokenize(sinhala) == ["ජනාධිපතිවරයා", "පාර්ලිමේන්තුවට", "ගියේය"]
+        assert tokenize("தமிழ் மொழி") == ["தமிழ்", "மொழி"]
+        assert tokenize("বাংলা ভাষা") == ["বাংলা", "ভাষা"]
+        assert tokenize("كَتَبَ الطَّالِبُ") == ["كَتَبَ", "الطَّالِبُ"]
+
+        # The danda (।, ॥) is punctuation, so it still separates words.
+        hindi = "भारत की राजधानी नई दिल्ली है। ठीक है॥"
+        assert tokenize(hindi) == ["भारत", "की", "राजधानी", "नई", "दिल्ली", "है", "ठीक", "है"]
+
+        # A zero-width joiner inside a word (Sinhala "ශ්‍රී") keeps the word whole, and is not a token alone.
+        assert tokenize("ශ්\u200dරී ලංකාව") == ["ශ්\u200dරී", "ලංකාව"]
+        assert tokenize("a \u200d b") == ["a", "b"]
+
+        # Decomposed Latin letters stay whole too.
+        assert tokenize("cafe\u0301") == ["café"]
+        # A combining mark with no base character is not a token on its own.
+        assert tokenize("a \u0301 b") == ["a", "b"]
+
+    def test_bm25_retrieval_with_combining_mark_script_query(self, in_memory_doc_store):
+        # With words cut into fragments, the Tamil query "தமிழ்" (Tamil) also matched "தம்பி" (younger brother)
+        # and "மகிழ்ச்சியாக" (happily), which only share fragments with it. Only the document with the word
+        # itself should match.
+        tamil = "தமிழ் மொழி இலங்கையில் பேசப்படுகிறது."
+        docs = [
+            Document(content=tamil),
+            Document(content="தம்பி மழையில் நனைந்தான்."),
+            Document(content="அவன் மிகவும் மகிழ்ச்சியாக இருந்தான்."),
+        ]
+        in_memory_doc_store.write_documents(docs)
+
+        results = in_memory_doc_store.bm25_retrieval(query="தமிழ்", top_k=3)
+        assert [doc.content for doc in results] == [tamil]
+
     def test_bm25_retrieval_with_single_char_query(self, in_memory_doc_store):
         docs = [
             Document(content="C programming language"),
@@ -1281,7 +1381,7 @@ class TestMemoryDocumentStore(
             ]
         )
         # Average should be (2 + 3 + 1) / 3 = 2.0
-        assert in_memory_doc_store._avg_doc_len == pytest.approx(2.0)
+        assert in_memory_doc_store._avg_doc_len == 2.0
 
     def test_bm25_avg_doc_len_after_delete(self, in_memory_doc_store):
         """Average document length should remain correct after deletion."""
@@ -1291,10 +1391,10 @@ class TestMemoryDocumentStore(
                 Document(content="foo bar baz", id="d2"),  # 3 tokens
             ]
         )
-        assert in_memory_doc_store._avg_doc_len == pytest.approx(2.5)
+        assert in_memory_doc_store._avg_doc_len == 2.5
         in_memory_doc_store.delete_documents(["d1"])
         # After removing "hello world" (2 tokens), only "foo bar baz" (3 tokens) remains
-        assert in_memory_doc_store._avg_doc_len == pytest.approx(3.0)
+        assert in_memory_doc_store._avg_doc_len == 3.0
 
     def test_bm25_okapi_scores_do_not_depend_on_deleted_documents(self):
         active_documents = [
@@ -1334,7 +1434,7 @@ class TestMemoryDocumentStore(
         mixed_scores = {doc.id: doc.score for doc in mixed_store.bm25_retrieval(query="python", top_k=3)}
 
         assert mixed_scores == pytest.approx(text_scores)
-        assert mixed_store._avg_doc_len == pytest.approx(text_store._avg_doc_len)
+        assert mixed_store._avg_doc_len == text_store._avg_doc_len
 
     def test_bm25_avg_doc_len_with_documents_without_content(self):
         store = InMemoryDocumentStore(shared=False)
@@ -1345,14 +1445,14 @@ class TestMemoryDocumentStore(
                 Document(id="image", embedding=[0.1, 0.2]),
             ]
         )
-        assert store._avg_doc_len == pytest.approx(2.5)
+        assert store._avg_doc_len == 2.5
 
         store.delete_documents(["image"])
-        assert store._avg_doc_len == pytest.approx(2.5)
+        assert store._avg_doc_len == 2.5
 
         # Overwriting a text document with one without content removes it from the statistics
         store.write_documents([Document(id="d1", embedding=[0.1, 0.2])], policy=DuplicatePolicy.OVERWRITE)
-        assert store._avg_doc_len == pytest.approx(3.0)
+        assert store._avg_doc_len == 3.0
 
 
 class TestMemoryDocumentStoreNotShared(TestMemoryDocumentStore):
@@ -1387,7 +1487,7 @@ class TestMemoryDocumentStoreNotShared(TestMemoryDocumentStore):
             for storage in (
                 in_memory_module._STORAGES,
                 in_memory_module._BM25_STATS_STORAGES,
-                in_memory_module._AVERAGE_DOC_LEN_STORAGES,
+                in_memory_module._TOTAL_DOC_LEN_STORAGES,
                 in_memory_module._FREQ_VOCAB_FOR_IDF_STORAGES,
             ):
                 storage.pop(index, None)

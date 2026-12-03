@@ -74,8 +74,9 @@ The [Presidio integration](https://haystack.deepset.ai/integrations/presidio) fi
 - [`PresidioTextCleaner`](../pipeline-components/preprocessors/presidiotextcleaner.mdx) replaces PII in strings, for example in a user query before it reaches the model.
 - [`PresidioDocumentCleaner`](../pipeline-components/preprocessors/presidiodocumentcleaner.mdx) replaces PII in documents, for example before you index them.
 - [`PresidioEntityExtractor`](../pipeline-components/extractors/presidioentityextractor.mdx) finds PII and returns the entities, so you can decide what to do with them.
+- [`PresidioPIIHook`](../pipeline-components/agents-1/presidio-pii.mdx) checks an Agent's messages inside its run loop. Depending on the type of PII, it redacts the message, blocks it, or stops the run.
 
-All three take a `score_threshold` that sets how confident Presidio must be before it treats text as PII.
+All four take a `score_threshold` that sets how confident Presidio must be before it treats text as PII.
 
 ## Guardrails for Agents
 
@@ -89,6 +90,7 @@ These guardrails are specific to the Agent.
 | `StepBudgetReminderHook` | The Agent hitting `max_agent_steps` before it answers | Agent hook (`before_llm`) | [Step Budget Reminder](../pipeline-components/agents-1/step-budget-reminder.mdx) |
 | `ConfirmationHook` | Tools running without a human's approval | Agent hook (`before_tool`) | [Human in the Loop](../pipeline-components/agents-1/human-in-the-loop.mdx) |
 | `StructuredOutputHook` | A final reply that doesn't match a Pydantic model or JSON schema | Agent hook (`on_exit`) | [Structured Output](../pipeline-components/agents-1/structured-output.mdx) |
+| `PresidioPIIHook` | PII in an Agent's messages reaching the model or the user | Agent hook (`before_llm`, `after_run`) | [PII Detection](../pipeline-components/agents-1/presidio-pii.mdx) |
 
 ### Budgets and step limits
 
