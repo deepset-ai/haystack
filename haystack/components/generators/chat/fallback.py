@@ -25,6 +25,7 @@ class FallbackChatGenerator:
 
     It forwards all parameters transparently to the underlying chat generators and returns the first successful result.
     Calls chat generators sequentially until one succeeds. Falls back on any exception raised by a generator.
+    You can also enable fallback when any reply is blocked by a content filter or cut short by a token limit.
     If all chat generators fail, it raises a RuntimeError with details.
 
     Timeout enforcement is fully delegated to the underlying chat generators. The fallback mechanism will only
@@ -49,22 +50,42 @@ class FallbackChatGenerator:
     - Any other exception
     """
 
-    def __init__(self, chat_generators: list[ChatGenerator]) -> None:
+    def __init__(
+        self,
+        chat_generators: list[ChatGenerator],
+        *,
+        fallback_on_content_filter: bool = False,
+        fallback_on_incomplete_response: bool = False,
+    ) -> None:
         """
         Creates an instance of FallbackChatGenerator.
 
         :param chat_generators: A non-empty list of chat generator components to try in order.
+        :param fallback_on_content_filter: Set to True to try the next generator if the provider reports
+            that it filtered a response (`finish_reason="content_filter"`).
+            When streaming, the callback receives each chunk immediately. If the generator later reports this
+            finish reason, the callback has already received those chunks and will also receive any chunks from
+            the next generator.
+        :param fallback_on_incomplete_response: Set to True to try the next generator if a reply was
+            cut short by a token limit (`finish_reason="length"`).
+            When streaming, the callback receives each chunk immediately. If the generator later reports this
+            finish reason, the callback has already received those chunks and will also receive any chunks from
+            the next generator.
         """
         if not chat_generators:
             msg = "'chat_generators' must be a non-empty list"
             raise ValueError(msg)
 
         self.chat_generators = list(chat_generators)
+        self.fallback_on_content_filter = fallback_on_content_filter
+        self.fallback_on_incomplete_response = fallback_on_incomplete_response
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize the component, including nested chat generators."""
         return default_to_dict(
             self,
+            fallback_on_content_filter=self.fallback_on_content_filter,
+            fallback_on_incomplete_response=self.fallback_on_incomplete_response,
             chat_generators=[
                 component_to_dict(gen, name=f"chat_generator_{idx}") for idx, gen in enumerate(self.chat_generators)
             ],
@@ -113,6 +134,18 @@ class FallbackChatGenerator:
                 await gen.close_async()
             elif hasattr(gen, "close"):
                 gen.close()
+
+    def _check_finish_reasons(self, replies: list[ChatMessage]) -> None:
+        """Raise RuntimeError if any reply matches an enabled fallback condition on finish reason."""
+        if not (self.fallback_on_content_filter or self.fallback_on_incomplete_response):
+            return
+        for reply in replies:
+            reason = reply.meta.get("finish_reason")
+            if (self.fallback_on_content_filter and reason == "content_filter") or (
+                self.fallback_on_incomplete_response and reason == "length"
+            ):
+                msg = f"Reply has finish_reason={reason!r}"
+                raise RuntimeError(msg)
 
     def _run_single_sync(
         self,
@@ -181,6 +214,7 @@ class FallbackChatGenerator:
             try:
                 result = self._run_single_sync(gen, messages, generation_kwargs, tools, streaming_callback)
                 replies = result.get("replies", [])
+                self._check_finish_reasons(replies)
                 meta = dict(result.get("meta", {}))
                 meta.update(
                     {
@@ -238,6 +272,7 @@ class FallbackChatGenerator:
             try:
                 result = await self._run_single_async(gen, messages, generation_kwargs, tools, streaming_callback)
                 replies = result.get("replies", [])
+                self._check_finish_reasons(replies)
                 meta = dict(result.get("meta", {}))
                 meta.update(
                     {

@@ -958,7 +958,7 @@ Each separator is applied to the text, it then checks each of the resulting chun
 are within the split_length, for the ones that are larger than the split_length, it applies the next separator in the
 list to the remaining text.
 
-This is done until all chunks are smaller than the split_length parameter.
+When the separators are exhausted, the splitter cuts the remaining text using the configured split unit.
 
 Example:
 
@@ -1001,13 +1001,14 @@ Initializes a RecursiveDocumentSplitter.
 
 **Parameters:**
 
-- **split_length** (<code>int</code>) – The maximum length of each chunk by default in words, but can be in characters or tokens.
-  See the `split_units` parameter.
+- **split_length** (<code>int</code>) – The maximum length of each chunk, in units specified by `split_unit`.
 - **split_overlap** (<code>int</code>) – The number of overlapping units (words, characters, or tokens, per
   `split_unit`) between consecutive chunks.
 - **split_unit** (<code>Literal['word', 'char', 'token']</code>) – The unit of the split_length parameter. It can be either "word", "char", or "token".
   If "token" is selected, the text will be split into tokens using tiktoken (see `tokenizer_encoding`).
-  Special-token strings in document content are encoded as ordinary text.
+  Special-token strings are encoded as ordinary text. Token cuts never split a character, so a chunk only
+  exceeds `split_length` when a single character, or the overlap plus one new character, does not fit. An
+  overlap can contain fewer tokens than `split_overlap` when its start falls inside a character.
 - **separators** (<code>list\[str\] | None</code>) – An optional list of separator strings to use for splitting the text. The string
   separators will be treated as regular expressions unless the separator is "sentence", in that case the
   text will be split into sentences using a custom sentence tokenizer based on NLTK.
