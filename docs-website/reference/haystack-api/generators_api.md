@@ -462,6 +462,7 @@ A chat generator wrapper that tries multiple chat generators sequentially.
 
 It forwards all parameters transparently to the underlying chat generators and returns the first successful result.
 Calls chat generators sequentially until one succeeds. Falls back on any exception raised by a generator.
+You can also enable fallback when any reply is blocked by a content filter or cut short by a token limit.
 If all chat generators fail, it raises a RuntimeError with details.
 
 Timeout enforcement is fully delegated to the underlying chat generators. The fallback mechanism will only
@@ -490,7 +491,12 @@ Fail over is automatically triggered when a generator raises any exception, incl
 #### __init__
 
 ```python
-__init__(chat_generators: list[ChatGenerator]) -> None
+__init__(
+    chat_generators: list[ChatGenerator],
+    *,
+    fallback_on_content_filter: bool = False,
+    fallback_on_incomplete_response: bool = False
+) -> None
 ```
 
 Creates an instance of FallbackChatGenerator.
@@ -498,6 +504,16 @@ Creates an instance of FallbackChatGenerator.
 **Parameters:**
 
 - **chat_generators** (<code>list\[ChatGenerator\]</code>) – A non-empty list of chat generator components to try in order.
+- **fallback_on_content_filter** (<code>bool</code>) – Set to True to try the next generator if the provider reports
+  that it filtered a response (`finish_reason="content_filter"`).
+  When streaming, the callback receives each chunk immediately. If the generator later reports this
+  finish reason, the callback has already received those chunks and will also receive any chunks from
+  the next generator.
+- **fallback_on_incomplete_response** (<code>bool</code>) – Set to True to try the next generator if a reply was
+  cut short by a token limit (`finish_reason="length"`).
+  When streaming, the callback receives each chunk immediately. If the generator later reports this
+  finish reason, the callback has already received those chunks and will also receive any chunks from
+  the next generator.
 
 #### to_dict
 

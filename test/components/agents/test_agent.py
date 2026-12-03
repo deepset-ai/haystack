@@ -1848,6 +1848,10 @@ class TestAgentToolSelection:
         result = agent._select_tools(None)
         assert result == [weather_tool, component_tool]
 
+    def test_tool_selection_empty_list_without_configured_tools(self) -> None:
+        agent = Agent(chat_generator=MockChatGenerator("Hello"))
+        assert agent._select_tools([]) == []
+
     def test_tool_selection_invalid_type(self, weather_tool: Tool, component_tool: Tool) -> None:
         chat_generator = MockChatGenerator("Hello")
         agent = Agent(
