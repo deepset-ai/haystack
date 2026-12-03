@@ -80,7 +80,7 @@ If one of your state keys clashes, rename it (for example, `my_token_usage`).
 
 State provides two built-in merge behaviors (importable from `haystack.components.agents.state`):
 
-- **`merge_lists`**: Appends to the existing list (default for list types). A `list` value is appended item by item; any other value, including a `tuple` or `None`, is appended as a single item.
+- **`merge_lists`**: Appends to the existing list (default for list types)
 - **`replace_values`**: Overwrites the existing value (default for non-list types)
 
 ```python
@@ -298,8 +298,6 @@ print(f"Last query: {result['last_query']}")
 ```
 
 [Hooks](./hooks.mdx) can read these keys with `state.data.get(...)`.
-
-With a `source`, the value under the `source` key is passed to the handler even when it's `None`, so `merge_lists` appends `None` and `replace_values` overwrites the key with `None`. If the result isn't a dict or doesn't contain the `source` key, the state key is left unchanged.
 
 If you omit `source`, the whole tool result is passed to the handler as is, whatever its type (for example a `dict`, a `list[Document]`, or a `str`). If the tool returns `None`, the state key is left unchanged:
 

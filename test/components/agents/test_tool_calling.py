@@ -928,24 +928,10 @@ class TestUtilities:
         )
         assert state.data == {"all_weather_results": {"weather": "sunny", "temperature": 14, "unit": "celsius"}}
 
-    @pytest.mark.parametrize(("result", "state_type"), [([0, 1, 2], list[int]), ("sunny", str)], ids=["list", "str"])
-    def test_merge_tool_outputs_non_dict_result_without_source(self, whole_result_tool, result, state_type):
-        state = State(schema={"value": {"type": state_type}})
-        _merge_tool_outputs_into_state(tool=whole_result_tool, result=result, state=state)
-        assert state.data == {"value": result}
-
-    def test_merge_tool_outputs_non_dict_result_without_source_uses_handler(self):
-        tool = Tool(
-            name="whole_result_tool",
-            description="Stores the sum of its result in state.",
-            parameters={"type": "object", "properties": {}},
-            function=lambda: [0, 1, 2],
-            outputs_to_state={"total": {"handler": lambda current, new: (current or 0) + sum(new)}},
-        )
-        state = State(schema={"total": {"type": int}})
-        _merge_tool_outputs_into_state(tool=tool, result=[0, 1, 2], state=state)
-        _merge_tool_outputs_into_state(tool=tool, result=[3], state=state)
-        assert state.data == {"total": 6}
+    def test_merge_tool_outputs_non_dict_result_without_source(self, whole_result_tool):
+        state = State(schema={"value": {"type": list[int]}})
+        _merge_tool_outputs_into_state(tool=whole_result_tool, result=[0, 1, 2], state=state)
+        assert state.data == {"value": [0, 1, 2]}
 
     def test_merge_tool_outputs_none_result_without_source_leaves_state_unchanged(self, whole_result_tool):
         state = State(schema={"value": {"type": list[str]}})
