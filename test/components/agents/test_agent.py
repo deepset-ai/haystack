@@ -859,6 +859,18 @@ class TestAgentRun:
         else:
             assert "top_k" not in output
 
+    def test_run_in_pipeline_leaves_out_omitted_optional_prompt_variable(self):
+        agent = Agent(
+            chat_generator=MockChatGenerator("Done"),
+            user_prompt="Tell me about {{ topic | default('anything') }}.",
+            required_variables=None,
+        )
+        pipeline = Pipeline()
+        pipeline.add_component("agent", agent)
+        output = pipeline.run(data={"agent": {"messages": []}})["agent"]
+
+        assert output["messages"][0].text == "Tell me about anything."
+
     @pytest.mark.asyncio
     async def test_generation_kwargs(self, monkeypatch):
         chat_generator = MockChatGenerator("Hello")
@@ -1835,6 +1847,10 @@ class TestAgentToolSelection:
         )
         result = agent._select_tools(None)
         assert result == [weather_tool, component_tool]
+
+    def test_tool_selection_empty_list_without_configured_tools(self) -> None:
+        agent = Agent(chat_generator=MockChatGenerator("Hello"))
+        assert agent._select_tools([]) == []
 
     def test_tool_selection_invalid_type(self, weather_tool: Tool, component_tool: Tool) -> None:
         chat_generator = MockChatGenerator("Hello")

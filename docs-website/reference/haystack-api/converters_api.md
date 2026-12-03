@@ -1372,6 +1372,8 @@ print(documents[0].content)
 __init__(
     store_full_path: bool = False,
     link_format: Literal["markdown", "plain", "none"] = "none",
+    *,
+    include_speaker_notes: bool = False
 ) -> None
 ```
 
@@ -1385,6 +1387,9 @@ Create a PPTXToDocument component.
 - `"markdown"`: `[text](url)`
 - `"plain"`: `text (url)`
 - `"none"`: Only the text is extracted, link addresses are ignored.
+- **include_speaker_notes** (<code>bool</code>) – If True, the speaker notes of each slide are added after the text of that slide, on the same page.
+  Links in the notes are formatted according to `link_format`. Slides without notes are not affected.
+  If False, speaker notes are ignored.
 
 #### to_dict
 

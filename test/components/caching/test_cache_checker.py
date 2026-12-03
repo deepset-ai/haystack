@@ -237,8 +237,8 @@ class TestCacheChecker:
             "operator": "AND",
             "conditions": [
                 {"field": "url", "operator": "==", "value": "https://example.com/1"},
-                {"field": "cached_at", "operator": ">=", "value": (now - timedelta(hours=1)).isoformat()},
-                {"field": "cached_at", "operator": "<=", "value": now.isoformat()},
+                {"field": "meta.cached_at", "operator": ">=", "value": (now - timedelta(hours=1)).isoformat()},
+                {"field": "meta.cached_at", "operator": "<=", "value": now.isoformat()},
             ],
         }
 
@@ -248,4 +248,12 @@ class TestCacheChecker:
         fresh = Document(content="new", meta={"url": url, "cached_at": datetime.now(UTC) - timedelta(minutes=5)})
         in_memory_doc_store.write_documents([stale, fresh])
         checker = CacheChecker(in_memory_doc_store, cache_field="url", ttl=timedelta(hours=1))
+        assert checker.run(items=[url]) == {"hits": [fresh], "misses": []}
+
+    def test_run_with_ttl_on_a_time_field_named_like_a_document_attribute(self, in_memory_doc_store):
+        url = "https://example.com/1"
+        stale = Document(content="old", meta={"url": url, "content": datetime.now(UTC) - timedelta(hours=2)})
+        fresh = Document(content="new", meta={"url": url, "content": datetime.now(UTC) - timedelta(minutes=5)})
+        in_memory_doc_store.write_documents([stale, fresh])
+        checker = CacheChecker(in_memory_doc_store, cache_field="url", ttl=timedelta(hours=1), time_field="content")
         assert checker.run(items=[url]) == {"hits": [fresh], "misses": []}
