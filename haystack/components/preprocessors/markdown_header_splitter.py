@@ -21,6 +21,7 @@ class MarkdownHeaderSplitter:
 
     Headers may be indented by up to three spaces, following CommonMark; lines indented further are content.
     Header prefixes may be followed by spaces or tabs before the header text.
+    Heading-like lines in CommonMark type 6 and 7 raw HTML blocks stay in the current section until a blank line or EOF.
 
     This component processes text documents by:
     - Splitting them into chunks at Markdown headers (e.g., '#', '##', etc.), preserving header hierarchy as metadata.
@@ -114,6 +115,30 @@ class MarkdownHeaderSplitter:
             re.MULTILINE | re.DOTALL,
         )
 
+        # CommonMark HTML blocks of types 6 and 7 end at a blank line, even after a closing tag.
+        # https://spec.commonmark.org/0.31.2/#html-blocks
+        block_tags = (
+            "address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|"
+            "div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|"
+            "legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|"
+            "table|tbody|td|tfoot|th|thead|title|tr|track|ul"
+        )
+        self._html_block_type_6_pattern = re.compile(
+            rf"^ {{0,3}}</?(?:{block_tags})(?=[ \t]|/?>|\r?$)", re.MULTILINE | re.IGNORECASE | re.ASCII
+        )
+        tag_name = r"[a-z][a-z0-9-]*"
+        attribute_value = r"""(?:[^ \t\r\n"'=<>`]+|'[^'\r\n]*'|"[^"\r\n]*")"""
+        attribute = rf"[ \t]+[a-z_:][a-z0-9_.:-]*(?:[ \t]*=[ \t]*{attribute_value})?"
+        opening_tag = rf"(?!(?:pre|script|style|textarea)(?=[ \t/>])){tag_name}(?:{attribute})*[ \t]*/?"
+        self._html_block_type_7_pattern = re.compile(
+            rf"^ {{0,3}}<(?:{opening_tag}|/{tag_name}[ \t]*)>[ \t]*\r?$", re.MULTILINE | re.IGNORECASE | re.ASCII
+        )
+        self._blank_line_pattern = re.compile(r"^[ \t]*\r?$", re.MULTILINE)
+        self._paragraph_break_pattern = re.compile(
+            r"^ {0,3}(?:#{1,6}[ \t]*|(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})\r?$", re.MULTILINE
+        )
+        self._setext_underline_pattern = re.compile(r"^ {0,3}(?:=+|-+)[ \t]*\r?$", re.MULTILINE)
+
         self._is_warmed_up = False
 
         # initialize secondary_splitter only if needed
@@ -136,6 +161,45 @@ class MarkdownHeaderSplitter:
             self.secondary_splitter.warm_up()
             self._is_warmed_up = True
 
+    def _find_header_matches(self, text: str) -> list[re.Match[str]]:
+        matches = []
+        in_paragraph = False
+        line_start = 0
+        while line_start < len(text):
+            # Skip a block before looking for another opener, so a fence in HTML (or HTML in a fence) is literal.
+            code_block = self._code_block_pattern.match(text, line_start)
+            if code_block is not None:
+                line_start = code_block.end() + 1  # the closing match stops before the newline or at EOF
+                in_paragraph = False
+                continue
+
+            newline = text.find("\n", line_start)
+            next_line = newline + 1 if newline != -1 else len(text)
+            if self._html_block_type_6_pattern.match(text, line_start) or (
+                not in_paragraph and self._html_block_type_7_pattern.match(text, line_start)
+            ):
+                blank_line = self._blank_line_pattern.search(text, next_line)
+                line_start = blank_line.end() + 1 if blank_line is not None else len(text)
+                in_paragraph = False
+                continue
+
+            header = self._header_pattern.match(text, line_start)
+            if header is not None:
+                if len(header.group(1)) in self._header_split_levels_set:
+                    matches.append(header)
+                in_paragraph = False
+            elif (
+                self._blank_line_pattern.match(text, line_start)
+                or self._paragraph_break_pattern.match(text, line_start)
+                or (in_paragraph and self._setext_underline_pattern.match(text, line_start))
+            ):
+                in_paragraph = False
+            elif not in_paragraph:
+                # Four columns of indentation can start a code block only outside a paragraph.
+                in_paragraph = not text.startswith(("    ", "\t", " \t", "  \t", "   \t"), line_start)
+            line_start = next_line
+        return matches
+
     def _split_text_by_markdown_headers(self, text: str, doc_id: str) -> list[dict]:
         """
         Split text by ATX-style headers (#) and create chunks with appropriate metadata.
@@ -146,17 +210,7 @@ class MarkdownHeaderSplitter:
         """
         logger.debug("Splitting text by markdown headers")
 
-        # Headers and fenced code blocks both arrive in source order. Each fence only needs to be visited once.
-        code_blocks = self._code_block_pattern.finditer(text)
-        code_block = next(code_blocks, None)
-        matches = []
-        for match in self._header_pattern.finditer(text):
-            if len(match.group(1)) not in self._header_split_levels_set:
-                continue
-            while code_block is not None and code_block.end() <= match.start():
-                code_block = next(code_blocks, None)
-            if code_block is None or match.start() < code_block.start():
-                matches.append(match)
+        matches = self._find_header_matches(text)
 
         # return unsplit if no headers found
         if not matches:
