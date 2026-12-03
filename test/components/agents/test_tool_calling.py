@@ -4,6 +4,7 @@
 
 import asyncio
 import datetime
+import functools
 import json
 import time
 import uuid
@@ -724,13 +725,20 @@ class TestRunToolErrorHandling:
         chat_message = _build_tool_result_message(tool_result, tool_call, weather_tool, raise_on_failure=False)
         assert chat_message.tool_call_results[0].result == json.dumps({output_key: "sunny", "temp": "25"})
 
-    def test_output_handler_failure_falls_back_to_string(self):
+    @pytest.mark.parametrize(
+        "handler",
+        [
+            pytest.param(json.dumps, id="named-handler"),
+            pytest.param(functools.partial(json.dumps, ensure_ascii=False), id="handler-without-name"),
+        ],
+    )
+    def test_output_handler_failure_falls_back_to_string(self, handler):
         weather_tool = Tool(
             name="weather_tool",
             description="Provides weather information for a given location.",
             parameters=weather_parameters,
             function=weather_function,
-            outputs_to_string={"handler": json.dumps},
+            outputs_to_string={"handler": handler},
         )
         tool_call = ToolCall(tool_name="weather_tool", arguments={"location": "Berlin"})
 
