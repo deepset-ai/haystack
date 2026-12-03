@@ -1,0 +1,102 @@
+---
+title: "WebRouterFetcher"
+id: webrouterfetcher
+slug: "/webrouterfetcher"
+description: "Fetch web page content through WebRouter as Haystack Documents, with no API key required by default."
+---
+
+# WebRouterFetcher
+
+<div className="key-value-table">
+
+|  |  |
+| --- | --- |
+| **Most common position in a pipeline** | After a web search component, or before a document splitter in an indexing pipeline |
+| **Mandatory init variables** | None |
+| **Mandatory run variables** | `urls`: A list of page URLs |
+| **Output variables** | `documents`: Fetched page content as Haystack Documents. `meta`: Request metadata with the serving provider and failed URLs. |
+| **API reference** | [WebRouter](/reference/integrations-webrouter) |
+| **GitHub link** | https://github.com/deepset-ai/haystack-core-integrations/tree/main/integrations/webrouter |
+| **Package name** | `webrouter-haystack` |
+
+</div>
+
+## Overview
+
+`WebRouterFetcher` uses [WebRouter](https://github.com/Nimbleway/webrouter) to retrieve page content from URLs you already have. To discover URLs from a query first, use [`WebRouterWebSearch`](../websearch/webrouterwebsearch.mdx).
+
+With the default configuration, it uses providers that need no API key and falls back when a provider fails. Each fetched page becomes a Haystack `Document` with page content in `content`. Document metadata contains `url`, `title` and `provider`, plus `published_date` when available.
+
+The request-level `meta` output contains `provider` and `failures`. Each failure has `url` and `error` fields and is also logged as a warning. A partial failure returns the successful documents with the failed URLs in `meta["failures"]`. If no page can be fetched, the call raises `web_router.WebRouterError`. An empty URL list returns no documents or failures and makes no backend request.
+
+### Configuration
+
+- `provider` selects a specific backend; omit it to use automatic routing.
+- `content_format` selects `"markdown"` (default), `"html"` or `"text"`. Support depends on the backend. Automatic routing skips backends that cannot serve the format; a named unsupported backend raises an error.
+- `extract_params` forwards options such as `timeout` and `provider_options` to WebRouter. Its `format` entry overrides `content_format`. A dictionary passed to `run()` replaces the initialization dictionary for that call.
+
+See the [component API reference](/reference/integrations-webrouter) for supported providers and parameters, and the [WebRouter documentation](https://docs.webrouter.net/) for backend behavior.
+
+### Credentials
+
+The component disables automatic environment credential discovery (`use_environment=False`). Use `provider_keys` to explicitly select Haystack Secrets for API-key-only providers:
+
+```python
+from haystack.utils import Secret
+from haystack_integrations.components.fetchers.webrouter import WebRouterFetcher
+
+fetcher = WebRouterFetcher(
+    provider="tavily",
+    provider_keys={"tavily": Secret.from_env_var("TAVILY_API_KEY")},
+)
+```
+
+Only the named Secrets resolve during warm-up. Providers needing additional constructor credentials or settings, such as Oxylabs username/password or Bright Data's zone, cannot be configured through this component. The API reference lists the supported configurations. Configuration failures raise `web_router.ConfigurationError` with guidance for `provider_keys`.
+
+## Usage
+
+Install the published integration (Python 3.11 or later, Haystack 3):
+
+```shell
+pip install webrouter-haystack
+```
+
+### On its own
+
+This example needs no API key:
+
+```python
+from haystack_integrations.components.fetchers.webrouter import WebRouterFetcher
+
+fetcher = WebRouterFetcher()
+try:
+    result = fetcher.run(urls=["https://haystack.deepset.ai"])
+    for document in result["documents"]:
+        print(document.meta["url"])
+        print(document.content)
+    print(result["meta"]["failures"])
+finally:
+    fetcher.close()
+```
+
+For a complete search-to-fetch pipeline, see the [WebRouterWebSearch example](../websearch/webrouterwebsearch.mdx#search-and-fetch-in-a-pipeline).
+
+### Asynchronous execution
+
+```python
+import asyncio
+
+from haystack_integrations.components.fetchers.webrouter import WebRouterFetcher
+
+
+async def fetch():
+    fetcher = WebRouterFetcher()
+    try:
+        return await fetcher.run_async(urls=["https://haystack.deepset.ai"])
+    finally:
+        await fetcher.close_async()
+
+
+result = asyncio.run(fetch())
+print(result["documents"])
+```
