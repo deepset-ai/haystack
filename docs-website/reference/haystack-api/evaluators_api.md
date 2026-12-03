@@ -185,6 +185,8 @@ Run the LLM evaluator.
 - <code>dict\[str, Any\]</code> – A dictionary with the following outputs:
   - `score`: Mean context relevance score over all the provided input questions.
   - `individual_scores`: A list of context relevance scores for each input question.
+  - `meta`: Reply metadata in the same order as `results`, with an empty dictionary for each input
+    without reply metadata.
   - `results`: A list of dictionaries with `relevant_statements`, `score`, and `status` for each input
     context. `status` is `evaluated` for valid results and `error` for failed evaluations.
 
@@ -206,6 +208,8 @@ Run the LLM evaluator asynchronously.
 - <code>dict\[str, Any\]</code> – A dictionary with the following outputs:
   - `score`: Mean context relevance score over all the provided input questions.
   - `individual_scores`: A list of context relevance scores for each input question.
+  - `meta`: Reply metadata in the same order as `results`, with an empty dictionary for each input
+    without reply metadata.
   - `results`: A list of dictionaries with `relevant_statements`, `score`, and `status` for each input
     context. `status` is `evaluated` for valid results and `error` for failed evaluations.
 
@@ -812,6 +816,8 @@ Run the LLM evaluator.
 - <code>dict\[str, Any\]</code> – A dictionary with the following outputs:
   - `score`: Mean faithfulness score over all the provided input answers.
   - `individual_scores`: A list of faithfulness scores for each input answer.
+  - `meta`: Reply metadata in the same order as `results`, with an empty dictionary for each input
+    without reply metadata.
   - `results`: A list of dictionaries with `statements`, `statement_scores`, `score`, and `status` for
     each input answer. `status` is `evaluated` for valid results and `error` for failed evaluations.
 
@@ -834,6 +840,8 @@ Run the LLM evaluator asynchronously.
 - <code>dict\[str, Any\]</code> – A dictionary with the following outputs:
   - `score`: Mean faithfulness score over all the provided input answers.
   - `individual_scores`: A list of faithfulness scores for each input answer.
+  - `meta`: Reply metadata in the same order as `results`, with an empty dictionary for each input
+    without reply metadata.
   - `results`: A list of dictionaries with `statements`, `statement_scores`, `score`, and `status` for
     each input answer. `status` is `evaluated` for valid results and `error` for failed evaluations.
 
@@ -1011,8 +1019,9 @@ Run the LLM evaluator.
   Each result is a dictionary containing the keys as defined in the `outputs` parameter of the LLMEvaluator
   and the evaluation results as the values. If an exception occurs for a particular input value, the result
   will be `None` for that entry.
-  If the API is "openai" and the response contains a "meta" key, the metadata from OpenAI will be included
-  in the output dictionary, under the key "meta".
+  `meta` is a list in the same order as `results`. Each entry contains
+  the chat generator's reply metadata, or an empty dictionary if the call failed or the reply had no
+  metadata.
 
 **Raises:**
 
@@ -1038,8 +1047,9 @@ Run the LLM evaluator asynchronously
   Each result is a dictionary containing the keys as defined in the `outputs` parameter of the LLMEvaluator
   and the evaluation results as the values. If an exception occurs for a particular input value, the result
   will be `None` for that entry.
-  If the API is "openai" and the response contains a "meta" key, the metadata from OpenAI will be included
-  in the output dictionary, under the key "meta".
+  `meta` is a list in the same order as `results`. Each entry contains
+  the chat generator's reply metadata, or an empty dictionary if the call failed or the reply had no
+  metadata.
 
 **Raises:**
 
