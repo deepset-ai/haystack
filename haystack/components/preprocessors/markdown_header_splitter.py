@@ -115,6 +115,13 @@ class MarkdownHeaderSplitter:
             re.MULTILINE | re.DOTALL,
         )
 
+        # CommonMark HTML blocks of type 1 (<pre>, <script>, <style>, <textarea>) end at the line holding their
+        # closing tag, which may be the opening line, and can contain blank lines.
+        self._html_block_type_1_pattern = re.compile(
+            r"^ {0,3}<(?:pre|script|style|textarea)(?=[ \t>]|\r?$)", re.MULTILINE | re.IGNORECASE | re.ASCII
+        )
+        self._html_block_type_1_end_pattern = re.compile(r"</(?:pre|script|style|textarea)>", re.IGNORECASE | re.ASCII)
+
         # CommonMark HTML blocks of types 6 and 7 end at a blank line, even after a closing tag.
         # https://spec.commonmark.org/0.31.2/#html-blocks
         block_tags = (
@@ -175,6 +182,12 @@ class MarkdownHeaderSplitter:
 
             newline = text.find("\n", line_start)
             next_line = newline + 1 if newline != -1 else len(text)
+            if self._html_block_type_1_pattern.match(text, line_start):
+                block_end = self._html_block_type_1_end_pattern.search(text, line_start)
+                end_line = text.find("\n", block_end.end()) if block_end is not None else -1
+                line_start = end_line + 1 if end_line != -1 else len(text)
+                in_paragraph = False
+                continue
             if self._html_block_type_6_pattern.match(text, line_start) or (
                 not in_paragraph and self._html_block_type_7_pattern.match(text, line_start)
             ):

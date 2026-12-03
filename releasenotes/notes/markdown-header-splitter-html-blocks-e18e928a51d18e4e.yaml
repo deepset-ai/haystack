@@ -1,5 +1,5 @@
 ---
 fixes:
   - |
-    ``MarkdownHeaderSplitter`` now keeps heading-like lines inside raw HTML blocks such as ``<div>`` and ``<table>``
+    ``MarkdownHeaderSplitter`` now keeps heading-like lines inside raw HTML blocks such as ``<div>``, ``<table>`` and ``<script>``
     in their original section.

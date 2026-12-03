@@ -813,6 +813,18 @@ def test_html_block_preserves_heading_like_lines(opener, closer):
             ["# A\r\n   </DIV>\r\n# fake\r\n \t\r\n", "# B\r\nbody"], ["A", "B"], id="closing-block-tag-with-crlf"
         ),
         pytest.param(["# A\n</x-card> \t\n# fake\n\n", "# B\nbody"], ["A", "B"], id="complete-custom-closing-tag"),
+        pytest.param(["# A\n<script>\n# js comment\n</script>\n", "# B\nbody"], ["A", "B"], id="script-block"),
+        pytest.param(
+            ['# A\n<PRE class="x">\n# fake\n\n# still pre\n</pre> tail\n', "# B\nbody"],
+            ["A", "B"],
+            id="pre-block-spans-blank-lines",
+        ),
+        pytest.param(["text\n<style>\n# fake\n</style>\n", "# B\nbody"], ["", "B"], id="type-1-interrupts-paragraph"),
+        pytest.param(
+            ["# A\n<textarea># fake</textarea>\n", "# B\nbody"], ["A", "B"], id="type-1-closes-on-opening-line"
+        ),
+        pytest.param(["# A\n<script>\n# fake\n\n# still script"], ["A"], id="unclosed-type-1-runs-to-eof"),
+        pytest.param(["# A\n<scripts>\n\n", "# B\nbody"], ["A", "B"], id="type-1-tag-prefix-is-not-type-1"),
     ],
 )
 def test_html_block_boundaries(chunks, headers):
