@@ -1,9 +1,11 @@
 ---
-fixes:
+upgrade:
   - |
-    ``LLMEvaluator`` now returns one ``meta`` entry per input, in the same order as ``results``. Previously,
-    metadata was appended only for replies that had metadata, so after a chat generator error or a reply
-    without metadata, ``meta[i]`` could belong to a different input than ``results[i]``. Those inputs now get
-    an empty dictionary, so code that reads ``meta`` entries must accept empty dictionaries; pair ``meta``
-    with ``results`` by position. ``meta`` is still ``None`` when no reply had metadata.
-    This also applies to ``FaithfulnessEvaluator`` and ``ContextRelevanceEvaluator``.
+    ``LLMEvaluator``, ``FaithfulnessEvaluator``, and ``ContextRelevanceEvaluator`` now return
+    one ``meta`` dictionary per input, in the same order as ``results``. Each entry contains
+    the Chat Generator's reply metadata, such as token usage, or ``{}`` if metadata is
+    unavailable. This keeps metadata associated with the correct result.
+
+    If no reply contains metadata, ``meta`` now contains a list of empty dictionaries
+    where it previously returned ``None``. Use ``any(output["meta"])`` to check whether
+    any reply contains metadata.

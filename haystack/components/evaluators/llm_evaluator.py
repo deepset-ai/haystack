@@ -224,7 +224,7 @@ class LLMEvaluator:
             )
             return None
 
-    @component.output_types(results=list[dict[str, Any]], meta=list[dict[str, Any]] | None)
+    @component.output_types(results=list[dict[str, Any]], meta=list[dict[str, Any]])
     def run(self, **inputs: Any) -> dict[str, Any]:
         """
         Run the LLM evaluator.
@@ -236,10 +236,9 @@ class LLMEvaluator:
             Each result is a dictionary containing the keys as defined in the `outputs` parameter of the LLMEvaluator
             and the evaluation results as the values. If an exception occurs for a particular input value, the result
             will be `None` for that entry.
-            If the API is "openai" and the response contains a "meta" key, the metadata from OpenAI will be included
-            in the output dictionary, under the key "meta". `meta` has one entry per input, in the same order as
-            `results`: the reply's metadata, or an empty dictionary when the chat generator raised an error for that
-            input or the reply had no metadata. `meta` is `None` when no reply had metadata.
+            `meta` is a list in the same order as `results`. Each entry contains
+            the chat generator's reply metadata, or an empty dictionary if the call failed or the reply had no
+            metadata.
         :raises ValueError:
             If the received inputs are missing, are not lists, have different lengths, or are empty lists.
             If `raise_on_failure` is set to True, also if the output is not a valid JSON or doesn't contain the
@@ -296,9 +295,9 @@ class LLMEvaluator:
                 total=len(list_of_input_names_to_values),
             )
 
-        return {"results": results, "meta": metadata if any(metadata) else None}
+        return {"results": results, "meta": metadata}
 
-    @component.output_types(results=list[dict[str, Any]], meta=list[dict[str, Any]] | None)
+    @component.output_types(results=list[dict[str, Any]], meta=list[dict[str, Any]])
     async def run_async(self, **inputs: Any) -> dict[str, Any]:
         """
         Run the LLM evaluator asynchronously
@@ -310,10 +309,9 @@ class LLMEvaluator:
             Each result is a dictionary containing the keys as defined in the `outputs` parameter of the LLMEvaluator
             and the evaluation results as the values. If an exception occurs for a particular input value, the result
             will be `None` for that entry.
-            If the API is "openai" and the response contains a "meta" key, the metadata from OpenAI will be included
-            in the output dictionary, under the key "meta". `meta` has one entry per input, in the same order as
-            `results`: the reply's metadata, or an empty dictionary when the chat generator raised an error for that
-            input or the reply had no metadata. `meta` is `None` when no reply had metadata.
+            `meta` is a list in the same order as `results`. Each entry contains
+            the chat generator's reply metadata, or an empty dictionary if the call failed or the reply had no
+            metadata.
         :raises TypeError:
             If the chat generator does not support async execution.
         :raises ValueError:
@@ -383,7 +381,7 @@ class LLMEvaluator:
                 total=len(list_of_input_names_to_values),
             )
 
-        return {"results": results, "meta": metadata if any(metadata) else None}
+        return {"results": results, "meta": metadata}
 
     def prepare_template(self) -> str:
         """
