@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    ``OpenAIChatGenerator`` now supports tools with ``gpt-6.1-terra`` by sending ``reasoning_effort="none"``
+    when tools are passed and ``reasoning_effort`` isn't set.

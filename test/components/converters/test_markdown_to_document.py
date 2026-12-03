@@ -66,6 +66,35 @@ class TestMarkdownToDocument:
 
         assert documents[0].content == "A B one two\n\nC D three four"
 
+    @pytest.mark.parametrize("line_break", ["<br>", "<br/>", "<br />", "<BR>", '<br class="x">', "</br>"])
+    def test_run_keeps_words_around_line_break_tag_apart(self, line_break):
+        source = ByteStream.from_string(f"Monday{line_break}Tuesday")
+        converter = MarkdownToDocument()
+
+        documents = converter.run(sources=[source])["documents"]
+
+        assert documents[0].content == "Monday Tuesday"
+
+    @pytest.mark.parametrize(
+        ("table_to_single_line", "expected"),
+        [(False, "| A | B |\n| --- | --- |\n| one | two three |"), (True, "A B one two three")],
+    )
+    def test_run_keeps_words_around_line_break_tag_in_table_cell_apart(self, table_to_single_line, expected):
+        source = ByteStream(data=b"| A | B |\n| --- | --- |\n| one | two<br>three |")
+        converter = MarkdownToDocument(table_to_single_line=table_to_single_line)
+
+        documents = converter.run(sources=[source])["documents"]
+
+        assert documents[0].content == expected
+
+    def test_run_drops_other_inline_html_tags_without_adding_spaces(self):
+        source = ByteStream(data=b"H<sub>2</sub>O and a<branch>b")
+        converter = MarkdownToDocument()
+
+        documents = converter.run(sources=[source])["documents"]
+
+        assert documents[0].content == "H2O and ab"
+
     def test_run_with_store_full_path_false(self, test_files_path):
         """
         Test if the component runs correctly with store_full_path=False
@@ -139,6 +168,28 @@ class TestMarkdownToDocument:
         assert document.meta["source"] == "earnings_call"
         assert document.meta["tags"] == ["guidance"]
         assert document.meta["file_path"] == "aapl.md"
+
+    @pytest.mark.parametrize("line_ending", ["\n", "\r\n"], ids=["lf", "crlf"])
+    def test_run_extracts_empty_frontmatter_without_consuming_body(self, line_ending):
+        markdown = (
+            f"---{line_ending}"
+            f"---{line_ending}"
+            f"# Important heading{line_ending}"
+            f"{line_ending}"
+            f"Summary: evidence must be preserved.{line_ending}"
+            f"{line_ending}"
+            f"---{line_ending}"
+            f"{line_ending}"
+            f"Tail."
+        )
+        bytestream = ByteStream(data=markdown.encode())
+
+        converter = MarkdownToDocument(progress_bar=False, extract_frontmatter=True)
+        output = converter.run(sources=[bytestream])
+        document = output["documents"][0]
+
+        assert document.content == "Important heading\n\nSummary: evidence must be preserved.\n\nTail."
+        assert document.meta == {}
 
     def test_run_keeps_frontmatter_as_content_by_default(self):
         bytestream = ByteStream(data=b"---\nticker: AAPL\n---\n# Thesis\n")

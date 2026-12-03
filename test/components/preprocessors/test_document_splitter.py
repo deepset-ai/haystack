@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import re
+from typing import Literal
 from unittest.mock import Mock
 
 import pytest
@@ -916,6 +917,14 @@ class TestSplittingNLTKSentenceSplitter:
             assert text[start : start + len(document.content)] == document.content
             rebuilt += document.content
         assert rebuilt == text
+
+    @pytest.mark.parametrize("split_by", ["sentence", "word"])
+    def test_run_keeps_trailing_whitespace_on_last_chunk(self, split_by: Literal["sentence", "word"]) -> None:
+        splitter = DocumentSplitter(split_by=split_by, split_length=1, respect_sentence_boundary=split_by == "word")
+
+        documents = splitter.run(documents=[Document(content="One. Two.\n\n")])["documents"]
+
+        assert [doc.content for doc in documents] == ["One. ", "Two.\n\n"]
 
     def test_run_split_by_word_respect_sentence_boundary(self) -> None:
         document_splitter = DocumentSplitter(

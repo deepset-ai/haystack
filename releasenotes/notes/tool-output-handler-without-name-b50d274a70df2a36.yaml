@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    With ``raise_on_failure=False``, tool results now fall back to string conversion when an
+    ``outputs_to_string`` handler without a name (such as ``functools.partial``) fails. Previously this raised ``AttributeError``.
