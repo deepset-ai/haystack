@@ -65,7 +65,7 @@
             <a id="nextFileLink" class="nav" href="z_d21795f0c7d180e1_utils_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.17.5">coverage.py v7.17.5</a>,
-            created at 2026-12-03 07:20 +0000
+            created at 2026-12-03 08:40 +0000
         </p>
         <aside class="hidden">
             <button type="button" class="button_next_chunk" data-shortcut="j"></button>
@@ -222,7 +222,7 @@
     <p class="run"><span class="n"><a id="t140" href="#t140">140</a></span><span class="t">            <span class="key">raise</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t141" href="#t141">141</a></span><span class="t">        <span class="nam">logger</span><span class="op">.</span><span class="nam">warning</span><span class="op">(</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t142" href="#t142">142</a></span><span class="t">            <span class="str">&quot;Output handler &#x27;{handler}&#x27; for tool &#x27;{tool}&#x27; failed, falling back to string conversion. Error: {err}&quot;</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run run2"><span class="n"><a id="t143" href="#t143">143</a></span><span class="t">            <span class="nam">handler</span><span class="op">=</span><span class="nam">handler</span><span class="op">.</span><span class="nam">__name__</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run run2"><span class="n"><a id="t143" href="#t143">143</a></span><span class="t">            <span class="nam">handler</span><span class="op">=</span><span class="nam">getattr</span><span class="op">(</span><span class="nam">handler</span><span class="op">,</span> <span class="str">&quot;__name__&quot;</span><span class="op">,</span> <span class="nam">type</span><span class="op">(</span><span class="nam">handler</span><span class="op">)</span><span class="op">.</span><span class="nam">__name__</span><span class="op">)</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t144" href="#t144">144</a></span><span class="t">            <span class="nam">tool</span><span class="op">=</span><span class="nam">tool_call</span><span class="op">.</span><span class="nam">tool_name</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t145" href="#t145">145</a></span><span class="t">            <span class="nam">err</span><span class="op">=</span><span class="nam">e</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t146" href="#t146">146</a></span><span class="t">        <span class="op">)</span>&nbsp;</span><span class="r"></span></p>
@@ -822,7 +822,7 @@
             <a class="nav" href="z_d21795f0c7d180e1_utils_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.17.5">coverage.py v7.17.5</a>,
-            created at 2026-12-03 07:20 +0000
+            created at 2026-12-03 08:40 +0000
         </p>
     </div>
 </footer>
