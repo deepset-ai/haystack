@@ -229,7 +229,10 @@ def test_breakpoint_with_pydantic_model_with_datetime_field_saves_resumable_snap
 
 @pytest.mark.parametrize(
     "value",
-    [_JsonSnapshotModel(value="[1,2]"), _NestedJsonSnapshotModel(value=_JsonSnapshotModel(value="[1,2]"))],
+    [
+        _JsonSnapshotModel.model_validate({"value": "[1,2]"}),
+        _NestedJsonSnapshotModel(value=_JsonSnapshotModel.model_validate({"value": "[1,2]"})),
+    ],
     ids=["json-field", "nested-json-field"],
 )
 def test_resume_from_snapshot_file_preserves_pydantic_models(value, tmp_path, monkeypatch):

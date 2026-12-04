@@ -330,7 +330,10 @@ def test_serialize_pydantic_model_with_non_json_fields_is_json_safe():
 
 @pytest.mark.parametrize(
     "value",
-    [_JsonModel(value="[1,2]"), _NestedJsonModel(value=_JsonModel(value="[1,2]"))],
+    [
+        _JsonModel.model_validate({"value": "[1,2]"}),
+        _NestedJsonModel(value=_JsonModel.model_validate({"value": "[1,2]"})),
+    ],
     ids=["json-field", "nested-json-field"],
 )
 def test_serialize_and_deserialize_pydantic_models_with_json_fields(value):
