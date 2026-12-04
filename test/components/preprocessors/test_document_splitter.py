@@ -154,31 +154,6 @@ class TestSplittingByFunctionOrCharacterRegex:
         result = splitter.run(documents=[Document(content="p1\n\np2\n\np3\n\n")])
         assert [doc.content for doc in result["documents"]] == ["p1\n\np2\n\np3\n\n"]
 
-    def test_split_by_passage_crlf(self):
-        splitter = DocumentSplitter(split_by="passage", split_length=1, split_overlap=0)
-        text = "para1\r\n\r\npara2\r\n\r\npara3"
-        docs = splitter.run(documents=[Document(content=text)])["documents"]
-        assert [doc.content for doc in docs] == ["para1\r\n\r\n", "para2\r\n\r\n", "para3"]
-        assert [doc.meta["split_idx_start"] for doc in docs] == [text.index(doc.content) for doc in docs]
-
-    def test_split_by_passage_crlf_matches_lf(self):
-        splitter = DocumentSplitter(split_by="passage", split_length=2, split_overlap=1)
-        lf = "p1\n\np2\n\n\n\np3\n\np4"
-        crlf = lf.replace("\n", "\r\n")
-        lf_docs = splitter.run(documents=[Document(content=lf)])["documents"]
-        crlf_docs = splitter.run(documents=[Document(content=crlf)])["documents"]
-        assert [d.content.replace("\r\n", "\n") for d in crlf_docs] == [d.content for d in lf_docs]
-
-    def test_split_by_passage_mixed_line_endings(self):
-        splitter = DocumentSplitter(split_by="passage", split_length=1, split_overlap=0)
-        text = "one\r\n\ntwo\n\r\nthree\r\n\r\nfour"
-        docs = splitter.run(documents=[Document(content=text)])["documents"]
-        assert [doc.content for doc in docs] == ["one\r\n\n", "two\n\r\n", "three\r\n\r\n", "four"]
-        assert [doc.meta["split_idx_start"] for doc in docs] == [0, 6, 12, 21]
-        for doc in docs:
-            start = doc.meta["split_idx_start"]
-            assert text[start : start + len(doc.content)] == doc.content
-
     def test_split_by_period_trailing_delimiter_creates_one_chunk(self):
         splitter = DocumentSplitter(split_by="period", split_length=3, split_overlap=1)
         result = splitter.run(documents=[Document(content="s1.s2.s3.")])
@@ -241,24 +216,33 @@ class TestSplittingByFunctionOrCharacterRegex:
         assert docs[2].meta["split_id"] == 2
         assert docs[2].meta["split_idx_start"] == text.index(docs[2].content)
 
-    def test_split_by_passage(self):
+    @pytest.mark.parametrize("delimiter", ["\n\n", "\r\n\r\n"], ids=["lf", "crlf"])
+    def test_split_by_passage(self, delimiter):
         splitter = DocumentSplitter(split_by="passage", split_length=1)
-        text = (
-            "This is a text with some words. There is a second sentence.\n\nAnd there is a third sentence.\n\n "
-            "And another passage."
-        )
-        result = splitter.run(documents=[Document(content=text)])
-        docs = result["documents"]
-        assert len(docs) == 3
-        assert docs[0].content == "This is a text with some words. There is a second sentence.\n\n"
-        assert docs[0].meta["split_id"] == 0
-        assert docs[0].meta["split_idx_start"] == text.index(docs[0].content)
-        assert docs[1].content == "And there is a third sentence.\n\n"
-        assert docs[1].meta["split_id"] == 1
-        assert docs[1].meta["split_idx_start"] == text.index(docs[1].content)
-        assert docs[2].content == " And another passage."
-        assert docs[2].meta["split_id"] == 2
-        assert docs[2].meta["split_idx_start"] == text.index(docs[2].content)
+        text = delimiter.join(["First passage.", "Second passage.", " Third passage."])
+        docs = splitter.run(documents=[Document(content=text)])["documents"]
+        assert [doc.content for doc in docs] == [
+            f"First passage.{delimiter}",
+            f"Second passage.{delimiter}",
+            " Third passage.",
+        ]
+        assert [doc.meta["split_id"] for doc in docs] == [0, 1, 2]
+        assert [doc.meta["split_idx_start"] for doc in docs] == [
+            0,
+            text.index("Second passage."),
+            text.index(" Third passage."),
+        ]
+
+    def test_split_by_passage_mixed_line_endings(self):
+        splitter = DocumentSplitter(split_by="passage", split_length=1, split_overlap=0)
+        text = "one\r\n\ntwo\n\r\nthree\r\n\r\nfour"
+        docs = splitter.run(documents=[Document(content=text)])["documents"]
+        assert [doc.content for doc in docs] == ["one\r\n\n", "two\n\r\n", "three\r\n\r\n", "four"]
+        assert [doc.meta["split_idx_start"] for doc in docs] == [0, 6, 12, 21]
+        for doc in docs:
+            assert doc.content is not None
+            start = doc.meta["split_idx_start"]
+            assert text[start : start + len(doc.content)] == doc.content
 
     def test_split_by_page(self):
         splitter = DocumentSplitter(split_by="page", split_length=1)

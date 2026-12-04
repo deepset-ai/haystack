@@ -22,9 +22,9 @@ with LazyImport("Run 'pip install tiktoken'") as tiktoken_imports:
 logger = logging.getLogger(__name__)
 
 # mapping of split by character, 'function' and 'sentence' don't split by character
-_CHARACTER_SPLIT_BY_MAPPING = {"page": "\f", "passage": "\n\n", "period": ".", "word": " ", "line": "\n"}
+_CHARACTER_SPLIT_BY_MAPPING = {"page": "\f", "period": ".", "word": " ", "line": "\n"}
 # Passages are separated by a blank line, which can use LF or CRLF line endings.
-_PASSAGE_DELIMITER = re.compile(r"(\r?\n\r?\n)")
+_PASSAGE_DELIMITER = re.compile(r"\r?\n\r?\n")
 
 
 @component
@@ -324,13 +324,20 @@ class DocumentSplitter:
         )
 
     def _split_by_character(self, doc: Document) -> list[Document]:
+        # run() has already checked that doc.content is a string.
+        content: str = doc.content  # type: ignore[assignment]
         if self.split_by == "passage":
             # Keep each matched delimiter (LF or CRLF blank line) attached to the unit before it
-            parts = _PASSAGE_DELIMITER.split(doc.content)  # type: ignore[arg-type]
-            units = [parts[i] + (parts[i + 1] if i + 1 < len(parts) else "") for i in range(0, len(parts), 2)]
+            units = []
+            start = 0
+            for match in _PASSAGE_DELIMITER.finditer(content):
+                end = match.end()
+                units.append(content[start:end])
+                start = end
+            units.append(content[start:])
         else:
             split_at = _CHARACTER_SPLIT_BY_MAPPING[self.split_by]
-            units = doc.content.split(split_at)  # type: ignore[union-attr]
+            units = content.split(split_at)
             # Add the delimiter back to all units except the last one
             for i in range(len(units) - 1):
                 units[i] += split_at
