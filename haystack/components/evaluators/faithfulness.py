@@ -133,8 +133,8 @@ class FaithfulnessEvaluator(LLMEvaluator):
             when using the OpenAIChatGenerator, you should pass `{"response_format": {"type": "json_object"}}` in the
             `generation_kwargs`.
         :param max_workers:
-            The maximum number of concurrent chat generator calls made by `run_async`. Defaults to 1, which keeps the
-            calls sequential. This parameter has no effect on `run`.
+            Maximum number of concurrent chat generator calls in `run` and `run_async`. Must be at least 1.
+            Defaults to 1, which evaluates inputs sequentially.
         """
         self.instructions = (
             "Your task is to judge the faithfulness or groundedness of statements based "

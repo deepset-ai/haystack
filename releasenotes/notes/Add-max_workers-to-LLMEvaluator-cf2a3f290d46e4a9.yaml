@@ -1,8 +1,8 @@
 ---
 features:
   - |
-    ``LLMEvaluator.run_async`` can now evaluate inputs concurrently. ``LLMEvaluator``, ``ContextRelevanceEvaluator``,
-    and ``FaithfulnessEvaluator`` accept a new keyword-only ``max_workers`` parameter that caps the number of
-    concurrent chat generator calls, for example ``ContextRelevanceEvaluator(max_workers=4)``. It defaults to 1,
-    which keeps the previous sequential behavior. Results keep the input order, and per-input error handling is
-    unchanged.
+    ``LLMEvaluator``, ``ContextRelevanceEvaluator``, and ``FaithfulnessEvaluator`` can now evaluate multiple
+    inputs concurrently in both ``run`` and ``run_async``. Use the new ``max_workers`` parameter
+    to control how many chat generator calls can run at once. For example, ``ContextRelevanceEvaluator(max_workers=4)``
+    evaluates up to four inputs at a time. The default of 1 keeps evaluation sequential. Results and metadata
+    follow the input order.
