@@ -37,9 +37,11 @@ The component adds the result to the `meta` of each checked message:
 
 Texts longer than the model's maximum input length are split into overlapping windows, and the highest score is used. This way, an injection can't hide at the end of a long text.
 
+To see the full list of parameters, check out our [API reference](/reference/integrations-transformers#transformerspromptinjectionrouter).
+
 ### Checking tool results
 
-Tool results, such as fetched web pages or search results, can contain indirect prompt injections. To check them, include `ChatRole.TOOL` in `roles`. With the default `last_message_only=True`, the component checks the last tool result and all the tool results right before it, so every result of parallel tool calls is checked.
+Tool results, such as fetched web pages or search results, can contain indirect prompt injections. To check them, include `ChatRole.TOOL` in `roles`. The component only checks the messages it receives, so this works when the messages you pass in already contain tool results, such as the chat history from earlier turns. It doesn't see the tool results an Agent fetches during its run. With the default `last_message_only=True`, the component checks the last tool result and all the tool results right before it, so every result of parallel tool calls is checked.
 
 The default model was trained on user prompts, so it can flag harmless tool results, such as code, as injections. Test it on the tool results your application produces before you rely on it.
 
@@ -65,8 +67,6 @@ By default, the component raises an exception if classification fails. Set `on_e
 ### Authentication
 
 Authentication with a Hugging Face API token is only required to access private or gated models. You can pass the token at initialization with `token`, or set the `HF_API_TOKEN` or `HF_TOKEN` environment variable.
-
-To see the full list of parameters, check out our [API reference](/reference/integrations-transformers#transformerspromptinjectionrouter).
 
 ## Usage
 
@@ -106,7 +106,7 @@ This pipeline sends benign messages to a Chat Generator. Messages with an inject
 
 ```python
 from haystack import Pipeline
-from haystack.components.generators.chat import OpenAIChatGenerator
+from haystack.components.generators.chat import OpenAIResponsesChatGenerator
 from haystack.dataclasses import ChatMessage
 from haystack_integrations.components.routers.transformers import (
     TransformersPromptInjectionRouter,
@@ -114,7 +114,7 @@ from haystack_integrations.components.routers.transformers import (
 
 pipe = Pipeline()
 pipe.add_component("injection_router", TransformersPromptInjectionRouter())
-pipe.add_component("llm", OpenAIChatGenerator())
+pipe.add_component("llm", OpenAIResponsesChatGenerator())
 pipe.connect("injection_router.benign", "llm.messages")
 
 messages = [
@@ -131,7 +131,7 @@ else:
     print(result["llm"]["replies"][0].text)
 ```
 
-This example uses `OpenAIChatGenerator`, so it needs the `OPENAI_API_KEY` environment variable.
+This example uses `OpenAIResponsesChatGenerator`, so it needs the `OPENAI_API_KEY` environment variable.
 
 ## Additional References
 

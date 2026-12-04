@@ -70,7 +70,7 @@ To moderate content with a model you choose, put an [`LLMMessagesRouter`](../pip
 
 ### Prompt injection
 
-A prompt injection is text that tries to override the model's instructions, such as "Ignore all previous instructions". Put a [`TransformersPromptInjectionRouter`](../pipeline-components/routers/transformerspromptinjectionrouter.mdx) in front of a chat generator or an Agent. It checks the messages with a Hugging Face model trained to detect prompt injections, sends benign messages on, and routes injections to a separate output. To catch indirect injections, it can also check tool results, such as fetched web pages.
+A prompt injection is text that tries to override the model's instructions, such as "Ignore all previous instructions". Put a [`TransformersPromptInjectionRouter`](../pipeline-components/routers/transformerspromptinjectionrouter.mdx) in front of a chat generator or an Agent. It checks the messages with a Hugging Face model trained to detect prompt injections, sends benign messages on, and routes injections to a separate output.
 
 ### PII
 
