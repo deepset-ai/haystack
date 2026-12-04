@@ -32,7 +32,7 @@ The response is selected based on how the component is configured:
 
 - **Fixed response**: Pass a single string or `ChatMessage` via `responses`. The same reply is returned on every call. A `ChatMessage` passed as a response must have the `assistant` role.
 - **Cycling responses**: Pass a list of strings and/or `ChatMessage` objects via `responses`. Each call returns the next item, wrapping around to the start once the list is exhausted. This is useful to drive multi-step flows such as Agents, where the first call returns a tool call and a later call returns the final answer.
-- **Dynamic response**: Pass a `response_fn` callable that receives the input messages and returns the reply as a string or an assistant `ChatMessage`. Use this when the reply should depend on the input. To support serialization, pass a named function.
+- **Dynamic response**: Pass a `response_fn` callable that receives the input messages and returns the reply as a string or an assistant `ChatMessage`. Use this when the reply should depend on the input. The callable can also be an `async def` function, which only works with `run_async` (and `Pipeline.run_async()`). To support serialization, pass a named function.
 - **Echo (default)**: With no configuration, the component echoes back the text of the last message that has text content, so it is usable out of the box.
 
 `responses` and `response_fn` are mutually exclusive.
