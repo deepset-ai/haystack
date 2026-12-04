@@ -17,7 +17,7 @@ This Evaluator uses an LLM to evaluate inputs based on a prompt containing user-
 | **Most common position in a pipeline** | On its own or in an evaluation pipeline. To be used after a separate pipeline that has generated the inputs for the Evaluator. |
 | **Mandatory init variables** | `instructions`: The prompt instructions string  <br /> <br />`inputs`: The expected inputs  <br /> <br />`outputs`: The output names of the evaluation results  <br /> <br />`examples`: Few-shot examples conforming to the input and output format |
 | **Mandatory run variables** | `inputs`: Defined by the user – for example, questions or responses |
-| **Output variables** | A dictionary containing:  <br /> <br />- `results`: A list of dictionaries whose keys are the ones you declared in the `outputs` parameter, such as `score`  <br /> <br />- `meta`: The metadata returned by the Chat Generator for each evaluated input, or `None` if there is none |
+| **Output variables** | A dictionary containing:  <br /> <br />- `results`: A list of dictionaries whose keys are the ones you declared in the `outputs` parameter, such as `score`  <br /> <br />- `meta`: Reply metadata in the same order as `results`, with an empty dictionary for each input without metadata |
 | **API reference** | [Evaluators](/reference/evaluators-api) |
 | **GitHub link** | https://github.com/deepset-ai/haystack/blob/main/haystack/components/evaluators/llm_evaluator.py |
 | **Package name** | `haystack-ai` |

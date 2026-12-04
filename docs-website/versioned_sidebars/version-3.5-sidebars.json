@@ -173,7 +173,8 @@
                 "pipeline-components/agents-1/tool-result-offloading",
                 "pipeline-components/agents-1/token-budget",
                 "pipeline-components/agents-1/step-budget-reminder",
-                "pipeline-components/agents-1/structured-output"
+                "pipeline-components/agents-1/structured-output",
+                "pipeline-components/agents-1/presidio-pii"
               ]
             },
             "pipeline-components/agents-1/state",
@@ -438,6 +439,7 @@
             "pipeline-components/fetchers/linkcontentfetcher",
             "pipeline-components/fetchers/mssharepointfetcher",
             "pipeline-components/fetchers/tavilyfetcher",
+            "pipeline-components/fetchers/webrouterfetcher",
             "pipeline-components/fetchers/external-integrations-fetchers"
           ]
         },
@@ -735,6 +737,7 @@
             "pipeline-components/websearch/searchapiwebsearch",
             "pipeline-components/websearch/serperdevwebsearch",
             "pipeline-components/websearch/tavilywebsearch",
+            "pipeline-components/websearch/webrouterwebsearch",
             "pipeline-components/websearch/youcomwebsearch",
             "pipeline-components/websearch/external-integrations-websearch"
           ]

@@ -210,7 +210,7 @@ class TestFaithfulnessEvaluator:
                 {"score": 1, "statement_scores": [1, 1], "statements": ["c", "d"], "status": "evaluated"},
             ],
             "score": 0.75,
-            "meta": None,
+            "meta": [{}, {}],
         }
 
     def test_run_no_statements_extracted(self, monkeypatch):
@@ -248,7 +248,7 @@ class TestFaithfulnessEvaluator:
                 {"score": 0, "statement_scores": [], "statements": [], "status": "evaluated"},
             ],
             "score": 0.25,
-            "meta": None,
+            "meta": [{}, {}],
         }
 
     def test_run_missing_parameters(self, monkeypatch):
@@ -403,7 +403,7 @@ class TestFaithfulnessEvaluatorAsync:
                 {"score": 1.0, "statement_scores": [1, 1], "statements": ["c", "d"], "status": "evaluated"},
             ],
             "score": 0.75,
-            "meta": None,
+            "meta": [{}, {}],
         }
 
     @pytest.mark.asyncio

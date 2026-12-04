@@ -117,6 +117,7 @@ the "validation_error" output.
 
 Schemas declaring an array type validate the complete array, including its item and length constraints.
 Other schemas retain per-item validation for lists, including OpenAI function-call lists.
+Malformed function-call objects are returned through the "validation_error" output.
 
 **Parameters:**
 

@@ -184,7 +184,7 @@ class TestContextRelevanceEvaluator:
                 {"score": 0, "relevant_statements": [], "status": "evaluated"},
             ],
             "score": 0.5,
-            "meta": None,
+            "meta": [{}, {}],
             "individual_scores": [1, 0],
         }
 
@@ -216,7 +216,7 @@ class TestContextRelevanceEvaluator:
                 {"score": 0, "relevant_statements": [], "status": "evaluated"},
             ],
             "score": 0.5,
-            "meta": None,
+            "meta": [{}, {}],
             "individual_scores": [1, 0],
         }
 
@@ -354,7 +354,7 @@ class TestContextRelevanceEvaluatorAsync:
                 {"score": 0, "relevant_statements": [], "status": "evaluated"},
             ],
             "score": 0.5,
-            "meta": None,
+            "meta": [{}, {}],
             "individual_scores": [1, 0],
         }
 

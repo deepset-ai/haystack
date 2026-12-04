@@ -3,9 +3,11 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import re
+from itertools import pairwise
 from unittest.mock import Mock
 
 import pytest
+import tiktoken
 from pytest import LogCaptureFixture
 
 from haystack import Document, Pipeline
@@ -1165,6 +1167,54 @@ def test_special_token_strings_are_split_as_literal_text(split_overlap):
     assert reconstructed == text
 
 
+@pytest.mark.parametrize(
+    ("text", "limits", "expected"),
+    [
+        ("ab🍕cd", (4, 0), [("ab", 0), ("🍕", 2), ("cd", 3)]),
+        ("🍕🍕", (1, 0), [("🍕", 0), ("🍕", 1)]),
+        ("a🍕bcd", (6, 2), [("a🍕b", 0), ("bcd", 2)]),
+        ("ab한cd", (4, 0), [("ab", 0), ("한c", 2), ("d", 4)]),
+        ("ab.cd🍕", (6, 1), [("ab.", 0), (".cd", 2), ("d🍕", 4)]),
+    ],
+)
+def test_token_splitting_preserves_unicode_and_source_offsets(
+    monkeypatch: pytest.MonkeyPatch, text: str, limits: tuple[int, int], expected: list[tuple[str, int]]
+) -> None:
+    byte_encoding = tiktoken.Encoding(
+        name="test_bytes",
+        pat_str=r"(?s).",
+        mergeable_ranks={bytes([byte]): byte for byte in range(256)},
+        special_tokens={},
+    )
+    monkeypatch.setattr(tiktoken, "get_encoding", lambda _: byte_encoding)
+    split_length, split_overlap = limits
+    splitter = RecursiveDocumentSplitter(
+        split_length=split_length, split_overlap=split_overlap, split_unit="token", separators=["\n\n", "."]
+    )
+
+    chunks = splitter.run([Document(content=text)])["documents"]
+
+    assert [(chunk.content, chunk.meta["split_idx_start"]) for chunk in chunks] == expected
+    assert [chunk.meta["split_id"] for chunk in chunks] == list(range(len(expected)))
+    if split_overlap > 0:
+        for (previous, current), ((previous_text, previous_start), (_, current_start)) in zip(
+            pairwise(chunks), pairwise(expected), strict=True
+        ):
+            overlap = previous_start + len(previous_text) - current_start
+            previous_range = (len(previous_text) - overlap, len(previous_text))
+            assert {"doc_id": current.id, "range": (0, overlap)} in previous.meta["_split_overlap"]
+            assert {"doc_id": previous.id, "range": previous_range} in current.meta["_split_overlap"]
+
+
+@pytest.mark.integration
+def test_token_splitting_preserves_emoji_with_default_encoding() -> None:
+    splitter = RecursiveDocumentSplitter(split_unit="token", split_length=1, split_overlap=0)
+    chunks = splitter.run([Document(content="🍕🍕🍕🍕")])["documents"]
+
+    assert [(chunk.content, chunk.meta["split_idx_start"]) for chunk in chunks] == [("🍕", i) for i in range(4)]
+    assert [chunk.meta["split_id"] for chunk in chunks] == list(range(4))
+
+
 @pytest.mark.integration
 @pytest.mark.parametrize("encoding", ["o200k_base", "cl100k_base"])
 def test_run_split_by_token_count_with_tokenizer_encoding(encoding):
@@ -1355,7 +1405,7 @@ def test_run_multiple_separators_with_overlap_applies_overlap_only_once():
         start = chunk.meta["split_idx_start"]
         assert text[start : start + len(chunk.content)] == chunk.content
 
-    assert len(chunks) == 6
+    assert len(chunks) == 5
     assert chunks[0].content == "Overview\n"
     assert chunks[-1].content == "unks for embedding."
 
@@ -1580,3 +1630,72 @@ def test_fallback_word_unit_no_trailing_whitespace_only_chunk():
     for doc in result:
         assert doc.content is not None
         assert doc.content.strip()
+
+
+BLANK_LINES_TEXT = "A short first paragraph here." + "\n" * 24 + "Second paragraph."
+
+
+@pytest.mark.parametrize(
+    "split_unit, split_length, expected_contents, expected_starts",
+    [
+        pytest.param(
+            # whitespace isn't counted as words, so it always joins a neighbouring chunk
+            "word",
+            3,
+            ["A short first ", "paragraph here.\n\n", "\n" * 22 + "Second paragraph."],
+            [0, 14, 31],
+            id="word",
+        ),
+        pytest.param(
+            # the single "\n" joins the chunk before it; the run of 20 fits no neighbour within 20 characters
+            "char",
+            20,
+            ["A short first ", "paragraph here.\n\n", "\n" * 20, "\n\nSecond paragraph."],
+            [0, 14, 31, 51],
+            id="char",
+        ),
+        pytest.param(
+            "token",
+            5,
+            ["A short ", "first paragraph ", "here." + "\n" * 22, "\n\nSecond paragraph."],
+            [0, 8, 24, 51],
+            id="token",
+            marks=pytest.mark.integration,
+        ),
+    ],
+)
+def test_run_runs_of_blank_lines_join_whitespace_to_neighbouring_chunk(
+    split_unit, split_length, expected_contents, expected_starts
+):
+    text = BLANK_LINES_TEXT
+    splitter = RecursiveDocumentSplitter(split_length=split_length, split_overlap=0, split_unit=split_unit)
+
+    chunks = splitter.run([Document(content=text)])["documents"]
+
+    contents: list[str] = []
+    for chunk in chunks:
+        assert chunk.content is not None
+        contents.append(chunk.content)
+    assert contents == expected_contents
+    assert "".join(contents) == text
+    assert [chunk.meta["split_id"] for chunk in chunks] == list(range(len(expected_contents)))
+    assert [chunk.meta["split_idx_start"] for chunk in chunks] == expected_starts
+
+
+def test_run_sentence_separator_char_unit_whitespace_after_last_sentence_does_not_exceed_split_length():
+    # The whitespace after the last sentence of "eta zeta? iota\n\n" belongs to that sentence; adding it after the
+    # sentences were grouped into chunks made a chunk of 16 characters out of a split_length of 14.
+    text = "eta zeta? iota\n\nkappa lambda mu"
+    splitter = RecursiveDocumentSplitter(split_length=14, split_overlap=0, split_unit="char")
+
+    chunks = splitter.run([Document(content=text)])["documents"]
+
+    contents: list[str] = []
+    for chunk in chunks:
+        assert chunk.content is not None
+        assert len(chunk.content) <= 14
+        contents.append(chunk.content)
+    assert contents == ["eta zeta? ", "iota\n\n", "kappa lambda ", "mu"]
+    assert "".join(contents) == text
+    assert [chunk.meta["split_id"] for chunk in chunks] == [0, 1, 2, 3]
+    assert [chunk.meta["split_idx_start"] for chunk in chunks] == [0, 10, 16, 29]
