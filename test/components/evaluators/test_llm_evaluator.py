@@ -11,7 +11,7 @@ from haystack import Pipeline
 from haystack.components.evaluators import LLMEvaluator
 from haystack.components.generators.chat import MockChatGenerator
 from haystack.components.generators.chat.openai import OpenAIChatGenerator
-from haystack.dataclasses.chat_message import ChatMessage
+from haystack.dataclasses.chat_message import ChatMessage, ToolCall
 
 
 class TestLLMEvaluator:
@@ -288,7 +288,27 @@ class TestLLMEvaluator:
         monkeypatch.setattr("haystack.components.evaluators.llm_evaluator.OpenAIChatGenerator.run", chat_generator_run)
 
         results = component.run(questions=["What is the capital of Germany?"], predicted_answers=["Berlin"])
-        assert results == {"results": [{"score": 0.5}], "meta": None}
+        assert results == {"results": [{"score": 0.5}], "meta": [{}]}
+
+    def test_run_meta_aligned_with_results(self):
+        generator = Mock(spec=OpenAIChatGenerator)
+        generator.run.side_effect = [
+            RuntimeError("Generation failed"),
+            {"replies": [ChatMessage.from_assistant('{"score": 0}')]},
+            {"replies": [ChatMessage.from_assistant('{"score": 1}', meta={"model": "test"})]},
+        ]
+        component = LLMEvaluator(
+            instructions="Score the answer.",
+            inputs=[("answers", list[str])],
+            outputs=["score"],
+            examples=[],
+            chat_generator=generator,
+            raise_on_failure=False,
+        )
+
+        result = component.run(answers=["a", "b", "c"])
+
+        assert result == {"results": [None, {"score": 0}, {"score": 1}], "meta": [{}, {}, {"model": "test"}]}
 
     def test_prepare_template(self, monkeypatch):
         monkeypatch.setenv("OPENAI_API_KEY", "test-api-key")
@@ -310,6 +330,17 @@ class TestLLMEvaluator:
             '\n{"score": 1}\nInputs:\n{"predicted_answers": "Football is the most popular sport."}\nOutputs:'
             '\n{"score": 0}\n\nInputs:\n{"predicted_answers": {{ predicted_answers }}}\nOutputs:\n'
         )
+
+    def test_prepare_template_keeps_non_ascii_examples_readable(self, monkeypatch):
+        monkeypatch.setenv("OPENAI_API_KEY", "test-api-key")
+        component = LLMEvaluator(
+            instructions="test-instruction",
+            inputs=[("predicted_answers", list[str])],
+            outputs=["score"],
+            examples=[{"inputs": {"predicted_answers": "여권용 사진이 필요해요."}, "outputs": {"score": 1}}],
+        )
+        template = component.prepare_template()
+        assert '{"predicted_answers": "여권용 사진이 필요해요."}' in template
 
     def test_invalid_input_parameters(self, monkeypatch):
         monkeypatch.setenv("OPENAI_API_KEY", "test-api-key")
@@ -336,6 +367,10 @@ class TestLLMEvaluator:
         # Received inputs are not lists
         with pytest.raises(ValueError):
             component.validate_input_parameters(expected={"questions": list[str]}, received={"questions": str})
+
+        # Received inputs are empty lists
+        with pytest.raises(ValueError, match="non-empty input lists"):
+            component.validate_input_parameters(expected={"questions": list[str]}, received={"questions": []})
 
     def test_invalid_outputs(self, monkeypatch):
         monkeypatch.setenv("OPENAI_API_KEY", "test-api-key")
@@ -396,6 +431,29 @@ class TestLLMEvaluator:
         )
         assert "LLMEvaluator failed for 1 out of 1 inputs. The results for these inputs are None." in caplog.text
 
+    def test_reply_without_text_raise_on_failure_false(self, monkeypatch, caplog):
+        monkeypatch.setenv("OPENAI_API_KEY", "test-api-key")
+        component = LLMEvaluator(
+            instructions="test-instruction",
+            inputs=[("predicted_answers", list[str])],
+            outputs=["score"],
+            examples=[
+                {"inputs": {"predicted_answers": "Football is the most popular sport."}, "outputs": {"score": 0}}
+            ],
+            raise_on_failure=False,
+        )
+
+        def chat_generator_run(self, *args, **kwargs):
+            # for example a refusal or a content filter: the reply has no text
+            return {"replies": [ChatMessage.from_assistant(tool_calls=[ToolCall(tool_name="tool", arguments={})])]}
+
+        monkeypatch.setattr("haystack.components.evaluators.llm_evaluator.OpenAIChatGenerator.run", chat_generator_run)
+
+        with caplog.at_level(logging.WARNING):
+            result = component.run(predicted_answers=["answer"])
+        assert result["results"] == [None]
+        assert "LLMEvaluator failed to parse the ChatGenerator response" in caplog.text
+
     def test_output_invalid_json_raise_on_failure_true(self, monkeypatch):
         monkeypatch.setenv("OPENAI_API_KEY", "test-api-key")
         component = LLMEvaluator(
@@ -448,7 +506,28 @@ class TestLLMEvaluatorAsync:
         results = await component.run_async(
             questions=["What is the perimeter of a circle called?"], predicted_answers=["Circumference"]
         )
-        assert results == {"results": [{"score": 1}], "meta": None}
+        assert results == {"results": [{"score": 1}], "meta": [{}]}
+
+    @pytest.mark.asyncio
+    async def test_run_async_meta_aligned_with_results(self):
+        generator = Mock(spec=OpenAIChatGenerator)
+        generator.run_async.side_effect = [
+            RuntimeError("Generation failed"),
+            {"replies": [ChatMessage.from_assistant('{"score": 0}')]},
+            {"replies": [ChatMessage.from_assistant('{"score": 1}', meta={"model": "test"})]},
+        ]
+        component = LLMEvaluator(
+            instructions="Score the answer.",
+            inputs=[("answers", list[str])],
+            outputs=["score"],
+            examples=[],
+            chat_generator=generator,
+            raise_on_failure=False,
+        )
+
+        result = await component.run_async(answers=["a", "b", "c"])
+
+        assert result == {"results": [None, {"score": 0}, {"score": 1}], "meta": [{}, {}, {"model": "test"}]}
 
     @pytest.mark.asyncio
     async def test_run_async_fallback_to_thread_with_sync_generator(self, monkeypatch):
@@ -475,7 +554,7 @@ class TestLLMEvaluatorAsync:
         )
 
         results = await component.run_async(questions=["question"], predicted_answers=["answer"])
-        assert results == {"results": [{"score": 0}], "meta": None}
+        assert results == {"results": [{"score": 0}], "meta": [{}]}
 
     @pytest.mark.asyncio
     async def test_run_async_raise_on_failure_false(self, monkeypatch, caplog):

@@ -123,7 +123,8 @@ class FaithfulnessEvaluator(LLMEvaluator):
             Whether to show a progress bar during the evaluation.
         :param raise_on_failure:
             If True, the component raises an exception when the chat generator call fails or its response isn't valid
-            JSON with the expected keys. If False, it logs a warning and sets the result for that input to `None`.
+            JSON with the expected keys, or the numbers of statements and statement scores differ. If False, it logs
+            a warning, marks the result for that input as `error` with a NaN score, and excludes it from the mean.
         :param chat_generator:
             a ChatGenerator instance which represents the LLM.
             In order for the component to work, the LLM should be configured to return a JSON object. For example,
@@ -152,7 +153,7 @@ class FaithfulnessEvaluator(LLMEvaluator):
         )
 
     @component.output_types(
-        individual_scores=list[float], score=float, results=list[dict[str, Any]], meta=list[dict[str, Any]] | None
+        individual_scores=list[float], score=float, results=list[dict[str, Any]], meta=list[dict[str, Any]]
     )
     def run(self, **inputs: Any) -> dict[str, Any]:
         """
@@ -168,6 +169,8 @@ class FaithfulnessEvaluator(LLMEvaluator):
             A dictionary with the following outputs:
                 - `score`: Mean faithfulness score over all the provided input answers.
                 - `individual_scores`: A list of faithfulness scores for each input answer.
+                - `meta`: Reply metadata in the same order as `results`, with an empty dictionary for each input
+                  without reply metadata.
                 - `results`: A list of dictionaries with `statements`, `statement_scores`, `score`, and `status` for
                   each input answer. `status` is `evaluated` for valid results and `error` for failed evaluations.
         """
@@ -176,7 +179,7 @@ class FaithfulnessEvaluator(LLMEvaluator):
         return self._postprocess_results(result)
 
     @component.output_types(
-        individual_scores=list[float], score=float, results=list[dict[str, Any]], meta=list[dict[str, Any]] | None
+        individual_scores=list[float], score=float, results=list[dict[str, Any]], meta=list[dict[str, Any]]
     )
     async def run_async(self, **inputs: Any) -> dict[str, Any]:
         """
@@ -192,6 +195,8 @@ class FaithfulnessEvaluator(LLMEvaluator):
             A dictionary with the following outputs:
                 - `score`: Mean faithfulness score over all the provided input answers.
                 - `individual_scores`: A list of faithfulness scores for each input answer.
+                - `meta`: Reply metadata in the same order as `results`, with an empty dictionary for each input
+                  without reply metadata.
                 - `results`: A list of dictionaries with `statements`, `statement_scores`, `score`, and `status` for
                   each input answer. `status` is `evaluated` for valid results and `error` for failed evaluations.
         """
@@ -214,6 +219,15 @@ class FaithfulnessEvaluator(LLMEvaluator):
 
         # calculate average statement faithfulness score per query
         for idx, res in enumerate(result["results"]):
+            if res is not None and len(res["statements"]) != len(res["statement_scores"]):
+                message = (
+                    "FaithfulnessEvaluator expected one score per statement, but received "
+                    f"{len(res['statements'])} statements and {len(res['statement_scores'])} scores."
+                )
+                if self.raise_on_failure:
+                    raise ValueError(message)
+                logger.warning("{error} Setting the result for this input to an error.", error=message)
+                res = None
             if res is None:
                 result["results"][idx] = {
                     "statements": [],

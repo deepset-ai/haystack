@@ -49,7 +49,7 @@ from haystack.dataclasses import ChatMessage
 messages = [ChatMessage.from_user("What's Natural Language Processing?")]
 
 client = OpenRouterChatGenerator(
-    model="deepseek/deepseek-r1",
+    model="deepseek/deepseek-r1-0528",
     generation_kwargs={"reasoning": {"effort": "high"}},
 )
 response = client.run(messages)
@@ -63,7 +63,7 @@ print(response["replies"][0].text)  # Access final answer
 __init__(
     *,
     api_key: Secret = Secret.from_env_var("OPENROUTER_API_KEY"),
-    model: str = "openai/gpt-5-mini",
+    model: str = "openai/gpt-6.1-terra",
     streaming_callback: StreamingCallbackT | None = None,
     api_base_url: str | None = "https://openrouter.ai/api/v1",
     generation_kwargs: dict[str, Any] | None = None,
@@ -124,69 +124,3 @@ Serialize this component to a dictionary.
 **Returns:**
 
 - <code>dict\[str, Any\]</code> – The serialized component as a dictionary.
-
-#### run
-
-```python
-run(
-    messages: list[ChatMessage] | str,
-    streaming_callback: StreamingCallbackT | None = None,
-    generation_kwargs: dict[str, Any] | None = None,
-    *,
-    tools: ToolsType | None = None,
-    tools_strict: bool | None = None
-) -> dict[str, list[ChatMessage]]
-```
-
-Invokes chat completion on the OpenRouter API.
-
-**Parameters:**
-
-- **messages** (<code>list\[ChatMessage\] | str</code>) – A list of ChatMessage instances representing the input messages.
-  If a string is provided, it is converted to a list containing a ChatMessage with user role.
-- **streaming_callback** (<code>StreamingCallbackT | None</code>) – A callback function that is called when a new token is received from the stream.
-- **generation_kwargs** (<code>dict\[str, Any\] | None</code>) – Additional keyword arguments for text generation. These are merged per key with the
-  `generation_kwargs` passed at initialization: keys provided here take precedence, keys set only
-  at initialization are kept.
-  For details on OpenRouter API parameters, see
-  [OpenRouter docs](https://openrouter.ai/docs/quickstart).
-- **tools** (<code>ToolsType | None</code>) – A list of Tool and/or Toolset objects, or a single Toolset for which the model can prepare calls.
-  If set, it will override the `tools` parameter provided during initialization.
-- **tools_strict** (<code>bool | None</code>) – Whether to enable strict schema adherence for tool calls.
-
-**Returns:**
-
-- <code>dict\[str, list\[ChatMessage\]\]</code> – A dictionary with the following key:
-- `replies`: A list containing the generated responses as ChatMessage instances.
-
-#### run_async
-
-```python
-run_async(
-    messages: list[ChatMessage] | str,
-    streaming_callback: StreamingCallbackT | None = None,
-    generation_kwargs: dict[str, Any] | None = None,
-    *,
-    tools: ToolsType | None = None,
-    tools_strict: bool | None = None
-) -> dict[str, list[ChatMessage]]
-```
-
-Asynchronously invokes chat completion on the OpenRouter API.
-
-**Parameters:**
-
-- **messages** (<code>list\[ChatMessage\] | str</code>) – A list of ChatMessage instances representing the input messages.
-  If a string is provided, it is converted to a list containing a ChatMessage with user role.
-- **streaming_callback** (<code>StreamingCallbackT | None</code>) – A callback function that is called when a new token is received from the stream.
-  Must be a coroutine.
-- **generation_kwargs** (<code>dict\[str, Any\] | None</code>) – Additional keyword arguments for text generation. These are merged per key with the
-  `generation_kwargs` passed at initialization: keys provided here take precedence, keys set only
-  at initialization are kept.
-- **tools** (<code>ToolsType | None</code>) – A list of Tool and/or Toolset objects, or a single Toolset.
-- **tools_strict** (<code>bool | None</code>) – Whether to enable strict schema adherence for tool calls.
-
-**Returns:**
-
-- <code>dict\[str, list\[ChatMessage\]\]</code> – A dictionary with the following key:
-- `replies`: A list containing the generated responses as ChatMessage instances.

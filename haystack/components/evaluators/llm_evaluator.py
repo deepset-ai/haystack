@@ -224,7 +224,7 @@ class LLMEvaluator:
             )
             return None
 
-    @component.output_types(results=list[dict[str, Any]], meta=list[dict[str, Any]] | None)
+    @component.output_types(results=list[dict[str, Any]], meta=list[dict[str, Any]])
     def run(self, **inputs: Any) -> dict[str, Any]:
         """
         Run the LLM evaluator.
@@ -236,11 +236,13 @@ class LLMEvaluator:
             Each result is a dictionary containing the keys as defined in the `outputs` parameter of the LLMEvaluator
             and the evaluation results as the values. If an exception occurs for a particular input value, the result
             will be `None` for that entry.
-            If the API is "openai" and the response contains a "meta" key, the metadata from OpenAI will be included
-            in the output dictionary, under the key "meta".
+            `meta` is a list in the same order as `results`. Each entry contains
+            the chat generator's reply metadata, or an empty dictionary if the call failed or the reply had no
+            metadata.
         :raises ValueError:
-            Only in the case that  `raise_on_failure` is set to True and the received inputs are not lists or have
-            different lengths, or if the output is not a valid JSON or doesn't contain the expected keys.
+            If the received inputs are missing, are not lists, have different lengths, or are empty lists.
+            If `raise_on_failure` is set to True, also if the output is not a valid JSON or doesn't contain the
+            expected keys.
         """
         self.warm_up()
 
@@ -252,7 +254,7 @@ class LLMEvaluator:
         list_of_input_names_to_values = [dict(zip(input_names, v, strict=True)) for v in values]
 
         results: list[dict[str, Any] | None] = []
-        metadata = []
+        metadata: list[dict[str, Any]] = []
         errors = 0
         for input_names_to_values in tqdm(list_of_input_names_to_values, disable=not self.progress_bar):
             prompt = self.builder.run(**input_names_to_values)
@@ -272,18 +274,19 @@ class LLMEvaluator:
                     e=e,
                 )
                 results.append(None)
+                metadata.append({})
                 errors += 1
                 continue
 
-            parsed_result = self._parse_reply(result["replies"][0].text)
+            # the reply has no text, for example when the model refuses or the content is filtered
+            parsed_result = self._parse_reply(result["replies"][0].text or "")
             if parsed_result is None:
                 results.append(None)
                 errors += 1
             else:
                 results.append(parsed_result)
 
-            if result["replies"][0].meta:
-                metadata.append(result["replies"][0].meta)
+            metadata.append(result["replies"][0].meta or {})
 
         if errors > 0:
             logger.warning(
@@ -293,9 +296,9 @@ class LLMEvaluator:
                 total=len(list_of_input_names_to_values),
             )
 
-        return {"results": results, "meta": metadata or None}
+        return {"results": results, "meta": metadata}
 
-    @component.output_types(results=list[dict[str, Any]], meta=list[dict[str, Any]] | None)
+    @component.output_types(results=list[dict[str, Any]], meta=list[dict[str, Any]])
     async def run_async(self, **inputs: Any) -> dict[str, Any]:
         """
         Run the LLM evaluator asynchronously
@@ -307,13 +310,15 @@ class LLMEvaluator:
             Each result is a dictionary containing the keys as defined in the `outputs` parameter of the LLMEvaluator
             and the evaluation results as the values. If an exception occurs for a particular input value, the result
             will be `None` for that entry.
-            If the API is "openai" and the response contains a "meta" key, the metadata from OpenAI will be included
-            in the output dictionary, under the key "meta".
+            `meta` is a list in the same order as `results`. Each entry contains
+            the chat generator's reply metadata, or an empty dictionary if the call failed or the reply had no
+            metadata.
         :raises TypeError:
             If the chat generator does not support async execution.
         :raises ValueError:
-            Only in the case that  `raise_on_failure` is set to True and the received inputs are not lists or have
-            different lengths, or if the output is not a valid JSON or doesn't contain the expected keys.
+            If the received inputs are missing, are not lists, have different lengths, or are empty lists.
+            If `raise_on_failure` is set to True, also if the output is not a valid JSON or doesn't contain the
+            expected keys.
         """
 
         await self.warm_up_async()
@@ -326,7 +331,7 @@ class LLMEvaluator:
         list_of_input_names_to_values = [dict(zip(input_names, v, strict=True)) for v in values]
 
         results: list[dict[str, Any] | None] = []
-        metadata = []
+        metadata: list[dict[str, Any]] = []
         errors = 0
 
         generator_has_async = hasattr(self._chat_generator, "run_async")
@@ -356,18 +361,19 @@ class LLMEvaluator:
                     e=e,
                 )
                 results.append(None)
+                metadata.append({})
                 errors += 1
                 continue
 
-            parsed_result = self._parse_reply(result["replies"][0].text)
+            # the reply has no text, for example when the model refuses or the content is filtered
+            parsed_result = self._parse_reply(result["replies"][0].text or "")
             if parsed_result is None:
                 results.append(None)
                 errors += 1
             else:
                 results.append(parsed_result)
 
-            if result["replies"][0].meta:
-                metadata.append(result["replies"][0].meta)
+            metadata.append(result["replies"][0].meta or {})
 
         if errors > 0:
             logger.warning(
@@ -377,7 +383,7 @@ class LLMEvaluator:
                 total=len(list_of_input_names_to_values),
             )
 
-        return {"results": results, "meta": metadata or None}
+        return {"results": results, "meta": metadata}
 
     def prepare_template(self) -> str:
         """
@@ -407,7 +413,10 @@ class LLMEvaluator:
 
         examples_section = "\n".join(
             [
-                "Inputs:\n" + json.dumps(example["inputs"]) + "\nOutputs:\n" + json.dumps(example["outputs"])
+                "Inputs:\n"
+                + json.dumps(example["inputs"], ensure_ascii=False)
+                + "\nOutputs:\n"
+                + json.dumps(example["outputs"], ensure_ascii=False)
                 for example in self.examples
             ]
         )
@@ -415,7 +424,7 @@ class LLMEvaluator:
             f"Instructions:\n"
             f"{self.instructions}\n\n"
             f"Generate the response in JSON format with the following keys:\n"
-            f"{json.dumps(self.outputs)}\n"
+            f"{json.dumps(self.outputs, ensure_ascii=False)}\n"
             f"Consider the instructions and the examples below to determine those values.\n\n"
             f"Examples:\n"
             f"{examples_section}\n\n"
@@ -476,6 +485,7 @@ class LLMEvaluator:
         :raises ValueError:
             If not all expected inputs are present in the received inputs
             If the received inputs are not lists or have different lengths
+            If the received input lists are empty
         """
         # Validate that all expected inputs are present in the received inputs
         for param in expected:
@@ -499,4 +509,9 @@ class LLMEvaluator:
                 f"LLM evaluator expects all input lists to have the same length but received {inputs} with lengths "
                 f"{[len(_input) for _input in inputs]}."
             )
+            raise ValueError(msg)
+
+        # Validate that the received inputs are not empty
+        if length == 0:
+            msg = f"LLM evaluator expects non-empty input lists but received empty lists for {list(received.keys())}."
             raise ValueError(msg)

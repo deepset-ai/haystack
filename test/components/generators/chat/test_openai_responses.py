@@ -6,7 +6,7 @@ import json
 import os
 from pathlib import Path
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import ANY, AsyncMock, MagicMock
 
 import httpx
 import pytest
@@ -910,11 +910,7 @@ class TestIntegration:
         assert len(results["replies"]) == 1
         message: ChatMessage = results["replies"][0]
         assert message.reasoning is not None
-        # The stream has no separator between summary parts, so compare against the parts joined without one
-        summary_parts = [
-            part["text"] for item in message.reasoning.extra["reasoning_items"] for part in item["summary"]
-        ]
-        assert callback.reasoning == "".join(summary_parts)
+        assert callback.reasoning == message.reasoning.reasoning_text
         assert any(word in callback.content.lower() for word in ["moon", "earth", "debris", "mars"])
         assert "gpt-5-nano" in message.meta["model"]
         assert message.reasonings is not None
@@ -1361,7 +1357,7 @@ class TestRateLimitHeaders:
 
         assert all("rate_limit_headers" not in chunk.meta for chunk in streamed)
         assert result["replies"][0].text == "Paris"
-        assert result["replies"][0].meta == META_WITH_RATE_LIMIT_HEADERS
+        assert result["replies"][0].meta == {**META_WITH_RATE_LIMIT_HEADERS, "completion_start_time": ANY}
 
     async def test_included_in_meta_run_async(self) -> None:
         response = httpx.Response(200, json=RESPONSE_PAYLOAD, headers=RATE_LIMIT_HEADERS)
