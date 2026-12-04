@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import asyncio
 import threading
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -15,6 +16,7 @@ from haystack.components.fetchers.link_content import (
     _binary_content_handler,
     _text_content_handler,
 )
+from haystack.dataclasses import ByteStream
 
 HTML_URL = "https://docs.haystack.deepset.ai/docs/intro"
 TEXT_URL = "https://raw.githubusercontent.com/deepset-ai/haystack/main/README.md"
@@ -92,20 +94,11 @@ class TestLinkContentFetcher:
             "follow_redirects": True,
         }
 
-    def test_the_timeout_does_not_cover_the_wait_for_a_pool_slot(self):
-        """A plain number in httpx times every dimension, pool included.
-
-        The default pool holds 100 connections. Once a batch is larger than
-        that, the extra requests wait inside the client, that wait is charged
-        against the same few seconds meant for the request itself, and healthy
-        URLs fail with ``httpx.PoolTimeout`` before they are ever sent.
-        """
+    def test_numeric_timeout_is_passed_through_unchanged(self):
+        """Concurrency, not a rewritten timeout, keeps URLs out of the pool queue."""
         fetcher = LinkContentFetcher(timeout=3)
 
-        timeout = httpx.Timeout(fetcher._build_client_kwargs()["timeout"])
-
-        assert timeout.pool is None
-        assert (timeout.connect, timeout.read, timeout.write) == (3, 3, 3)
+        assert fetcher._build_client_kwargs()["timeout"] == 3
 
     def test_an_explicit_timeout_object_is_not_rewritten(self):
         explicit = httpx.Timeout(5, pool=1)
@@ -113,6 +106,29 @@ class TestLinkContentFetcher:
         fetcher = LinkContentFetcher(client_kwargs={"timeout": explicit})
 
         assert fetcher._build_client_kwargs()["timeout"] is explicit
+
+    def test_max_concurrency_defaults_to_the_client_connection_limit(self):
+        assert LinkContentFetcher()._resolve_max_concurrency() == httpx.Limits().max_connections
+        assert (
+            LinkContentFetcher(client_kwargs={"limits": httpx.Limits(max_connections=7)})._resolve_max_concurrency()
+            == 7
+        )
+        assert LinkContentFetcher(client_kwargs={"limits": {"max_connections": 5}})._resolve_max_concurrency() == 5
+        assert (
+            LinkContentFetcher(client_kwargs={"limits": httpx.Limits(max_connections=None)})._resolve_max_concurrency()
+            is None
+        )
+
+    def test_explicit_max_concurrency_cannot_exceed_the_client_connection_limit(self):
+        lower = LinkContentFetcher(client_kwargs={"limits": httpx.Limits(max_connections=20)}, max_concurrency=3)
+        higher = LinkContentFetcher(client_kwargs={"limits": httpx.Limits(max_connections=20)}, max_concurrency=200)
+
+        assert lower._resolve_max_concurrency() == 3
+        assert higher._resolve_max_concurrency() == 20
+
+    def test_max_concurrency_must_be_positive(self):
+        with pytest.raises(ValueError, match="max_concurrency must be greater than 0"):
+            LinkContentFetcher(max_concurrency=0)
 
     def test_run_text(self):
         """Test fetching text content"""
@@ -520,6 +536,30 @@ class TestLinkContentFetcherAsync:
                 assert stream.meta["content_type"] == "text/plain"
                 assert stream.mime_type == "text/plain"
 
+    async def test_run_async_bounds_concurrent_fetches(self):
+        """URLs queue on the semaphore instead of piling up inside the HTTP client's pool."""
+        active = 0
+        peak = 0
+
+        async def fake_fetch(self, url, client):
+            nonlocal active, peak
+            active += 1
+            peak = max(peak, active)
+            try:
+                await asyncio.sleep(0.01)
+                return {"content_type": "text/plain", "url": url}, ByteStream.from_string(url)
+            finally:
+                active -= 1
+
+        urls = [f"https://example.com/{index}" for index in range(6)]
+        fetcher = LinkContentFetcher(max_concurrency=2)
+
+        with patch.object(LinkContentFetcher, "_fetch_async", new=fake_fetch):
+            streams = (await fetcher.run_async(urls=urls))["streams"]
+
+        assert peak == 2
+        assert [stream.meta["url"] for stream in streams] == urls
+
     async def test_run_async_empty_urls(self):
         """Test async fetching with empty URL list"""
         fetcher = LinkContentFetcher()
@@ -595,7 +635,7 @@ class TestLinkContentFetcherAsync:
             _ = (await fetcher.run_async(urls=["https://example.com"]))["streams"]
 
             AsyncClientMock.assert_called_once_with(
-                headers={"X-Client-Default": "client-value"}, timeout=httpx.Timeout(3, pool=None), follow_redirects=True
+                headers={"X-Client-Default": "client-value"}, timeout=3, follow_redirects=True
             )
             assert aclient.get.await_count == 1
             sent_headers = aclient.get.call_args.kwargs["headers"]

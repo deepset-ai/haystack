@@ -121,6 +121,7 @@ class LinkContentFetcher:
         http2: bool = False,
         client_kwargs: dict | None = None,
         request_headers: dict[str, str] | None = None,
+        max_concurrency: int | None = None,
     ) -> None:
         """
         Initializes the component.
@@ -137,7 +138,15 @@ class LinkContentFetcher:
                      If `None`, default values are used.
         :param request_headers: Additional headers to send with every request. These take precedence over the
                      component's default headers but not over the rotating `User-Agent`.
+        :param max_concurrency: Maximum number of URLs fetched concurrently by `run_async`. If `None`, it defaults
+                     to the HTTP client's connection limit. A lower value is honored; a higher one is capped at the
+                     connection limit, so URLs queue before entering the client's connection pool and the request
+                     timeout is not spent waiting for a free connection.
+        :raises ValueError: If `max_concurrency` is not greater than 0.
         """
+        if max_concurrency is not None and max_concurrency <= 0:
+            raise ValueError(f"max_concurrency must be greater than 0, but got {max_concurrency}")
+
         self.raise_on_failure = raise_on_failure
         self.user_agents = user_agents or [DEFAULT_USER_AGENT]
         self.retry_attempts = retry_attempts
@@ -145,6 +154,7 @@ class LinkContentFetcher:
         self.http2 = http2
         self.client_kwargs = dict(client_kwargs or {})
         self.request_headers = request_headers or {}
+        self.max_concurrency = max_concurrency
 
         # Configure default client settings
         self.client_kwargs.setdefault("timeout", timeout)
@@ -207,17 +217,6 @@ class LinkContentFetcher:
         """
         client_kwargs = {**self.client_kwargs}
 
-        # A bare number means "this many seconds for every timeout dimension",
-        # and one of those dimensions is the wait for a free connection in the
-        # pool. With the default 100-connection pool, anything beyond 100
-        # concurrent URLs charges that queueing time to the same few seconds
-        # meant for the request, and healthy URLs come back as
-        # httpx.PoolTimeout before they are ever sent. Keep the per-request
-        # limits the caller asked for and leave the pool wait unbounded.
-        timeout = client_kwargs.get("timeout")
-        if isinstance(timeout, (int, float)):
-            client_kwargs["timeout"] = httpx.Timeout(timeout, pool=None)
-
         # Optional HTTP/2 support
         if self.http2:
             try:
@@ -231,6 +230,30 @@ class LinkContentFetcher:
                 self.http2 = False  # Update the setting to match actual capability
 
         return client_kwargs
+
+    def _resolve_max_concurrency(self) -> int | None:
+        """
+        Resolve how many URLs `run_async` may fetch at the same time.
+
+        The limit follows the HTTP client's connection limit, so URLs wait for a slot before entering the connection
+        pool instead of queueing inside it. An explicit `max_concurrency` can lower that limit but never raise it.
+        `None` means the client has no connection limit and the fan-out stays unbounded.
+
+        :returns: The maximum number of concurrent fetches, or `None` if unbounded.
+        """
+        limits = self.client_kwargs.get("limits")
+        if isinstance(limits, httpx.Limits):
+            client_limit = limits.max_connections
+        elif isinstance(limits, dict):
+            client_limit = limits.get("max_connections", httpx.Limits().max_connections)
+        else:
+            client_limit = httpx.Limits().max_connections
+
+        if self.max_concurrency is None:
+            return client_limit
+        if client_limit is None:
+            return self.max_concurrency
+        return min(self.max_concurrency, client_limit)
 
     def warm_up(self) -> None:
         """
@@ -333,8 +356,21 @@ class LinkContentFetcher:
             return {"streams": streams}
 
         assert self._async_client is not None  # mypy: async_client is built by warm_up_async above
-        # Create tasks for all URLs using _fetch_async directly
-        tasks = [self._fetch_async(url, self._async_client) for url in urls]
+        client = self._async_client
+
+        # Bound the fan-out so URLs queue here rather than inside the client's connection pool. A URL that waits
+        # for a semaphore slot does not spend its request timeout waiting for a free connection.
+        max_concurrency = self._resolve_max_concurrency()
+        if max_concurrency is None:
+            tasks = [self._fetch_async(url, client) for url in urls]
+        else:
+            semaphore = asyncio.Semaphore(max_concurrency)
+
+            async def fetch_with_slot(url: str) -> tuple[dict[str, str] | None, ByteStream | None]:
+                async with semaphore:
+                    return await self._fetch_async(url, client)
+
+            tasks = [fetch_with_slot(url) for url in urls]
 
         # Only capture exceptions when we have multiple URLs or raise_on_failure=False
         # This ensures errors propagate appropriately for single URLs with raise_on_failure=True
