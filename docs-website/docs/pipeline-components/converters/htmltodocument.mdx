@@ -31,14 +31,17 @@ When you initialize the component, you can optionally set  `extraction_kwargs`, 
 
 ### Page metadata
 
-Set `extract_metadata=True` to add the page title, author, date, description and site name found in the HTML to the document metadata. Fields that can't be found are left out, and the document content doesn't change. Values you pass in `meta` take precedence. This is useful to show readable sources, for example the page title instead of a file name, or to filter documents by date.
+Set `extract_metadata=True` to store available page metadata in `Document.meta` under `html_title`, `html_author`, `html_date`, `html_description` and `html_sitename`.
+
+For these keys, values passed to `run(meta=...)` take precedence over `ByteStream.meta`, and both take precedence over values extracted from the page.
 
 ```python
-converter = HTMLToDocument(extract_metadata=True)
-docs = converter.run(sources=[Path("saved_page.html")])["documents"]
+from haystack.components.converters import HTMLToDocument
 
+converter = HTMLToDocument(extract_metadata=True)
+docs = converter.run(sources=["paul_graham_superlinear.html"])["documents"]
 print(docs[0].meta)
-# >> {'file_path': 'saved_page.html', 'title': 'Superlinear Returns', 'date': '2023-01-01'}
+# >> {'html_title': 'Superlinear Returns', 'html_date': '2023-01-01', 'file_path': 'paul_graham_superlinear.html'}
 ```
 
 ### Character encoding

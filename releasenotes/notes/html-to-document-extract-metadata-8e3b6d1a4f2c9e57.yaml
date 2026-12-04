@@ -1,7 +1,7 @@
 ---
 features:
   - |
-    Added the ``extract_metadata`` init parameter to ``HTMLToDocument``. When set to ``True``, the page title,
-    author, date, description and site name found in the HTML are added to ``Document.meta``, so you can show
-    readable citations or filter documents by date. Fields that can't be found are left out and the document
-    content doesn't change. It defaults to ``False``, so existing pipelines produce the same output.
+    Added an ``extract_metadata`` option to ``HTMLToDocument``. When enabled, it stores available page metadata
+    in ``Document.meta`` under ``html_title``, ``html_author``, ``html_date``, ``html_description`` and
+    ``html_sitename``. You can use these fields to cite pages by title or filter documents by date.
+    Metadata extraction is disabled by default.
