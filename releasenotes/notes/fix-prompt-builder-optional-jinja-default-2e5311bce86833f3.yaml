@@ -1,0 +1,8 @@
+---
+fixes:
+  - |
+    Fixed a bug where ``PromptBuilder`` and ``ChatPromptBuilder`` running in a ``Pipeline`` passed ``""`` instead
+    of leaving omitted optional template variables undefined in Jinja2. Previously, ``{{ answer_language | default('English') }}``
+    rendered ``""`` and ``{% if answer_language is defined %}`` evaluated to ``True`` inside a ``Pipeline`` when
+    ``answer_language`` was omitted. Omitted optional variables now remain undefined in Jinja2 (matching direct
+    ``.run()`` calls), while explicitly provided ``""`` or ``None`` values are preserved.
