@@ -14,7 +14,7 @@ from haystack.dataclasses import ByteStream
 
 class TestHTMLToDocument:
     def test_serde(self):
-        converter = HTMLToDocument(encoding="utf-8", extract_metadata=True)
+        converter = HTMLToDocument(encoding="utf-8", extract_metadata=True, extraction_kwargs={"favor_precision": True})
         serde_data = converter.to_dict()
         new_converter = HTMLToDocument.from_dict(serde_data)
         assert new_converter.extraction_kwargs == converter.extraction_kwargs
@@ -38,13 +38,8 @@ class TestHTMLToDocument:
         assert "Superlinear" in result["documents"][0].content
 
     def test_mixed_sources_run(self, test_files_path):
-        sources = [
-            test_files_path / "html" / "what_is_haystack.html",
-            str((test_files_path / "html" / "what_is_haystack.html").absolute()),
-        ]
-        with open(test_files_path / "html" / "what_is_haystack.html", "rb") as f:
-            byte_stream = f.read()
-            sources.append(ByteStream(byte_stream))
+        path = test_files_path / "html" / "what_is_haystack.html"
+        sources = [path, str(path), ByteStream.from_file_path(path)]
 
         converter = HTMLToDocument()
         results = converter.run(sources=sources)
@@ -53,36 +48,25 @@ class TestHTMLToDocument:
         for doc in docs:
             assert "Haystack" in doc.content
 
-    def test_run_detects_encoding(self):
-        html = "<html><body><p>café</p></body></html>".encode("utf-16")
-        converter = HTMLToDocument()
-
-        result = converter.run(sources=[ByteStream(data=html)])
-
-        assert [doc.content for doc in result["documents"]] == ["café"]
-
-    def test_run_with_explicit_encoding(self):
-        html = "<html><body><p>café</p></body></html>".encode("latin-1")
-        converter = HTMLToDocument(encoding="latin-1")
+    @pytest.mark.parametrize(
+        ("input_encoding", "converter_encoding"), [("utf-16", None), ("latin-1", "latin-1")], ids=["auto", "explicit"]
+    )
+    def test_run_decodes_html(self, input_encoding, converter_encoding):
+        html = "<html><body><p>café</p></body></html>".encode(input_encoding)
+        converter = HTMLToDocument(encoding=converter_encoding)
 
         result = converter.run(sources=[ByteStream(data=html)])
 
         assert [doc.content for doc in result["documents"]] == ["café"]
 
     @patch("haystack.components.converters.html.extract", return_value="test")
-    def test_run_with_extraction_kwargs(self, mock_extract, test_files_path):
-        sources = [test_files_path / "html" / "what_is_haystack.html"]
+    def test_run_merges_extraction_kwargs(self, mock_extract):
+        stream = ByteStream(data=b"<html><body><p>Test</p></body></html>")
+        converter = HTMLToDocument(extraction_kwargs={"favor_precision": True, "include_tables": False})
 
-        converter = HTMLToDocument()
-        converter.run(sources=sources)
-        assert mock_extract.call_count == 1
-        assert "favor_precision" not in mock_extract.call_args[1]
+        converter.run(sources=[stream], extraction_kwargs={"favor_precision": False})
 
-        precise_converter = HTMLToDocument(extraction_kwargs={"favor_precision": True})
-        mock_extract.reset_mock()
-        precise_converter.run(sources=sources)
-        assert mock_extract.call_count == 1
-        assert mock_extract.call_args[1]["favor_precision"] is True
+        mock_extract.assert_called_once_with(stream.data, favor_precision=False, include_tables=False)
 
 
 class TestSourceMetadata:
@@ -100,23 +84,21 @@ class TestSourceMetadata:
 
     def test_run_bytestream_metadata(self, test_files_path):
         converter = HTMLToDocument()
-        with open(test_files_path / "html" / "what_is_haystack.html", "rb") as file:
-            byte_stream = file.read()
-            stream = ByteStream(byte_stream, meta={"content_type": "text/html", "url": "test_url", "file_path": ""})
+        path = test_files_path / "html" / "what_is_haystack.html"
+        stream = ByteStream.from_file_path(
+            filepath=path, meta={"content_type": "text/html", "url": "test_url", "file_path": ""}
+        )
 
         results = converter.run(sources=[stream])
         docs = results["documents"]
 
         assert len(docs) == 1
-        assert "Haystack" in docs[0].content
         assert docs[0].meta == {"content_type": "text/html", "url": "test_url", "file_path": ""}
 
     def test_run_bytestream_doc_overlapping_metadata(self, test_files_path):
         converter = HTMLToDocument()
-        with open(test_files_path / "html" / "what_is_haystack.html", "rb") as file:
-            byte_stream = file.read()
-            # ByteStream has "url" present in metadata
-            stream = ByteStream(byte_stream, meta={"content_type": "text/html", "url": "test_url_correct"})
+        path = test_files_path / "html" / "what_is_haystack.html"
+        stream = ByteStream.from_file_path(filepath=path, meta={"content_type": "text/html", "url": "test_url_correct"})
 
         # "url" supplied by the user overwrites value present in metadata
         metadata = [{"file_name": "what_is_haystack.html", "url": "test_url_new"}]
@@ -124,7 +106,6 @@ class TestSourceMetadata:
         docs = results["documents"]
 
         assert len(docs) == 1
-        assert "Haystack" in docs[0].content
         assert docs[0].meta == {
             "file_name": "what_is_haystack.html",
             "content_type": "text/html",
@@ -139,6 +120,7 @@ class TestExtractMetadata:
 
         doc = HTMLToDocument(extract_metadata=True).run(sources=sources)["documents"][0]
 
+        assert "html_title" not in default_doc.meta
         assert doc.content == default_doc.content
         assert doc.meta["file_path"] == "what_is_haystack.html"
         # Some Trafilatura versions strip the " | Haystack" site name suffix from the title.
@@ -151,8 +133,8 @@ class TestExtractMetadata:
         ("meta", "expected_title"), [(None, "Stream title"), ({"html_title": "User title"}, "User title")]
     )
     def test_run_with_extract_metadata_precedence(self, test_files_path, meta, expected_title):
-        stream = ByteStream(
-            data=(test_files_path / "html" / "what_is_haystack.html").read_bytes(), meta={"html_title": "Stream title"}
+        stream = ByteStream.from_file_path(
+            filepath=test_files_path / "html" / "what_is_haystack.html", meta={"html_title": "Stream title"}
         )
         converter = HTMLToDocument(extract_metadata=True)
 
