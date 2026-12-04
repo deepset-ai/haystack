@@ -787,6 +787,63 @@ class TestCodeBlockExclusion:
         assert "header" not in docs[0].meta
 
 
+@pytest.mark.parametrize(("opener", "closer"), [("<div>", "</div>"), ('<x-card title="example">', "</x-card>")])
+def test_html_block_preserves_heading_like_lines(opener, closer):
+    first = f"# A\n{opener}\n# B\n{closer}\n# Still HTML\n \t\n"
+    second = "## C\nAfter the block."
+    source = Document(content=first + second)
+    docs = MarkdownHeaderSplitter().run(documents=[source])["documents"]
+
+    assert [doc.content for doc in docs] == [first, second]
+    assert [(doc.meta["header"], doc.meta["parent_headers"]) for doc in docs] == [("A", []), ("C", ["A"])]
+    assert [doc.meta["split_id"] for doc in docs] == [0, 1]
+    assert all(doc.meta["source_id"] == source.id for doc in docs)
+
+
+@pytest.mark.parametrize(
+    ("chunks", "headers"),
+    [
+        pytest.param(["text\n<x-card>\n", "# B\nbody"], ["", "B"], id="custom-tag-cannot-interrupt-paragraph"),
+        pytest.param(["text\n<div-card>\n", "# B\nbody"], ["", "B"], id="block-tag-prefix-is-not-a-block-tag"),
+        pytest.param(["<x-card>inline text\n", "# B\nbody"], ["", "B"], id="custom-tag-must-occupy-line"),
+        pytest.param(["text\n<div>\n# B\nbody"], [None], id="block-tag-interrupts-paragraph-through-eof"),
+        pytest.param(["# A\n<div>\n```\n# fake\n\n", "# B\nbody"], ["A", "B"], id="unmatched-fence-inside-html"),
+        pytest.param(["# A\n```\n<div>\n# fake\n```\n", "# B\nbody"], ["A", "B"], id="html-inside-fence"),
+        pytest.param(
+            ["# A\r\n   </DIV>\r\n# fake\r\n \t\r\n", "# B\r\nbody"], ["A", "B"], id="closing-block-tag-with-crlf"
+        ),
+        pytest.param(["# A\n</x-card> \t\n# fake\n\n", "# B\nbody"], ["A", "B"], id="complete-custom-closing-tag"),
+        pytest.param(["# A\n<script>\n# js comment\n</script>\n", "# B\nbody"], ["A", "B"], id="script-block"),
+        pytest.param(
+            ['# A\n<PRE class="x">\n# fake\n\n# still pre\n</pre> tail\n', "# B\nbody"],
+            ["A", "B"],
+            id="pre-block-spans-blank-lines",
+        ),
+        pytest.param(["text\n<style>\n# fake\n</style>\n", "# B\nbody"], ["", "B"], id="type-1-interrupts-paragraph"),
+        pytest.param(
+            ["# A\n<textarea># fake</textarea>\n", "# B\nbody"], ["A", "B"], id="type-1-closes-on-opening-line"
+        ),
+        pytest.param(["# A\n<script>\n# fake\n\n# still script"], ["A"], id="unclosed-type-1-runs-to-eof"),
+        pytest.param(["# A\n<scripts>\n\n", "# B\nbody"], ["A", "B"], id="type-1-tag-prefix-is-not-type-1"),
+    ],
+)
+def test_html_block_boundaries(chunks, headers):
+    docs = MarkdownHeaderSplitter().run(documents=[Document(content="".join(chunks))])["documents"]
+
+    assert [doc.content for doc in docs] == chunks
+    assert [doc.meta.get("header") for doc in docs] == headers
+
+
+def test_html_block_after_header_at_unsplit_level():
+    first = "# A\ntext\n## Unsplit heading\n<x-card>\n# fake\n\n"
+    second = "# B\nbody"
+    splitter = MarkdownHeaderSplitter(header_split_levels=[1])
+    docs = splitter.run(documents=[Document(content=first + second)])["documents"]
+
+    assert [doc.content for doc in docs] == [first, second]
+    assert [doc.meta["header"] for doc in docs] == ["A", "B"]
+
+
 def test_invalid_secondary_split_at_init():
     """Test that an invalid secondary split type raises an error at initialization time."""
     with pytest.raises(ValueError, match="split_by must be one of"):
