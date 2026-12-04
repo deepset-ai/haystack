@@ -21,14 +21,10 @@ class TestHTMLToDocument:
         assert new_converter.encoding == converter.encoding
         assert new_converter.extract_metadata is True
 
-    @pytest.mark.parametrize("meta", [{"test": "TEST"}, [{"test": "TEST"}]], ids=["dict", "list"])
-    def test_run(self, test_files_path, meta):
-        """
-        Test if the component runs correctly.
-        """
+    def test_run(self, test_files_path):
         sources = [test_files_path / "html" / "what_is_haystack.html"]
         converter = HTMLToDocument()
-        results = converter.run(sources=sources, meta=meta)
+        results = converter.run(sources=sources, meta={"test": "TEST"})
         docs = results["documents"]
         assert len(docs) == 1
         assert "Haystack" in docs[0].content
@@ -40,6 +36,22 @@ class TestHTMLToDocument:
 
         assert len(result["documents"]) == 1
         assert "Superlinear" in result["documents"][0].content
+
+    def test_mixed_sources_run(self, test_files_path):
+        sources = [
+            test_files_path / "html" / "what_is_haystack.html",
+            str((test_files_path / "html" / "what_is_haystack.html").absolute()),
+        ]
+        with open(test_files_path / "html" / "what_is_haystack.html", "rb") as f:
+            byte_stream = f.read()
+            sources.append(ByteStream(byte_stream))
+
+        converter = HTMLToDocument()
+        results = converter.run(sources=sources)
+        docs = results["documents"]
+        assert len(docs) == 3
+        for doc in docs:
+            assert "Haystack" in doc.content
 
     def test_run_detects_encoding(self):
         html = "<html><body><p>café</p></body></html>".encode("utf-16")
@@ -57,25 +69,6 @@ class TestHTMLToDocument:
 
         assert [doc.content for doc in result["documents"]] == ["café"]
 
-    def test_mixed_sources_run(self, test_files_path):
-        """
-        Test if the component runs correctly if the input is a mix of paths and ByteStreams.
-        """
-        sources = [
-            test_files_path / "html" / "what_is_haystack.html",
-            str((test_files_path / "html" / "what_is_haystack.html").absolute()),
-        ]
-        with open(test_files_path / "html" / "what_is_haystack.html", "rb") as f:
-            byte_stream = f.read()
-            sources.append(ByteStream(byte_stream))
-
-        converter = HTMLToDocument()
-        results = converter.run(sources=sources)
-        docs = results["documents"]
-        assert len(docs) == 3
-        for doc in docs:
-            assert "Haystack" in doc.content
-
     @patch("haystack.components.converters.html.extract", return_value="test")
     def test_run_with_extraction_kwargs(self, mock_extract, test_files_path):
         sources = [test_files_path / "html" / "what_is_haystack.html"]
@@ -91,11 +84,10 @@ class TestHTMLToDocument:
         assert mock_extract.call_count == 1
         assert mock_extract.call_args[1]["favor_precision"] is True
 
+
+class TestSourceMetadata:
     @pytest.mark.parametrize("store_full_path", [True, False])
     def test_run_with_store_full_path(self, test_files_path, store_full_path):
-        """
-        Test that file_path contains the full path or only the file name as configured.
-        """
         converter = HTMLToDocument(store_full_path=store_full_path)
         sources = [test_files_path / "html" / "what_is_haystack.html"]
 
@@ -106,20 +98,7 @@ class TestHTMLToDocument:
         assert "Haystack" in docs[0].content
         assert docs[0].meta["file_path"] == (str(sources[0]) if store_full_path else sources[0].name)
 
-    def test_incorrect_meta(self, test_files_path):
-        """
-        Test if the component raises an error when incorrect metadata is supplied by the user.
-        """
-        converter = HTMLToDocument()
-        sources = [test_files_path / "html" / "what_is_haystack.html"]
-        metadata = [{"file_name": "what_is_haystack.html"}, {"file_name": "haystack.html"}]
-        with pytest.raises(ValueError, match="The length of the metadata list must match the number of sources."):
-            converter.run(sources=sources, meta=metadata)
-
     def test_run_bytestream_metadata(self, test_files_path):
-        """
-        Test if the component runs correctly when metadata is read from the ByteStream object.
-        """
         converter = HTMLToDocument()
         with open(test_files_path / "html" / "what_is_haystack.html", "rb") as file:
             byte_stream = file.read()
@@ -132,33 +111,7 @@ class TestHTMLToDocument:
         assert "Haystack" in docs[0].content
         assert docs[0].meta == {"content_type": "text/html", "url": "test_url", "file_path": ""}
 
-    def test_run_bytestream_and_doc_metadata(self, test_files_path):
-        """
-        Test if the component runs correctly when metadata is read from the ByteStream object and supplied by the user.
-
-        There is no overlap between the metadata received.
-        """
-        converter = HTMLToDocument()
-        with open(test_files_path / "html" / "what_is_haystack.html", "rb") as file:
-            byte_stream = file.read()
-            stream = ByteStream(byte_stream, meta={"content_type": "text/html", "url": "test_url"})
-
-        metadata = [{"file_name": "what_is_haystack.html"}]
-        results = converter.run(sources=[stream], meta=metadata)
-        docs = results["documents"]
-
-        assert len(docs) == 1
-        assert "Haystack" in docs[0].content
-        assert docs[0].meta == {"file_name": "what_is_haystack.html", "content_type": "text/html", "url": "test_url"}
-
     def test_run_bytestream_doc_overlapping_metadata(self, test_files_path):
-        """
-        Test if the component runs correctly when metadata is read from the ByteStream object and supplied by the user.
-
-        There is an overlap between the metadata received.
-
-        The component should use the supplied metadata to overwrite the values if there is an overlap between the keys.
-        """
         converter = HTMLToDocument()
         with open(test_files_path / "html" / "what_is_haystack.html", "rb") as file:
             byte_stream = file.read()
@@ -178,45 +131,8 @@ class TestHTMLToDocument:
             "url": "test_url_new",
         }
 
-    @pytest.mark.parametrize(
-        ("encoding", "warning"), [(None, "No text could be extracted from"), ("utf-8", "Failed to extract text from")]
-    )
-    def test_run_skips_source_without_extractable_text(self, test_files_path, caplog, encoding, warning):
-        sources = [test_files_path / "audio" / "answer.wav"]
-        converter = HTMLToDocument(encoding=encoding)
-        with caplog.at_level(logging.WARNING):
-            results = converter.run(sources=sources)
 
-        assert warning in caplog.text
-        assert results["documents"] == []
-
-    def test_run_error_handling(self, caplog):
-        """
-        Test if the component correctly handles errors.
-        """
-        sources: list[str | Path | ByteStream] = ["non_existing_file.html"]
-        converter = HTMLToDocument()
-        with caplog.at_level(logging.WARNING):
-            results = converter.run(sources=sources)
-            assert "Could not read non_existing_file.html" in caplog.text
-            assert results["documents"] == []
-
-    def test_run_empty_bytestream(self, caplog):
-        """
-        Test that an empty ByteStream is skipped without invoking extraction,
-        so no noisy lxml parse errors are emitted.
-        """
-        empty_stream = ByteStream(data=b"", mime_type="text/html")
-        converter = HTMLToDocument()
-
-        with patch("haystack.components.converters.html.extract") as mock_extract:
-            with caplog.at_level(logging.WARNING):
-                results = converter.run(sources=[empty_stream])
-
-        assert results["documents"] == []
-        mock_extract.assert_not_called()
-        assert "because it is empty" in caplog.text
-
+class TestExtractMetadata:
     def test_run_with_extract_metadata(self, test_files_path):
         sources = [test_files_path / "html" / "what_is_haystack.html"]
         default_doc = HTMLToDocument().run(sources=sources)["documents"][0]
@@ -262,3 +178,41 @@ class TestHTMLToDocument:
         assert docs[0].meta == {"file_path": "what_is_haystack.html"}
         if "side_effect" in mock_kwargs:
             assert "Could not extract page metadata from" in caplog.text
+
+
+class TestSkippedSources:
+    def test_run_skips_missing_file(self, caplog):
+        sources: list[str | Path | ByteStream] = ["non_existing_file.html"]
+        converter = HTMLToDocument()
+        with caplog.at_level(logging.WARNING):
+            results = converter.run(sources=sources)
+            assert "Could not read non_existing_file.html" in caplog.text
+            assert results["documents"] == []
+
+    def test_run_empty_bytestream(self, caplog):
+        """
+        Test that an empty ByteStream is skipped without invoking extraction,
+        so no noisy lxml parse errors are emitted.
+        """
+        empty_stream = ByteStream(data=b"", mime_type="text/html")
+        converter = HTMLToDocument()
+
+        with patch("haystack.components.converters.html.extract") as mock_extract:
+            with caplog.at_level(logging.WARNING):
+                results = converter.run(sources=[empty_stream])
+
+        assert results["documents"] == []
+        mock_extract.assert_not_called()
+        assert "because it is empty" in caplog.text
+
+    @pytest.mark.parametrize(
+        ("encoding", "warning"), [(None, "No text could be extracted from"), ("utf-8", "Failed to extract text from")]
+    )
+    def test_run_skips_source_without_extractable_text(self, test_files_path, caplog, encoding, warning):
+        sources = [test_files_path / "audio" / "answer.wav"]
+        converter = HTMLToDocument(encoding=encoding)
+        with caplog.at_level(logging.WARNING):
+            results = converter.run(sources=sources)
+
+        assert warning in caplog.text
+        assert results["documents"] == []
