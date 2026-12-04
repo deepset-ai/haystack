@@ -108,6 +108,7 @@ class TestSourceMetadata:
         assert len(docs) == 1
         assert docs[0].meta == {
             "file_name": "what_is_haystack.html",
+            "file_path": path.name,
             "content_type": "text/html",
             "url": "test_url_new",
         }
