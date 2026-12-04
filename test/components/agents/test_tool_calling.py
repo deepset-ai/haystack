@@ -5,6 +5,7 @@
 import asyncio
 import datetime
 import json
+import threading
 import time
 import uuid
 from collections.abc import Callable
@@ -253,8 +254,6 @@ class TestCore:
         # Regression: when a state value cannot be deepcopied (locks, DB connections,
         # open files, generators), `_inject_state_args` must fall back to the live
         # reference instead of raising TypeError from argument injection.
-        import threading
-
         lock = threading.Lock()
 
         def tool_using_lock(resource) -> str:
@@ -273,30 +272,6 @@ class TestCore:
 
         # The injected value must be the live lock, not a copy.
         assert args["resource"] is lock
-
-    def test_inject_state_args_deepcopies_picklable_values(self):
-        # Picklable values (the common case) must be deepcopied so that tools
-        # which mutate their arguments as scratch space do not alter State
-        # unless they declare `outputs_to_state`.
-        docs = [Document(content="a"), Document(content="b")]
-
-        def tool_using_docs(documents) -> int:
-            return len(documents)
-
-        tool = Tool(
-            name="docs_tool",
-            description="A tool that reads documents from state.",
-            parameters={"type": "object", "properties": {}},
-            function=tool_using_docs,
-            inputs_from_state={"docs": "documents"},
-        )
-        state = State(schema={"docs": {"type": list[Document]}}, data={"docs": docs})
-
-        args = _inject_state_args(tool=tool, llm_args={}, state=state)
-
-        # The injected list must be a deepcopy, not the live State list.
-        assert args["documents"] is not docs
-        assert args["documents"] == docs
 
     def test_inject_state_args_tool_mutation_does_not_leak_into_state(self):
         # A tool that mutates its argument in place must not change the value
