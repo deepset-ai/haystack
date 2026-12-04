@@ -113,7 +113,6 @@ class TestLinkContentFetcher:
             LinkContentFetcher(client_kwargs={"limits": httpx.Limits(max_connections=7)})._resolve_max_concurrency()
             == 7
         )
-        assert LinkContentFetcher(client_kwargs={"limits": {"max_connections": 5}})._resolve_max_concurrency() == 5
         assert (
             LinkContentFetcher(client_kwargs={"limits": httpx.Limits(max_connections=None)})._resolve_max_concurrency()
             is None

@@ -242,12 +242,7 @@ class LinkContentFetcher:
         :returns: The maximum number of concurrent fetches, or `None` if unbounded.
         """
         limits = self.client_kwargs.get("limits")
-        if isinstance(limits, httpx.Limits):
-            client_limit = limits.max_connections
-        elif isinstance(limits, dict):
-            client_limit = limits.get("max_connections", httpx.Limits().max_connections)
-        else:
-            client_limit = httpx.Limits().max_connections
+        client_limit = limits.max_connections if isinstance(limits, httpx.Limits) else httpx.Limits().max_connections
 
         if self.max_concurrency is None:
             return client_limit
