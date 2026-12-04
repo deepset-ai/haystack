@@ -312,6 +312,8 @@ __init__(
     extraction_kwargs: dict[str, Any] | None = None,
     store_full_path: bool = False,
     encoding: str | None = None,
+    *,
+    extract_metadata: bool = False
 ) -> None
 ```
 
@@ -327,6 +329,9 @@ Create an HTMLToDocument component.
 - **encoding** (<code>str | None</code>) – The encoding to use when decoding HTML files. If None (the default), Trafilatura detects the encoding.
   If detection produces incorrect characters, install `trafilatura[all]` for additional encoding detection
   support, or set this parameter if you know the encoding.
+- **extract_metadata** (<code>bool</code>) – If True, add available page metadata to `Document.meta` under `html_title`, `html_author`, `html_date`,
+  `html_description` and `html_sitename`. For these keys, values passed to `run(meta=...)` take precedence
+  over `ByteStream.meta`, and both take precedence over values extracted from the page.
 
 #### to_dict
 
