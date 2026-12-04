@@ -61,7 +61,7 @@
 | haystack/components/evaluators/document\_ndcg.py                           |       75 |        0 |    100% |           |
 | haystack/components/evaluators/document\_recall.py                         |       83 |        2 |     98% |   125-129 |
 | haystack/components/evaluators/faithfulness.py                             |       56 |        0 |    100% |           |
-| haystack/components/evaluators/llm\_evaluator.py                           |      171 |        1 |     99% |       268 |
+| haystack/components/evaluators/llm\_evaluator.py                           |      170 |        0 |    100% |           |
 | haystack/components/evaluators/sas\_evaluator.py                           |       64 |        4 |     94% |   190-200 |
 | haystack/components/extractors/\_\_init\_\_.py                             |        5 |        0 |    100% |           |
 | haystack/components/extractors/image/\_\_init\_\_.py                       |        5 |        0 |    100% |           |
@@ -152,7 +152,7 @@
 | haystack/core/pipeline/component\_checks.py                                |       66 |        0 |    100% |           |
 | haystack/core/pipeline/descriptions.py                                     |        6 |        0 |    100% |           |
 | haystack/core/pipeline/draw.py                                             |      193 |       15 |     92% |148, 151, 154, 156, 164, 168-175, 302, 312 |
-| haystack/core/pipeline/pipeline.py                                         |      328 |        9 |     97% |174, 181, 427, 568, 603, 966, 971, 1005, 1081 |
+| haystack/core/pipeline/pipeline.py                                         |      328 |       11 |     97% |174, 181, 427, 568, 603, 963-967, 971, 1005, 1081 |
 | haystack/core/pipeline/utils.py                                            |       74 |        1 |     99% |       215 |
 | haystack/core/serialization.py                                             |      129 |        6 |     95% |76, 100, 247, 334, 350-351 |
 | haystack/core/serialization\_security.py                                   |      135 |        0 |    100% |           |
@@ -279,7 +279,7 @@
 | haystack/utils/type\_serialization.py                                      |      144 |        6 |     96% |106, 108, 260-261, 269, 285 |
 | haystack/utils/url\_validation.py                                          |        4 |        0 |    100% |           |
 | haystack/version.py                                                        |        5 |        2 |     60% |      9-10 |
-| **TOTAL**                                                                  | **19171** |  **591** | **97%** |           |
+| **TOTAL**                                                                  | **19170** |  **592** | **97%** |           |
 
 
 ## Setup coverage badge
