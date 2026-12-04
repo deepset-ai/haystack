@@ -96,7 +96,7 @@
 | haystack/components/preprocessors/csv\_document\_splitter.py               |      108 |        4 |     96% |130, 133, 144-148 |
 | haystack/components/preprocessors/document\_cleaner.py                     |      130 |        1 |     99% |       109 |
 | haystack/components/preprocessors/document\_preprocessor.py                |       51 |        2 |     96% |  189, 229 |
-| haystack/components/preprocessors/document\_splitter.py                    |      280 |        1 |     99% |       214 |
+| haystack/components/preprocessors/document\_splitter.py                    |      291 |        1 |     99% |       217 |
 | haystack/components/preprocessors/embedding\_based\_document\_splitter.py  |      230 |       12 |     95% |300-301, 432, 484-496, 514, 531, 600-601 |
 | haystack/components/preprocessors/hierarchical\_document\_splitter.py      |       70 |        0 |    100% |           |
 | haystack/components/preprocessors/markdown\_header\_splitter.py            |      184 |        6 |     97% |293-294, 309-310, 374, 442 |
@@ -279,7 +279,7 @@
 | haystack/utils/type\_serialization.py                                      |      144 |        6 |     96% |106, 108, 260-261, 269, 285 |
 | haystack/utils/url\_validation.py                                          |        4 |        0 |    100% |           |
 | haystack/version.py                                                        |        5 |        2 |     60% |      9-10 |
-| **TOTAL**                                                                  | **19170** |  **592** | **97%** |           |
+| **TOTAL**                                                                  | **19181** |  **592** | **97%** |           |
 
 
 ## Setup coverage badge
