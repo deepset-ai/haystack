@@ -39,7 +39,7 @@ See the [component API reference](/reference/integrations-webrouter) for support
 
 ### Credentials
 
-The component disables automatic environment credential discovery (`use_environment=False`). Use `provider_keys` to explicitly select Haystack Secrets for API-key-only providers:
+The component uses API keys explicitly supplied through `provider_keys`. For example, to use Tavily, set `TAVILY_API_KEY` and reference it with a Haystack `Secret`:
 
 ```python
 from haystack.utils import Secret
@@ -51,11 +51,11 @@ fetcher = WebRouterFetcher(
 )
 ```
 
-Only the named Secrets resolve during warm-up. Providers needing additional constructor credentials or settings, such as Oxylabs username/password or Bright Data's zone, cannot be configured through this component. The API reference lists the supported configurations. Configuration failures raise `web_router.ConfigurationError` with guidance for `provider_keys`.
+Secrets are resolved during warm-up. `provider_keys` supports providers that can be configured with an API key alone. See the [API reference](/reference/integrations-webrouter) for supported providers.
 
 ## Usage
 
-Install the published integration (Python 3.11 or later, Haystack 3):
+Install the integration:
 
 ```shell
 pip install webrouter-haystack
@@ -69,34 +69,33 @@ This example needs no API key:
 from haystack_integrations.components.fetchers.webrouter import WebRouterFetcher
 
 fetcher = WebRouterFetcher()
-try:
-    result = fetcher.run(urls=["https://haystack.deepset.ai"])
-    for document in result["documents"]:
-        print(document.meta["url"])
-        print(document.content)
-    print(result["meta"]["failures"])
-finally:
-    fetcher.close()
+result = fetcher.run(urls=["https://haystack.deepset.ai"])
+for document in result["documents"]:
+    print(document.meta["url"])
+    print(document.content)
+print(result["meta"]["failures"])
 ```
 
-For a complete search-to-fetch pipeline, see the [WebRouterWebSearch example](../websearch/webrouterwebsearch.mdx#search-and-fetch-in-a-pipeline).
+Use `await fetcher.run_async(urls=...)` to fetch URLs from async code.
 
-### Asynchronous execution
+### In a pipeline
+
+To fetch pages found by a search, connect the `links` output of `WebRouterWebSearch` to the `urls` input of `WebRouterFetcher`.
 
 ```python
-import asyncio
-
+from haystack import Pipeline
 from haystack_integrations.components.fetchers.webrouter import WebRouterFetcher
+from haystack_integrations.components.websearch.webrouter import WebRouterWebSearch
 
+search = WebRouterWebSearch(top_k=1)
+fetcher = WebRouterFetcher()
+pipeline = Pipeline()
+pipeline.add_component("search", search)
+pipeline.add_component("fetcher", fetcher)
+pipeline.connect("search.links", "fetcher.urls")
 
-async def fetch():
-    fetcher = WebRouterFetcher()
-    try:
-        return await fetcher.run_async(urls=["https://haystack.deepset.ai"])
-    finally:
-        await fetcher.close_async()
-
-
-result = asyncio.run(fetch())
-print(result["documents"])
+result = pipeline.run(data={"search": {"query": "What is Haystack by deepset?"}})
+for document in result["fetcher"]["documents"]:
+    print(document.content)
+print(result["fetcher"]["meta"]["failures"])
 ```

@@ -37,7 +37,7 @@ See the [component API reference](/reference/integrations-webrouter) for support
 
 ### Credentials
 
-The component disables automatic environment credential discovery (`use_environment=False`). Setting a provider name does not select an environment key. To use a keyed provider, explicitly supply its Haystack `Secret` through `provider_keys`:
+The component uses API keys explicitly supplied through `provider_keys`. For example, to use Tavily, set `TAVILY_API_KEY` and reference it with a Haystack `Secret`:
 
 ```python
 from haystack.utils import Secret
@@ -49,11 +49,11 @@ search = WebRouterWebSearch(
 )
 ```
 
-Only the named Secrets resolve during warm-up. The mapping supports API-key-only configuration; providers requiring additional constructor credentials or endpoint settings are not exposed. The API reference lists the supported configurations. Missing or unsupported configuration raises `web_router.ConfigurationError` with guidance for `provider_keys`.
+Secrets are resolved during warm-up. `provider_keys` supports providers that can be configured with an API key alone. See the [API reference](/reference/integrations-webrouter) for supported providers.
 
 ## Usage
 
-Install the published integration (Python 3.11 or later, Haystack 3):
+Install the integration:
 
 ```shell
 pip install webrouter-haystack
@@ -67,16 +67,15 @@ This example needs no API key:
 from haystack_integrations.components.websearch.webrouter import WebRouterWebSearch
 
 search = WebRouterWebSearch(top_k=3)
-try:
-    result = search.run(query="What is Haystack by deepset?")
-    for document in result["documents"]:
-        print(document.meta["url"])
-        print(document.content)
-finally:
-    search.close()
+result = search.run(query="What is Haystack by deepset?")
+for document in result["documents"]:
+    print(document.meta["url"])
+    print(document.content)
 ```
 
-### Search and fetch in a pipeline
+Use `await search.run_async(query=...)` to search from async code.
+
+### In a pipeline
 
 Connect `links` to `WebRouterFetcher.urls` to fetch page content rather than use search snippets:
 
@@ -92,14 +91,8 @@ pipeline.add_component("search", search)
 pipeline.add_component("fetcher", fetcher)
 pipeline.connect("search.links", "fetcher.urls")
 
-try:
-    result = pipeline.run(data={"search": {"query": "What is Haystack by deepset?"}})
-    for document in result["fetcher"]["documents"]:
-        print(document.content)
-    print(result["fetcher"]["meta"]["failures"])
-finally:
-    search.close()
-    fetcher.close()
+result = pipeline.run(data={"search": {"query": "What is Haystack by deepset?"}})
+for document in result["fetcher"]["documents"]:
+    print(document.content)
+print(result["fetcher"]["meta"]["failures"])
 ```
-
-Both components provide native asynchronous execution with `run_async()`. When using that path, release the async client with `await close_async()`.
