@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import re
 from collections.abc import Callable
 from copy import deepcopy
 from typing import Any, Literal
@@ -21,7 +22,9 @@ with LazyImport("Run 'pip install tiktoken'") as tiktoken_imports:
 logger = logging.getLogger(__name__)
 
 # mapping of split by character, 'function' and 'sentence' don't split by character
-_CHARACTER_SPLIT_BY_MAPPING = {"page": "\f", "passage": "\n\n", "period": ".", "word": " ", "line": "\n"}
+_CHARACTER_SPLIT_BY_MAPPING = {"page": "\f", "period": ".", "word": " ", "line": "\n"}
+# Passages are separated by a blank line, which can use LF or CRLF line endings.
+_PASSAGE_DELIMITER = re.compile(r"\r?\n\r?\n")
 
 
 @component
@@ -79,7 +82,7 @@ class DocumentSplitter:
             - `word` for splitting by spaces (" ")
             - `period` for splitting by periods (".")
             - `page` for splitting by form feed ("\\f")
-            - `passage` for splitting by double line breaks ("\\n\\n")
+            - `passage` for splitting by double line breaks ("\\n\\n" or "\\r\\n\\r\\n")
             - `line` for splitting each line ("\\n")
             - `sentence` for splitting by NLTK sentence tokenizer
             - `token` for splitting by token count using tiktoken (requires `pip install tiktoken`)
@@ -321,11 +324,23 @@ class DocumentSplitter:
         )
 
     def _split_by_character(self, doc: Document) -> list[Document]:
-        split_at = _CHARACTER_SPLIT_BY_MAPPING[self.split_by]
-        units = doc.content.split(split_at)  # type: ignore[union-attr]
-        # Add the delimiter back to all units except the last one
-        for i in range(len(units) - 1):
-            units[i] += split_at
+        # run() has already checked that doc.content is a string.
+        content: str = doc.content  # type: ignore[assignment]
+        if self.split_by == "passage":
+            # Keep each matched delimiter (LF or CRLF blank line) attached to the unit before it
+            units = []
+            start = 0
+            for match in _PASSAGE_DELIMITER.finditer(content):
+                end = match.end()
+                units.append(content[start:end])
+                start = end
+            units.append(content[start:])
+        else:
+            split_at = _CHARACTER_SPLIT_BY_MAPPING[self.split_by]
+            units = content.split(split_at)
+            # Add the delimiter back to all units except the last one
+            for i in range(len(units) - 1):
+                units[i] += split_at
         text_splits, splits_pages, splits_start_idxs = self._concatenate_units(
             units, self.split_length, self.split_overlap, self.split_threshold
         )
