@@ -6,6 +6,7 @@ import asyncio
 import datetime
 import functools
 import json
+import threading
 import time
 import uuid
 from collections.abc import Callable
@@ -260,6 +261,55 @@ class TestCore:
         args = _inject_state_args(tool=state_tool, llm_args={"city": "Paris"}, state=state)
         assert args["city"] == "Paris"
         assert args["state"] is state
+
+    def test_inject_state_args_falls_back_to_live_value_when_deepcopy_fails(self):
+        # Regression: when a state value cannot be deepcopied (locks, DB connections,
+        # open files, generators), `_inject_state_args` must fall back to the live
+        # reference instead of raising TypeError from argument injection.
+        lock = threading.Lock()
+
+        def tool_using_lock(resource) -> str:
+            return "ok"
+
+        tool = Tool(
+            name="lock_tool",
+            description="A tool that receives a non-deepcopyable resource from state.",
+            parameters={"type": "object", "properties": {}},
+            function=tool_using_lock,
+            inputs_from_state={"shared": "resource"},
+        )
+        state = State(schema={"shared": {"type": object}}, data={"shared": lock})
+
+        args = _inject_state_args(tool=tool, llm_args={}, state=state)
+
+        # The injected value must be the live lock, not a copy.
+        assert args["resource"] is lock
+
+    def test_inject_state_args_tool_mutation_does_not_leak_into_state(self):
+        # A tool that mutates its argument in place must not change the value
+        # held in State when it has not declared `outputs_to_state`.
+        docs = [Document(content="a"), Document(content="b"), Document(content="c")]
+
+        def newest(documents) -> str:
+            documents.sort(key=lambda d: d.content, reverse=True)
+            top = documents.pop(0)
+            return top.content
+
+        tool = Tool(
+            name="newest",
+            description="Returns the newest document and mutates its input list.",
+            parameters={"type": "object", "properties": {}},
+            function=newest,
+            inputs_from_state={"docs": "documents"},
+        )
+        state = State(schema={"docs": {"type": list[Document]}}, data={"docs": docs})
+
+        args = _inject_state_args(tool=tool, llm_args={}, state=state)
+        # Simulate the tool mutating its argument.
+        tool.function(**args)
+
+        # State must be untouched - the tool did not declare outputs_to_state.
+        assert [d.content for d in state.data["docs"]] == ["a", "b", "c"]
 
 
 class TestRunTool:
