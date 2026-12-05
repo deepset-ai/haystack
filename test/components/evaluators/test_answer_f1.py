@@ -35,7 +35,7 @@ def test_pipeline_serialization_round_trip():
     pipeline = Pipeline()
     pipeline.add_component("evaluator", AnswerF1Evaluator(normalize=False))
     new_pipeline = Pipeline.loads(pipeline.dumps())
-    assert new_pipeline.get_component("evaluator").normalize is False
+    assert new_pipeline.to_dict() == pipeline.to_dict()
 
 
 def test_run_with_all_matching():
