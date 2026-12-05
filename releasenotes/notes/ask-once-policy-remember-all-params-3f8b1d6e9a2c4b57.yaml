@@ -1,0 +1,5 @@
+fixes:
+  - |
+    ``AskOncePolicy`` now remembers every confirmed set of parameters for a tool. Before, it kept only the last one,
+    so after confirming a tool call with parameters A and then with parameters B, a repeat call with A asked for
+    confirmation again.

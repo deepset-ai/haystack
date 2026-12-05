@@ -63,6 +63,20 @@ class TestAskOncePolicy:
         )
         assert policy.should_ask(addition_tool.name, addition_tool.description, params2) is True
 
+    def test_should_ask_remembers_all_confirmed_params(self, addition_tool):
+        policy = AskOncePolicy()
+        params1 = {"x": 1, "y": 2}
+        params2 = {"x": 3, "y": 4}
+        for params in (params1, params2):
+            policy.update_after_confirmation(
+                addition_tool.name,
+                addition_tool.description,
+                params,
+                ConfirmationUIResult(action="confirm", feedback=None),
+            )
+        assert policy.should_ask(addition_tool.name, addition_tool.description, params1) is False
+        assert policy.should_ask(addition_tool.name, addition_tool.description, params2) is False
+
     def test_to_dict(self):
         policy = AskOncePolicy()
         policy_dict = policy.to_dict()
