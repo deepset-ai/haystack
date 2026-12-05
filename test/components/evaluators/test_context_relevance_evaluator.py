@@ -101,6 +101,7 @@ class TestContextRelevanceEvaluator:
             chat_generator=chat_generator,
             examples=[{"inputs": {"questions": "What is football?"}, "outputs": {"score": 0}}],
             raise_on_failure=False,
+            max_workers=4,
             progress_bar=False,
         )
         data = component.to_dict()
@@ -111,6 +112,7 @@ class TestContextRelevanceEvaluator:
                 "examples": [{"inputs": {"questions": "What is football?"}, "outputs": {"score": 0}}],
                 "progress_bar": False,
                 "raise_on_failure": False,
+                "max_workers": 4,
             },
         }
 

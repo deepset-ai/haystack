@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import asyncio
 import logging
 from unittest.mock import AsyncMock, Mock
 
@@ -132,6 +133,19 @@ class TestLLMEvaluator:
                 examples=examples,
             )
 
+    def test_init_max_workers_must_be_positive(self, monkeypatch):
+        monkeypatch.setenv("OPENAI_API_KEY", "test-api-key")
+        with pytest.raises(ValueError, match="max_workers must be a positive integer"):
+            LLMEvaluator(
+                instructions="test-instruction",
+                inputs=[("predicted_answers", list[str])],
+                outputs=["score"],
+                examples=[
+                    {"inputs": {"predicted_answers": "Football is the most popular sport."}, "outputs": {"score": 0}}
+                ],
+                max_workers=0,
+            )
+
     def test_to_dict_default(self, monkeypatch):
         monkeypatch.setenv("OPENAI_API_KEY", "test-api-key")
         chat_generator = OpenAIChatGenerator(generation_kwargs={"response_format": {"type": "json_object"}, "seed": 42})
@@ -153,6 +167,7 @@ class TestLLMEvaluator:
                 "inputs": [["predicted_answers", "list[str]"]],
                 "outputs": ["score"],
                 "raise_on_failure": True,
+                "max_workers": 1,
                 "progress_bar": True,
                 "examples": [
                     {"inputs": {"predicted_answers": "Football is the most popular sport."}, "outputs": {"score": 0}}
@@ -169,6 +184,7 @@ class TestLLMEvaluator:
             inputs=[("predicted_answers", list[str])],
             outputs=["custom_score"],
             raise_on_failure=False,
+            max_workers=4,
             examples=[
                 {
                     "inputs": {"predicted_answers": "Damn, this is straight outta hell!!!"},
@@ -189,6 +205,7 @@ class TestLLMEvaluator:
                 "inputs": [["predicted_answers", "list[str]"]],
                 "outputs": ["custom_score"],
                 "raise_on_failure": False,
+                "max_workers": 4,
                 "progress_bar": True,
                 "examples": [
                     {
@@ -290,13 +307,17 @@ class TestLLMEvaluator:
         results = component.run(questions=["What is the capital of Germany?"], predicted_answers=["Berlin"])
         assert results == {"results": [{"score": 0.5}], "meta": [{}]}
 
-    def test_run_meta_aligned_with_results(self):
+    @pytest.mark.parametrize("max_workers", [1, 2])
+    def test_run_meta_aligned_with_results(self, max_workers):
+        def generate(messages):
+            if "failing answer" in messages[0].text:
+                raise RuntimeError("Generation failed")
+            if "answer without metadata" in messages[0].text:
+                return {"replies": [ChatMessage.from_assistant('{"score": 0}')]}
+            return {"replies": [ChatMessage.from_assistant('{"score": 1}', meta={"model": "test"})]}
+
         generator = Mock(spec=OpenAIChatGenerator)
-        generator.run.side_effect = [
-            RuntimeError("Generation failed"),
-            {"replies": [ChatMessage.from_assistant('{"score": 0}')]},
-            {"replies": [ChatMessage.from_assistant('{"score": 1}', meta={"model": "test"})]},
-        ]
+        generator.run.side_effect = generate
         component = LLMEvaluator(
             instructions="Score the answer.",
             inputs=[("answers", list[str])],
@@ -304,9 +325,10 @@ class TestLLMEvaluator:
             examples=[],
             chat_generator=generator,
             raise_on_failure=False,
+            max_workers=max_workers,
         )
 
-        result = component.run(answers=["a", "b", "c"])
+        result = component.run(answers=["failing answer", "answer without metadata", "answer with metadata"])
 
         assert result == {"results": [None, {"score": 0}, {"score": 1}], "meta": [{}, {}, {"model": "test"}]}
 
@@ -509,25 +531,33 @@ class TestLLMEvaluatorAsync:
         assert results == {"results": [{"score": 1}], "meta": [{}]}
 
     @pytest.mark.asyncio
-    async def test_run_async_meta_aligned_with_results(self):
+    async def test_run_async_respects_max_workers(self):
+        in_flight = 0
+        peak = 0
+
+        async def generate(messages):
+            nonlocal in_flight, peak
+            in_flight += 1
+            peak = max(peak, in_flight)
+            await asyncio.sleep(0)
+            in_flight -= 1
+            return {"replies": [ChatMessage.from_assistant('{"score": 1}')]}
+
         generator = Mock(spec=OpenAIChatGenerator)
-        generator.run_async.side_effect = [
-            RuntimeError("Generation failed"),
-            {"replies": [ChatMessage.from_assistant('{"score": 0}')]},
-            {"replies": [ChatMessage.from_assistant('{"score": 1}', meta={"model": "test"})]},
-        ]
-        component = LLMEvaluator(
+        generator.run_async.side_effect = generate
+        evaluator = LLMEvaluator(
             instructions="Score the answer.",
             inputs=[("answers", list[str])],
             outputs=["score"],
             examples=[],
             chat_generator=generator,
-            raise_on_failure=False,
+            max_workers=2,
         )
 
-        result = await component.run_async(answers=["a", "b", "c"])
+        await evaluator.run_async(answers=["first", "second", "third"])
 
-        assert result == {"results": [None, {"score": 0}, {"score": 1}], "meta": [{}, {}, {"model": "test"}]}
+        assert generator.run_async.await_count == 3
+        assert peak == 2
 
     @pytest.mark.asyncio
     async def test_run_async_fallback_to_thread_with_sync_generator(self, monkeypatch):

@@ -437,7 +437,7 @@ Initialize DocumentSplitter.
 - `word` for splitting by spaces (" ")
 - `period` for splitting by periods (".")
 - `page` for splitting by form feed ("\\f")
-- `passage` for splitting by double line breaks ("\\n\\n")
+- `passage` for splitting by double line breaks ("\\n\\n" or "\\r\\n\\r\\n")
 - `line` for splitting each line ("\\n")
 - `sentence` for splitting by NLTK sentence tokenizer
 - `token` for splitting by token count using tiktoken (requires `pip install tiktoken`)

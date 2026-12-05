@@ -4,12 +4,12 @@
 
 import asyncio
 import json
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, get_origin
 
 from tqdm import tqdm
-from tqdm.asyncio import tqdm as async_tqdm
 
-from haystack import component, default_from_dict, default_to_dict, logging
+from haystack import component, default_from_dict, default_to_dict, logging, tracing
 from haystack.components.builders import PromptBuilder
 from haystack.components.generators.chat.openai import OpenAIChatGenerator
 from haystack.components.generators.chat.types import ChatGenerator
@@ -17,6 +17,7 @@ from haystack.components.generators.utils import _trace_chat_generator_run
 from haystack.core.serialization import component_to_dict
 from haystack.dataclasses.chat_message import ChatMessage
 from haystack.utils import deserialize_chatgenerator_inplace, deserialize_type, serialize_type
+from haystack.utils.async_utils import _execute_component_async, _gather_tasks_with_cancel
 from haystack.utils.misc import _parse_dict_from_json
 
 logger = logging.getLogger(__name__)
@@ -64,6 +65,7 @@ class LLMEvaluator:
         *,
         raise_on_failure: bool = True,
         chat_generator: ChatGenerator | None = None,
+        max_workers: int = 1,
     ) -> None:
         """
         Creates an instance of LLMEvaluator.
@@ -93,7 +95,14 @@ class LLMEvaluator:
             In order for the component to work, the LLM should be configured to return a JSON object. For example,
             when using the OpenAIChatGenerator, you should pass `{"response_format": {"type": "json_object"}}` in the
             `generation_kwargs`.
+        :param max_workers:
+            Maximum number of concurrent chat generator calls in `run` and `run_async`. Must be at least 1.
+            Defaults to 1, which evaluates inputs sequentially.
         """
+        if max_workers < 1:
+            msg = f"max_workers must be a positive integer, got {max_workers}."
+            raise ValueError(msg)
+
         self.validate_init_parameters(inputs, outputs, examples)
         component.set_input_types(self, **dict(inputs))
 
@@ -103,6 +112,7 @@ class LLMEvaluator:
         self.outputs = outputs
         self.examples = examples
         self.progress_bar = progress_bar
+        self.max_workers = max_workers
 
         template = self.prepare_template()
         self.builder = PromptBuilder(template=template)
@@ -224,6 +234,36 @@ class LLMEvaluator:
             )
             return None
 
+    def _generation_failure(self, prompt: dict[str, Any], error: Exception) -> tuple[None, dict[str, Any]]:
+        """Raise on generation failure or return an empty result and metadata for this input."""
+        if self.raise_on_failure:
+            raise ValueError(f"Error while generating response for prompt: {prompt}. Error: {error}") from error
+        logger.warning(
+            "{component} failed during chat generation for prompt: {prompt}. Setting the result for this "
+            "input to None. Error: {error}",
+            component=type(self).__name__,
+            prompt=prompt,
+            error=error,
+        )
+        return None, {}
+
+    def _collect_results(self, outcomes: list[tuple[dict[str, Any] | None, dict[str, Any]]]) -> dict[str, Any]:
+        """Collect results and metadata in input order and log the number of failed evaluations."""
+        results = []
+        metadata = []
+        for result, meta in outcomes:
+            results.append(result)
+            metadata.append(meta)
+        errors = results.count(None)
+        if errors:
+            logger.warning(
+                "{component} failed for {errors} out of {total} inputs. The results for these inputs are None.",
+                component=type(self).__name__,
+                errors=errors,
+                total=len(results),
+            )
+        return {"results": results, "meta": metadata}
+
     @component.output_types(results=list[dict[str, Any]], meta=list[dict[str, Any]])
     def run(self, **inputs: Any) -> dict[str, Any]:
         """
@@ -250,58 +290,42 @@ class LLMEvaluator:
 
         # inputs is a dictionary with keys being input names and values being a list of input values
         # We need to iterate through the lists in parallel for all keys of the dictionary
-        input_names, values = inputs.keys(), list(zip(*inputs.values(), strict=True))
-        list_of_input_names_to_values = [dict(zip(input_names, v, strict=True)) for v in values]
+        input_rows = [dict(zip(inputs, row, strict=True)) for row in zip(*inputs.values(), strict=True)]
 
-        results: list[dict[str, Any] | None] = []
-        metadata: list[dict[str, Any]] = []
-        errors = 0
-        for input_names_to_values in tqdm(list_of_input_names_to_values, disable=not self.progress_bar):
+        # Capture the current span so worker threads nest generator spans under the component span.
+        parent_span = tracing.tracer.current_span()
+
+        def _evaluate(input_names_to_values: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, Any]]:
             prompt = self.builder.run(**input_names_to_values)
             messages = [ChatMessage.from_user(prompt["prompt"])]
             try:
-                with _trace_chat_generator_run(self._chat_generator, {"messages": messages}) as span:
+                with _trace_chat_generator_run(
+                    self._chat_generator, {"messages": messages}, parent_span=parent_span
+                ) as span:
                     result = self._chat_generator.run(messages=messages)
                     span.set_content_tag("haystack.component.output", result)
             except Exception as e:
-                if self.raise_on_failure:
-                    raise ValueError(f"Error while generating response for prompt: {prompt}. Error: {e}") from e
-                logger.warning(
-                    "{component} failed during chat generation for prompt: {prompt}. Setting the result for this "
-                    "input to None. Error: {e}",
-                    component=type(self).__name__,
-                    prompt=prompt,
-                    e=e,
-                )
-                results.append(None)
-                metadata.append({})
-                errors += 1
-                continue
+                return self._generation_failure(prompt=prompt, error=e)
 
             # the reply has no text, for example when the model refuses or the content is filtered
             parsed_result = self._parse_reply(result["replies"][0].text or "")
-            if parsed_result is None:
-                results.append(None)
-                errors += 1
-            else:
-                results.append(parsed_result)
+            return parsed_result, result["replies"][0].meta or {}
 
-            metadata.append(result["replies"][0].meta or {})
+        if self.max_workers == 1:
+            outcomes = [_evaluate(item) for item in tqdm(input_rows, disable=not self.progress_bar)]
+        else:
+            with ThreadPoolExecutor(max_workers=self.max_workers) as executor:
+                evaluations = executor.map(_evaluate, input_rows)
+                outcomes = list(tqdm(evaluations, total=len(input_rows), disable=not self.progress_bar))
 
-        if errors > 0:
-            logger.warning(
-                "{component} failed for {errors} out of {total} inputs. The results for these inputs are None.",
-                component=type(self).__name__,
-                errors=errors,
-                total=len(list_of_input_names_to_values),
-            )
-
-        return {"results": results, "meta": metadata}
+        return self._collect_results(outcomes)
 
     @component.output_types(results=list[dict[str, Any]], meta=list[dict[str, Any]])
     async def run_async(self, **inputs: Any) -> dict[str, Any]:
         """
-        Run the LLM evaluator asynchronously
+        Run the LLM evaluator asynchronously.
+
+        Up to `max_workers` chat generator calls run concurrently, and results keep the input order.
 
         :param inputs:
             The input values to evaluate. The keys are the input names and the values are lists of input values.
@@ -313,8 +337,6 @@ class LLMEvaluator:
             `meta` is a list in the same order as `results`. Each entry contains
             the chat generator's reply metadata, or an empty dictionary if the call failed or the reply had no
             metadata.
-        :raises TypeError:
-            If the chat generator does not support async execution.
         :raises ValueError:
             If the received inputs are missing, are not lists, have different lengths, or are empty lists.
             If `raise_on_failure` is set to True, also if the output is not a valid JSON or doesn't contain the
@@ -327,63 +349,39 @@ class LLMEvaluator:
 
         # inputs is a dictionary with keys being input names and values being a list of input values
         # We need to iterate through the lists in parallel for all keys of the dictionary
-        input_names, values = inputs.keys(), list(zip(*inputs.values(), strict=True))
-        list_of_input_names_to_values = [dict(zip(input_names, v, strict=True)) for v in values]
+        input_rows = [dict(zip(inputs, row, strict=True)) for row in zip(*inputs.values(), strict=True)]
 
-        results: list[dict[str, Any] | None] = []
-        metadata: list[dict[str, Any]] = []
-        errors = 0
+        semaphore = asyncio.Semaphore(self.max_workers)
+        # The concurrent tasks run in copied contexts: capture the current span here so each generator span nests
+        # under the component span.
+        parent_span = tracing.tracer.current_span()
 
-        generator_has_async = hasattr(self._chat_generator, "run_async")
-        for input_names_to_values in async_tqdm(list_of_input_names_to_values, disable=not self.progress_bar):
-            prompt = self.builder.run(**input_names_to_values)
-            messages = [ChatMessage.from_user(prompt["prompt"])]
-            try:
-                with _trace_chat_generator_run(self._chat_generator, {"messages": messages}) as span:
-                    if generator_has_async:
-                        result = await self._chat_generator.run_async(messages=messages)  # type: ignore[attr-defined]
-                    else:
-                        logger.debug(
-                            "{generator_type} does not implement 'run_async'."
-                            " Running the synchronous 'run' method in a thread to avoid blocking the event loop.",
-                            generator_type=type(self._chat_generator).__name__,
-                        )
-                        result = await asyncio.to_thread(self._chat_generator.run, messages=messages)
-                    span.set_content_tag("haystack.component.output", result)
-            except Exception as e:
-                if self.raise_on_failure:
-                    raise ValueError(f"Error while generating response for prompt: {prompt}. Error: {e}") from e
-                logger.warning(
-                    "{component} failed during chat generation for prompt: {prompt}. Setting the result for this "
-                    "input to None. Error: {e}",
-                    component=type(self).__name__,
-                    prompt=prompt,
-                    e=e,
-                )
-                results.append(None)
-                metadata.append({})
-                errors += 1
-                continue
+        async def _evaluate(input_names_to_values: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+            async with semaphore:
+                prompt = self.builder.run(**input_names_to_values)
+                messages = [ChatMessage.from_user(prompt["prompt"])]
+                try:
+                    with _trace_chat_generator_run(
+                        self._chat_generator, {"messages": messages}, parent_span=parent_span
+                    ) as span:
+                        result = await _execute_component_async(self._chat_generator, messages=messages)
+                        span.set_content_tag("haystack.component.output", result)
+                except Exception as e:
+                    return self._generation_failure(prompt=prompt, error=e)
 
             # the reply has no text, for example when the model refuses or the content is filtered
-            parsed_result = self._parse_reply(result["replies"][0].text or "")
-            if parsed_result is None:
-                results.append(None)
-                errors += 1
-            else:
-                results.append(parsed_result)
+            return self._parse_reply(result["replies"][0].text or ""), result["replies"][0].meta or {}
 
-            metadata.append(result["replies"][0].meta or {})
+        if self.max_workers == 1:
+            outcomes = [await _evaluate(item) for item in tqdm(input_rows, disable=not self.progress_bar)]
+        else:
+            with tqdm(total=len(input_rows), disable=not self.progress_bar) as progress:
+                tasks = [asyncio.create_task(_evaluate(item)) for item in input_rows]
+                for task in tasks:
+                    task.add_done_callback(lambda _: progress.update())
+                outcomes = await _gather_tasks_with_cancel(tasks)
 
-        if errors > 0:
-            logger.warning(
-                "{component} failed for {errors} out of {total} inputs. The results for these inputs are None.",
-                component=type(self).__name__,
-                errors=errors,
-                total=len(list_of_input_names_to_values),
-            )
-
-        return {"results": results, "meta": metadata}
+        return self._collect_results(outcomes)
 
     def prepare_template(self) -> str:
         """
@@ -451,6 +449,7 @@ class LLMEvaluator:
             chat_generator=component_to_dict(obj=self._chat_generator, name="chat_generator"),
             progress_bar=self.progress_bar,
             raise_on_failure=self.raise_on_failure,
+            max_workers=self.max_workers,
         )
 
     @classmethod

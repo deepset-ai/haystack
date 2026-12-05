@@ -132,6 +132,8 @@ __init__(
     progress_bar: bool = True,
     raise_on_failure: bool = True,
     chat_generator: ChatGenerator | None = None,
+    *,
+    max_workers: int = 1
 ) -> None
 ```
 
@@ -166,6 +168,8 @@ If no LLM is specified using the `chat_generator` parameter, the component will 
   In order for the component to work, the LLM should be configured to return a JSON object. For example,
   when using the OpenAIChatGenerator, you should pass `{"response_format": {"type": "json_object"}}` in the
   `generation_kwargs`.
+- **max_workers** (<code>int</code>) – Maximum number of concurrent chat generator calls in `run` and `run_async`. Must be at least 1.
+  Defaults to 1, which evaluates inputs sequentially.
 
 #### run
 
@@ -759,6 +763,8 @@ __init__(
     progress_bar: bool = True,
     raise_on_failure: bool = True,
     chat_generator: ChatGenerator | None = None,
+    *,
+    max_workers: int = 1
 ) -> None
 ```
 
@@ -796,6 +802,8 @@ If no LLM is specified using the `chat_generator` parameter, the component will 
   In order for the component to work, the LLM should be configured to return a JSON object. For example,
   when using the OpenAIChatGenerator, you should pass `{"response_format": {"type": "json_object"}}` in the
   `generation_kwargs`.
+- **max_workers** (<code>int</code>) – Maximum number of concurrent chat generator calls in `run` and `run_async`. Must be at least 1.
+  Defaults to 1, which evaluates inputs sequentially.
 
 #### run
 
@@ -917,7 +925,8 @@ __init__(
     progress_bar: bool = True,
     *,
     raise_on_failure: bool = True,
-    chat_generator: ChatGenerator | None = None
+    chat_generator: ChatGenerator | None = None,
+    max_workers: int = 1
 ) -> None
 ```
 
@@ -943,6 +952,8 @@ If no LLM is specified using the `chat_generator` parameter, the component will 
   In order for the component to work, the LLM should be configured to return a JSON object. For example,
   when using the OpenAIChatGenerator, you should pass `{"response_format": {"type": "json_object"}}` in the
   `generation_kwargs`.
+- **max_workers** (<code>int</code>) – Maximum number of concurrent chat generator calls in `run` and `run_async`. Must be at least 1.
+  Defaults to 1, which evaluates inputs sequentially.
 
 #### warm_up
 
@@ -1035,7 +1046,9 @@ Run the LLM evaluator.
 run_async(**inputs: Any) -> dict[str, Any]
 ```
 
-Run the LLM evaluator asynchronously
+Run the LLM evaluator asynchronously.
+
+Up to `max_workers` chat generator calls run concurrently, and results keep the input order.
 
 **Parameters:**
 
@@ -1053,7 +1066,6 @@ Run the LLM evaluator asynchronously
 
 **Raises:**
 
-- <code>TypeError</code> – If the chat generator does not support async execution.
 - <code>ValueError</code> – If the received inputs are missing, are not lists, have different lengths, or are empty lists.
   If `raise_on_failure` is set to True, also if the output is not a valid JSON or doesn't contain the
   expected keys.
