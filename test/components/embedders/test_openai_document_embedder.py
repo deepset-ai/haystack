@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import asyncio
 import contextlib
 import os
 import re
@@ -9,6 +10,8 @@ from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import pytest
 from openai import APIError
+from openai.types import CreateEmbeddingResponse, Embedding
+from openai.types.create_embedding_response import Usage
 
 import haystack.components.embedders.openai_document_embedder as openai_document_embedder_module
 from haystack import Document
@@ -78,6 +81,21 @@ class TestOpenAIDocumentEmbedder:
         with pytest.raises(ValueError, match="batch_size must be a positive integer, but got 0"):
             OpenAIDocumentEmbedder.from_dict(data)
 
+    @pytest.mark.parametrize("concurrency_limit", [0, -1, 2.0, None])
+    def test_init_invalid_concurrency_limit(self, concurrency_limit):
+        with pytest.raises(
+            ValueError, match=re.escape(f"concurrency_limit must be a positive integer, but got {concurrency_limit!r}")
+        ):
+            OpenAIDocumentEmbedder(api_key=Secret.from_token("fake-api-key"), concurrency_limit=concurrency_limit)
+
+    def test_from_dict_without_concurrency_limit_defaults_to_sequential(self, monkeypatch):
+        # pipelines serialized before concurrency_limit existed keep the sequential behavior
+        monkeypatch.setenv("OPENAI_API_KEY", "fake-api-key")
+        data = OpenAIDocumentEmbedder(concurrency_limit=4).to_dict()
+        assert OpenAIDocumentEmbedder.from_dict(data).concurrency_limit == 4
+        del data["init_parameters"]["concurrency_limit"]
+        assert OpenAIDocumentEmbedder.from_dict(data).concurrency_limit == 1
+
     def test_init_with_parameters_and_env_vars(self, monkeypatch):
         monkeypatch.setenv("OPENAI_TIMEOUT", "100")
         monkeypatch.setenv("OPENAI_MAX_RETRIES", "10")
@@ -128,6 +146,7 @@ class TestOpenAIDocumentEmbedder:
                 "timeout": None,
                 "max_retries": None,
                 "raise_on_failure": False,
+                "concurrency_limit": 1,
             },
         }
 
@@ -147,6 +166,7 @@ class TestOpenAIDocumentEmbedder:
             timeout=10.0,
             max_retries=2,
             raise_on_failure=True,
+            concurrency_limit=4,
         )
         data = component.to_dict()
         assert data == {
@@ -167,6 +187,7 @@ class TestOpenAIDocumentEmbedder:
                 "timeout": 10.0,
                 "max_retries": 2,
                 "raise_on_failure": True,
+                "concurrency_limit": 4,
             },
         }
 
@@ -327,6 +348,81 @@ class TestOpenAIDocumentEmbedder:
         assert mock_create.call_count == 1
         assert mock_create.call_args.kwargs["encoding_format"] == "float"
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("concurrency_limit", [1, 3])
+    async def test_run_async_bounds_concurrent_requests_and_keeps_order(self, concurrency_limit):
+        embedder = OpenAIDocumentEmbedder(
+            api_key=Secret.from_token("fake_api_key"),
+            batch_size=2,
+            progress_bar=False,
+            concurrency_limit=concurrency_limit,
+        )
+        await embedder.warm_up_async()
+        assert embedder.async_client is not None
+        docs = [Document(content=f"doc {i}") for i in range(12)]
+        state = {"in_flight": 0, "peak": 0, "calls": 0}
+
+        async def fake_create(**kwargs):
+            call_index = state["calls"]
+            state["calls"] += 1
+            state["in_flight"] += 1
+            state["peak"] = max(state["peak"], state["in_flight"])
+            # later requests finish first, so results arrive out of order when running concurrently
+            await asyncio.sleep(0.01 * (6 - call_index))
+            state["in_flight"] -= 1
+            return _embedding_response([[float(text.split()[-1])] for text in kwargs["input"]])
+
+        with patch.object(embedder.async_client.embeddings, "create", new=fake_create):
+            result = await embedder.run_async(documents=docs)
+
+        assert state["calls"] == 6
+        assert state["peak"] == concurrency_limit
+        assert [doc.embedding for doc in result["documents"]] == [[float(i)] for i in range(12)]
+        assert result["meta"] == {"model": "text-embedding-3-small", "usage": {"prompt_tokens": 12, "total_tokens": 12}}
+
+    @pytest.mark.asyncio
+    async def test_run_async_concurrent_failure_leaves_other_batches_embedded(self, caplog):
+        embedder = OpenAIDocumentEmbedder(
+            api_key=Secret.from_token("fake_api_key"), batch_size=1, progress_bar=False, concurrency_limit=3
+        )
+        await embedder.warm_up_async()
+        assert embedder.async_client is not None
+        docs = [Document(content=f"doc {i}") for i in range(3)]
+
+        async def fake_create(**kwargs):
+            if kwargs["input"] == ["doc 1"]:
+                raise APIError(message="Mocked error", request=Mock(headers={}), body=None)
+            return _embedding_response([[1.0]])
+
+        with patch.object(embedder.async_client.embeddings, "create", new=fake_create):
+            result = await embedder.run_async(documents=docs)
+
+        assert [doc.embedding for doc in result["documents"]] == [[1.0], None, [1.0]]
+        assert result["meta"]["usage"] == {"prompt_tokens": 2, "total_tokens": 2}
+        assert "Failed embedding of documents" in caplog.text
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("concurrency_limit", [1, 2])
+    async def test_run_async_raise_on_failure_stops_queued_batches(self, concurrency_limit):
+        embedder = OpenAIDocumentEmbedder(
+            api_key=Secret.from_token("fake_api_key"),
+            batch_size=1,
+            progress_bar=False,
+            raise_on_failure=True,
+            concurrency_limit=concurrency_limit,
+        )
+        await embedder.warm_up_async()
+        assert embedder.async_client is not None
+        docs = [Document(content=f"doc {i}") for i in range(4)]
+        mock_create = AsyncMock(side_effect=APIError(message="Mocked error", request=Mock(headers={}), body=None))
+
+        with patch.object(embedder.async_client.embeddings, "create", new=mock_create):
+            with pytest.raises(APIError, match="Mocked error"):
+                await embedder.run_async(documents=docs)
+
+        # the batches queued behind the failing one are never sent
+        assert mock_create.call_count == 1
+
     @pytest.mark.skipif(os.environ.get("OPENAI_API_KEY", "") == "", reason="OPENAI_API_KEY is not set")
     @pytest.mark.integration
     def test_run(self):
@@ -484,3 +580,12 @@ class TestComponentLifecycle:
 
         await embedder.close_async()
         assert embedder.async_client is None
+
+
+def _embedding_response(embeddings: list[list[float]]) -> CreateEmbeddingResponse:
+    return CreateEmbeddingResponse(
+        data=[Embedding(embedding=e, index=i, object="embedding") for i, e in enumerate(embeddings)],
+        model="text-embedding-3-small",
+        object="list",
+        usage=Usage(prompt_tokens=len(embeddings), total_tokens=len(embeddings)),
+    )

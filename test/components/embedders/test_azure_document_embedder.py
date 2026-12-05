@@ -49,6 +49,14 @@ class TestAzureOpenAIDocumentEmbedder:
                 batch_size=batch_size,
             )
 
+    def test_init_invalid_concurrency_limit(self):
+        with pytest.raises(ValueError, match="concurrency_limit must be a positive integer, but got 0"):
+            AzureOpenAIDocumentEmbedder(
+                azure_endpoint="https://example-resource.azure.openai.com/",
+                api_key=Secret.from_token("fake-api-key"),
+                concurrency_limit=0,
+            )
+
     def test_from_dict_invalid_batch_size(self, monkeypatch):
         monkeypatch.setenv("AZURE_OPENAI_API_KEY", "fake-api-key")
         data = AzureOpenAIDocumentEmbedder(azure_endpoint="https://example-resource.azure.openai.com/").to_dict()
@@ -104,6 +112,7 @@ class TestAzureOpenAIDocumentEmbedder:
                 "azure_ad_token_provider": None,
                 "http_client_kwargs": None,
                 "raise_on_failure": False,
+                "concurrency_limit": 1,
             },
         }
 
@@ -122,6 +131,7 @@ class TestAzureOpenAIDocumentEmbedder:
             azure_ad_token_provider=default_azure_ad_token_provider,
             http_client_kwargs={"proxy": "http://example.com:3128", "verify": False},
             raise_on_failure=True,
+            concurrency_limit=4,
         )
         data = component.to_dict()
         assert data == {
@@ -146,6 +156,7 @@ class TestAzureOpenAIDocumentEmbedder:
                 "azure_ad_token_provider": "haystack.utils.azure.default_azure_ad_token_provider",
                 "http_client_kwargs": {"proxy": "http://example.com:3128", "verify": False},
                 "raise_on_failure": True,
+                "concurrency_limit": 4,
             },
         }
 
@@ -187,6 +198,7 @@ class TestAzureOpenAIDocumentEmbedder:
         assert component.azure_ad_token_provider is None
         assert component.http_client_kwargs is None
         assert component.raise_on_failure is False
+        assert component.concurrency_limit == 1
 
     def test_from_dict_with_parameters(self, monkeypatch):
         monkeypatch.setenv("AZURE_OPENAI_API_KEY", "fake-api-key")
@@ -212,6 +224,7 @@ class TestAzureOpenAIDocumentEmbedder:
                 "azure_ad_token_provider": "haystack.utils.azure.default_azure_ad_token_provider",
                 "http_client_kwargs": {"proxy": "http://example.com:3128", "verify": False},
                 "raise_on_failure": True,
+                "concurrency_limit": 4,
             },
         }
         component = AzureOpenAIDocumentEmbedder.from_dict(data)
@@ -226,6 +239,7 @@ class TestAzureOpenAIDocumentEmbedder:
         assert component.azure_ad_token_provider is not None
         assert component.http_client_kwargs == {"proxy": "http://example.com:3128", "verify": False}
         assert component.raise_on_failure is True
+        assert component.concurrency_limit == 4
 
     def test_embed_batch_handles_exceptions_gracefully(self, caplog):
         embedder = AzureOpenAIDocumentEmbedder(
