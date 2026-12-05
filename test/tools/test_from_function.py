@@ -737,3 +737,46 @@ class TestToolDecoratorExport:
         env = {**os.environ, "PYTHON_LAZY_IMPORTS": lazy_imports_mode}
         result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False, env=env)
         assert result.returncode == 0, result.stderr
+
+
+def positional_only(query: str, /) -> str:
+    return query
+
+
+def positional_only_with_default(query: str = "haystack", /) -> str:
+    return query
+
+
+async def async_positional_only(query: str, /) -> str:
+    return query
+
+
+async def async_positional_only_with_default(query: str = "haystack", /) -> str:
+    return query
+
+
+@pytest.mark.parametrize(
+    "function",
+    [positional_only, positional_only_with_default, async_positional_only, async_positional_only_with_default],
+)
+def test_from_function_rejects_positional_only_parameters(function):
+    with pytest.raises(ValueError, match="parameter 'query' is positional-only"):
+        create_tool_from_function(function=function)
+
+
+def test_tool_decorator_rejects_positional_only_parameters():
+    def search(query: str, /) -> str:
+        return query
+
+    with pytest.raises(ValueError, match="Function 'search': parameter 'query' is positional-only"):
+        tool(search)
+
+
+def test_from_function_accepts_bound_method_with_positional_only_self():
+    class Searcher:
+        def search(self, /, query: str) -> str:
+            return query
+
+    search_tool = create_tool_from_function(function=Searcher().search)
+
+    assert search_tool.invoke(query="haystack") == "haystack"
