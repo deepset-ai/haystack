@@ -59,6 +59,7 @@ class AzureOpenAIDocumentEmbedder(OpenAIDocumentEmbedder):
         azure_ad_token_provider: AzureADTokenProvider | None = None,
         http_client_kwargs: dict[str, Any] | None = None,
         raise_on_failure: bool = False,
+        concurrency_limit: int = 1,
     ) -> None:
         """
         Creates an AzureOpenAIDocumentEmbedder component.
@@ -114,12 +115,18 @@ class AzureOpenAIDocumentEmbedder(OpenAIDocumentEmbedder):
         :param raise_on_failure:
             Whether to raise an exception if the embedding request fails. If `False`, the component will log the error
             and continue processing the remaining documents. If `True`, it will raise an exception on failure.
+        :param concurrency_limit:
+            Maximum number of embedding requests that `run_async` sends concurrently. Must be a positive integer.
+            Defaults to 1, which sends the batches one after another. `run` always sends them sequentially.
+            Higher values can hit the provider's rate limits sooner. `timeout` and `max_retries` apply to each request.
         :raises ValueError:
-            If `batch_size` is not a positive integer, if no Azure endpoint is provided, or if neither
-            `api_key` nor `azure_ad_token` is provided.
+            If `batch_size` or `concurrency_limit` is not a positive integer, if no Azure endpoint is provided, or
+            if neither `api_key` nor `azure_ad_token` is provided.
         """
         if not isinstance(batch_size, int) or batch_size < 1:
             raise ValueError(f"batch_size must be a positive integer, but got {batch_size!r}")
+        if not isinstance(concurrency_limit, int) or concurrency_limit < 1:
+            raise ValueError(f"concurrency_limit must be a positive integer, but got {concurrency_limit!r}")
         # We intentionally do not call super().__init__ here because we only need to instantiate the client to interact
         # with the API.
 
@@ -151,6 +158,7 @@ class AzureOpenAIDocumentEmbedder(OpenAIDocumentEmbedder):
         self.azure_ad_token_provider = azure_ad_token_provider
         self.http_client_kwargs = http_client_kwargs
         self.raise_on_failure = raise_on_failure
+        self.concurrency_limit = concurrency_limit
 
         self.client: AzureOpenAI | None = None
         self.async_client: AsyncAzureOpenAI | None = None
@@ -247,6 +255,7 @@ class AzureOpenAIDocumentEmbedder(OpenAIDocumentEmbedder):
             azure_ad_token_provider=azure_ad_token_provider_name,
             http_client_kwargs=self.http_client_kwargs,
             raise_on_failure=self.raise_on_failure,
+            concurrency_limit=self.concurrency_limit,
         )
 
     @classmethod
