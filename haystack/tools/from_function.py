@@ -153,8 +153,9 @@ def create_tool_from_function(
 
         if param.kind is inspect.Parameter.POSITIONAL_ONLY:
             raise ValueError(
-                f"Function '{function.__name__}': parameter '{param_name}' is positional-only. "
-                "Tool arguments are passed by keyword."
+                f"Function '{function.__name__}': parameter '{param_name}' is positional-only, but Tool arguments "
+                "are passed by keyword. Remove the `/` from the signature or wrap the function in one that accepts "
+                "keyword arguments."
             )
 
         annotation = param_types[param_name]
