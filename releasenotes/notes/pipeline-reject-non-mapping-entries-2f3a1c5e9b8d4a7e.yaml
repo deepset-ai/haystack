@@ -1,0 +1,10 @@
+---
+fixes:
+  - |
+    ``Pipeline.from_dict`` and ``Pipeline.loads`` now raise a ``DeserializationError`` instead of a
+    raw ``TypeError``/``AttributeError`` when an individual ``components`` entry or a ``connections``
+    entry is not a mapping (for example a scalar, ``None`` or a list). Previously only the top-level
+    document and the ``components`` container were type-checked (see :pull:`13739`); a malformed
+    component or connection entry slipped past the ``"type" not in ...`` / ``"sender" not in ...``
+    guards — which use ``in`` — and surfaced as an uncaught low-level exception instead of the
+    expected ``DeserializationError``.

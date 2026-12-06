@@ -1959,6 +1959,44 @@ class TestPipelineBaseFromDict:
         with pytest.raises(DeserializationError, match="Pipeline 'components' must be a dictionary"):
             PipelineBase.loads(payload)
 
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            # component entry is a scalar whose substring contains "type" -- without the fix the
+            # "Missing 'type'" guard is skipped (substring, not key lookup) and a raw TypeError
+            # leaks from component_data["type"] below.
+            "components:\n  evil: type",
+            # component entry is a scalar without "type" -- the guard raises a PipelineError
+            # today, but only by accident of `in` on a str; lock it to DeserializationError.
+            "components:\n  evil: noype",
+            # component entry is a non-iterable scalar
+            "components:\n  evil: 5",
+            # component entry is None
+            "components:\n  evil: null",
+            # component entry is a list (iterable, but not a mapping)
+            "components:\n  evil:\n    - a\n    - b",
+        ],
+    )
+    def test_pipeline_loads_rejects_non_mapping_component_entry(self, payload):
+        with pytest.raises(DeserializationError, match="must be a dictionary"):
+            PipelineBase.loads(payload)
+
+    @pytest.mark.parametrize("payload", ["connections:\n  - x", "connections:\n  - null", "connections:\n  - 5"])
+    def test_pipeline_loads_rejects_non_mapping_connection_entry(self, payload):
+        with pytest.raises(DeserializationError, match="connection must be a dictionary"):
+            PipelineBase.loads(payload)
+
+    def test_from_dict_rejects_non_mapping_component_entry(self):
+        # from_dict takes a Python dict, so we can pass non-mapping values directly.
+        data = {"components": {"evil": "type"}, "connections": []}
+        with pytest.raises(DeserializationError, match="Component 'evil' must be a dictionary"):
+            PipelineBase.from_dict(data)
+
+    def test_from_dict_rejects_non_mapping_connection_entry(self):
+        data = {"components": {}, "connections": ["x"]}
+        with pytest.raises(DeserializationError, match="connection must be a dictionary"):
+            PipelineBase.from_dict(data)
+
     def test_from_dict_with_components_instances(self):
         add_two = AddFixedValue(add=2)
         add_default = AddFixedValue()

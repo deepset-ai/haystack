@@ -251,6 +251,18 @@ class PipelineBase:  # noqa: PLW1641
                 # Reuse an instance
                 instance = components_to_reuse[name]
             else:
+                # Each component entry must be a mapping with a "type" key. Without this guard a
+                # non-mapping value (e.g. a scalar, list, or None) leaks a raw ``TypeError`` /
+                # ``AttributeError`` from the ``"type" not in component_data`` and
+                # ``component_data["type"]`` accesses below: ``in`` falls back to
+                # substring/iteration semantics on a string and to a TypeError on a non-iterable,
+                # so the "Missing 'type'" guard that is meant to raise a ``PipelineError`` is
+                # skipped or itself raises the wrong exception type. See PR #13739 for the same
+                # class of issue at the pipeline-level / ``components`` container.
+                if not isinstance(component_data, dict):
+                    raise DeserializationError(
+                        f"Component '{name}' must be a dictionary, got {type(component_data).__name__}."
+                    )
                 if "type" not in component_data:
                     raise PipelineError(f"Missing 'type' in component '{name}'")
 
@@ -303,6 +315,14 @@ class PipelineBase:  # noqa: PLW1641
             pipe.add_component(name=name, instance=instance)
 
         for connection in data.get("connections", []):
+            # Each connection must be a mapping. Without this guard a non-mapping entry (e.g. a
+            # scalar, None) leaks a raw ``TypeError`` from the ``"sender" not in connection`` and
+            # ``connection["sender"]`` accesses below — same class of issue as the per-component
+            # mapping check above and PR #13739.
+            if not isinstance(connection, dict):
+                raise DeserializationError(
+                    f"Pipeline connection must be a dictionary, got {type(connection).__name__}: {connection!r}"
+                )
             if "sender" not in connection:
                 raise PipelineError(f"Missing sender in connection: {connection}")
             if "receiver" not in connection:
