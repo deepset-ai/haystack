@@ -9,7 +9,7 @@ import pytest
 
 from haystack.components.agents.state.state import State
 from haystack.components.agents.tool_calling import ToolNotFoundException, _run_tool
-from haystack.dataclasses import ChatMessage, ToolCall
+from haystack.dataclasses import ChatMessage, ReasoningContent, ToolCall
 from haystack.hooks.human_in_the_loop import (
     AlwaysAskPolicy,
     AskOncePolicy,
@@ -330,6 +330,27 @@ class TestApplyToolExecutionDecisions:
             ChatMessage.from_assistant(
                 tool_calls=[ToolCall(tool_name=tools[0].name, arguments={"a": 5, "b": 6}, id="1")]
             ),
+        ]
+
+    def test_only_the_first_copy_keeps_text_and_reasoning(self):
+        tool_calls = [ToolCall("tool", {"value": i}, id=str(i)) for i in range(3)]
+        message = ChatMessage.from_assistant(
+            text="thinking", tool_calls=tool_calls, reasoning=ReasoningContent(reasoning_text="plan")
+        )
+        rejection_messages, new_tool_call_messages = _apply_tool_execution_decisions(
+            tool_call_messages=[message],
+            tool_execution_decisions=[
+                ToolExecutionDecision("tool", execute=False, tool_call_id="0"),
+                ToolExecutionDecision("tool", execute=False, tool_call_id="1"),
+                ToolExecutionDecision("tool", execute=True, tool_call_id="2", final_tool_params={"value": 2}),
+            ],
+        )
+        copies = [m for m in rejection_messages + new_tool_call_messages if m.tool_calls]
+        # The OpenAI Responses API rejects repeated reasoning items.
+        assert [(m.text, m.reasoning) for m in copies] == [
+            ("thinking", ReasoningContent(reasoning_text="plan")),
+            (None, None),
+            (None, None),
         ]
 
     def test_two_teds_same_name_no_ids_and_one_with_an_id(self):
