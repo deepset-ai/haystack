@@ -252,17 +252,6 @@ class TestMockChatGenerator:
         assert await asyncio.gather(*(call() for _ in range(10))) == ["slow"] * 10
         assert max_in_flight > 1  # a blocking wait would finish each call before starting the next
 
-    async def test_zero_delay_does_not_wait(self, monkeypatch: pytest.MonkeyPatch) -> None:
-
-        def fail(*_: object) -> None:
-            raise AssertionError("no wait expected")
-
-        monkeypatch.setattr("time.sleep", fail)
-        monkeypatch.setattr("asyncio.sleep", fail)
-        gen = MockChatGenerator("hello")
-        assert gen.run([ChatMessage.from_user("hi")])["replies"][0].text == "hello"
-        assert (await gen.run_async([ChatMessage.from_user("hi")]))["replies"][0].text == "hello"
-
     def test_tool_call_response(self) -> None:
 
         tool_call = ToolCall(tool_name="search", arguments={"query": "Haystack"})

@@ -6,8 +6,9 @@ enhancements:
     ``time.sleep`` and ``run_async`` with ``asyncio.sleep``, so async pipelines do not block the event loop.
     The value is serialized with the other init parameters, so it can be set per component in a pipeline YAML:
 
-    .. code:: python
+    .. code:: yaml
 
-        from haystack.components.generators.chat import MockChatGenerator
-
-        generator = MockChatGenerator(responses="X", delay=5)
+        llm:
+          type: haystack.components.generators.chat.mock.MockChatGenerator
+          init_parameters:
+            delay: 5.0
