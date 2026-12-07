@@ -699,6 +699,7 @@ export default {
             'pipeline-components/routers/openaidecisionsimagerouter',
             'pipeline-components/routers/openaidecisionstextrouter',
             'pipeline-components/routers/textlanguagerouter',
+            'pipeline-components/routers/transformerspromptinjectionrouter',
             'pipeline-components/routers/transformerstextrouter',
             'pipeline-components/routers/transformerszeroshottextrouter',
             'pipeline-components/routers/typesafetextrouter',
