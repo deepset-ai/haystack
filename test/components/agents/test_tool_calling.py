@@ -256,7 +256,7 @@ class TestCore:
         # reference instead of raising TypeError from argument injection.
         lock = threading.Lock()
 
-        def tool_using_lock(resource) -> str:
+        def tool_using_lock(resource: threading.Lock) -> str:
             return "ok"
 
         tool = Tool(
@@ -278,10 +278,10 @@ class TestCore:
         # held in State when it has not declared `outputs_to_state`.
         docs = [Document(content="a"), Document(content="b"), Document(content="c")]
 
-        def newest(documents) -> str:
-            documents.sort(key=lambda d: d.content, reverse=True)
+        def newest(documents: list[Document]) -> str:
+            documents.sort(key=lambda d: d.content or "", reverse=True)
             top = documents.pop(0)
-            return top.content
+            return top.content or ""
 
         tool = Tool(
             name="newest",
@@ -294,7 +294,7 @@ class TestCore:
 
         args = _inject_state_args(tool=tool, llm_args={}, state=state)
         # Simulate the tool mutating its argument.
-        tool.function(**args)
+        newest(**args)
 
         # State must be untouched - the tool did not declare outputs_to_state.
         assert [d.content for d in state.data["docs"]] == ["a", "b", "c"]
