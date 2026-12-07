@@ -1415,7 +1415,11 @@ class PipelineBase:  # noqa: PLW1641
         return consumed_inputs
 
     def _fill_queue(
-        self, component_names: list[str], inputs: InputsType, component_visits: dict[str, int]
+        self,
+        component_names: list[str],
+        inputs: InputsType,
+        component_visits: dict[str, int],
+        running_components: set[str] | None = None,
     ) -> FIFOPriorityQueue:
         """
         Calculates the execution priority for each component and inserts it into the priority queue.
@@ -1423,14 +1427,85 @@ class PipelineBase:  # noqa: PLW1641
         :param component_names: Names of the components to put into the queue.
         :param inputs: Inputs to the components.
         :param component_visits: Current state of component visits.
+        :param running_components: Names of components that are running and have not written their outputs yet.
         :returns: A prioritized queue of component names.
         """
+        loops = [
+            scc
+            for scc in networkx.strongly_connected_components(self.graph)
+            if len(scc) > 1 or self.graph.has_edge(next(iter(scc)), next(iter(scc)))
+        ]
+        loop_by_component = {name: scc for scc in loops for name in scc}
         priority_queue = FIFOPriorityQueue()
         for component_name in component_names:
             comp = self._get_component_with_graph_metadata_and_visits(component_name, component_visits[component_name])
-            priority = self._calculate_priority(comp, inputs.get(component_name, {}))
+            comp_inputs = inputs.get(component_name, {})
+            priority = self._calculate_priority(comp, comp_inputs)
+            if (
+                priority == ComponentPriority.READY
+                and loop_by_component
+                and self._waits_on_running_loop(
+                    component_name=component_name,
+                    comp=comp,
+                    comp_inputs=comp_inputs,
+                    loop_by_component=loop_by_component,
+                    inputs=inputs,
+                    component_visits=component_visits,
+                    running_components=running_components or set(),
+                )
+            ):
+                priority = ComponentPriority.DEFER
             priority_queue.push(component_name, priority)
         return priority_queue
+
+    def _waits_on_running_loop(
+        self,
+        *,
+        component_name: str,
+        comp: dict,
+        comp_inputs: dict[str, list[dict[str, Any]]],
+        loop_by_component: dict[str, set[str]],
+        inputs: InputsType,
+        component_visits: dict[str, int],
+        running_components: set[str],
+    ) -> bool:
+        """
+        Checks if a component still waits for a value from a loop that is running.
+
+        A sender inside a loop sends a `_NoOutputProduced` marker to a receiver outside the loop on every iteration
+        that does not exit the loop. The marker means "did not send this time", not "will not send", while any
+        component of that loop can still run. Running the receiver at that point uses only part of its inputs, and it
+        runs again once the loop exits.
+
+        :param component_name: The name of the component.
+        :param comp: Component metadata and the component instance.
+        :param comp_inputs: Inputs to the component.
+        :param loop_by_component: Maps each component that is part of a loop to the components of that loop.
+        :param inputs: Inputs to all components.
+        :param component_visits: Current state of component visits.
+        :param running_components: Names of components that are running and have not written their outputs yet.
+        :returns: True if a sender outside the component's loop has only sent markers and its loop can still run.
+        """
+        for socket_name, socket in comp["input_sockets"].items():
+            socket_inputs = comp_inputs.get(socket_name, [])
+            for sender in socket.senders:
+                loop = loop_by_component.get(sender)
+                if loop is None or component_name in loop:
+                    continue
+                if any(
+                    inp["sender"] == sender and not isinstance(inp["value"], _NoOutputProduced) for inp in socket_inputs
+                ):
+                    continue
+                if any(
+                    member in running_components
+                    or can_component_run(
+                        self._get_component_with_graph_metadata_and_visits(member, component_visits[member]),
+                        inputs.get(member, {}),
+                    )
+                    for member in loop
+                ):
+                    return True
+        return False
 
     @staticmethod
     def _calculate_priority(comp: dict, comp_inputs: dict[str, list[dict[str, Any]]]) -> ComponentPriority:

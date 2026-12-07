@@ -954,7 +954,9 @@ class Pipeline(PipelineBase):
                     # We rebuild the priority queue every iteration: each iteration waits for one or more concurrent
                     # tasks to finish, which mutates `inputs` and can change many components' priorities at once, so
                     # we rebuild to give every scheduling decision an up-to-date view.
-                    priority_queue = self._fill_queue(ordered_component_names, inputs, component_visits)
+                    priority_queue = self._fill_queue(
+                        ordered_component_names, inputs, component_visits, running_components=scheduled_components
+                    )
                     candidate = self._get_next_runnable_component(priority_queue, component_visits)
 
                     # If we can't make progress with the queue but tasks are running, we wait for one to finish and

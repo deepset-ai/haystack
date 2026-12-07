@@ -1,0 +1,7 @@
+---
+fixes:
+  - |
+    A component that receives input from a loop, such as a ``DocumentJoiner`` fed by a retriever and by a loop
+    exit, no longer runs before the loop has exited.
+    Before, ``Pipeline.run()`` and ``Pipeline.run_async()`` ran it after the first loop iteration with only part of
+    its inputs and then again with the loop's output, so the final result lost the other inputs.
