@@ -77,7 +77,7 @@
 | haystack/components/generators/chat/azure\_responses.py                    |       51 |        1 |     98% |       294 |
 | haystack/components/generators/chat/fallback.py                            |      114 |        0 |    100% |           |
 | haystack/components/generators/chat/llm.py                                 |       40 |        1 |     98% |       123 |
-| haystack/components/generators/chat/mock.py                                |      154 |        0 |    100% |           |
+| haystack/components/generators/chat/mock.py                                |      170 |        0 |    100% |           |
 | haystack/components/generators/chat/openai.py                              |      257 |        4 |     98% |491, 559, 775, 877 |
 | haystack/components/generators/chat/openai\_responses.py                   |      454 |       25 |     94% |324, 449, 532, 549, 587, 612, 665-674, 764, 780-789, 805, 1029-1030, 1069, 1163, 1186, 1205 |
 | haystack/components/generators/chat/types/\_\_init\_\_.py                  |        2 |        0 |    100% |           |
@@ -152,7 +152,7 @@
 | haystack/core/pipeline/component\_checks.py                                |       66 |        0 |    100% |           |
 | haystack/core/pipeline/descriptions.py                                     |        6 |        0 |    100% |           |
 | haystack/core/pipeline/draw.py                                             |      193 |       15 |     92% |148, 151, 154, 156, 164, 168-175, 302, 312 |
-| haystack/core/pipeline/pipeline.py                                         |      328 |       11 |     97% |174, 181, 427, 568, 603, 963-967, 971, 1005, 1081 |
+| haystack/core/pipeline/pipeline.py                                         |      328 |        9 |     97% |174, 181, 427, 568, 603, 966, 971, 1005, 1081 |
 | haystack/core/pipeline/utils.py                                            |       74 |        1 |     99% |       215 |
 | haystack/core/serialization.py                                             |      129 |        6 |     95% |76, 100, 247, 334, 350-351 |
 | haystack/core/serialization\_security.py                                   |      135 |        0 |    100% |           |
@@ -279,7 +279,7 @@
 | haystack/utils/type\_serialization.py                                      |      144 |        6 |     96% |106, 108, 260-261, 269, 285 |
 | haystack/utils/url\_validation.py                                          |        4 |        0 |    100% |           |
 | haystack/version.py                                                        |        5 |        2 |     60% |      9-10 |
-| **TOTAL**                                                                  | **19181** |  **592** | **97%** |           |
+| **TOTAL**                                                                  | **19197** |  **590** | **97%** |           |
 
 
 ## Setup coverage badge
