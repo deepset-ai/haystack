@@ -817,6 +817,9 @@ The response is selected based on how the component is configured:
 Pass `ChatMessage` objects (rather than plain strings) to return tool calls or reasoning content, which is handy
 for exercising tool-calling pipelines without a real model.
 
+Set `delay` to wait a fixed number of seconds before every reply, for example to simulate model latency in load
+tests. `run_async` waits without blocking the event loop.
+
 ### Usage example
 
 ```python
@@ -856,7 +859,8 @@ __init__(
     response_fn: ResponseFn | None = None,
     model: str = "mock-model",
     meta: dict[str, Any] | None = None,
-    streaming_callback: StreamingCallbackT | None = None
+    streaming_callback: StreamingCallbackT | None = None,
+    delay: float = 0.0
 ) -> None
 ```
 
@@ -880,11 +884,14 @@ Creates an instance of MockChatGenerator.
   `ChatMessage`'s own metadata takes precedence over this value.
 - **streaming_callback** (<code>StreamingCallbackT | None</code>) – An optional callback invoked with `StreamingChunk` objects reconstructed from the
   predefined response. It lets the mock exercise streaming code paths without a real model.
+- **delay** (<code>float</code>) – Seconds to wait before producing each reply, to simulate model latency. `run` blocks with
+  `time.sleep`; `run_async` uses `asyncio.sleep` and does not block the event loop. With streaming, the
+  wait happens before the first chunk. Must be zero or greater. Defaults to `0.0` (no wait).
 
 **Raises:**
 
-- <code>ValueError</code> – If both `responses` and `response_fn` are provided, if `responses` is an empty list, or if
-  a `ChatMessage` response does not have the `assistant` role.
+- <code>ValueError</code> – If both `responses` and `response_fn` are provided, if `responses` is an empty list, if
+  a `ChatMessage` response does not have the `assistant` role, or if `delay` is negative.
 
 #### to_dict
 
