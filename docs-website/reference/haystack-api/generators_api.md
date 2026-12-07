@@ -810,6 +810,7 @@ The response is selected based on how the component is configured:
   This is useful when the reply should depend on the input, for example to echo back part of the prompt. If the
   callable accepts a second positional argument, it also receives the `tools` passed to `run` (a `ToolsType` or
   `None`), so the reply can depend on the runtime tool schema — handy for exercising Agents whose tool set varies.
+  The callable can also be a coroutine function (`async def`), which `run_async` awaits.
 - **Echo (default)**: with no configuration, the component echoes back the text of the last message that has
   text content. This makes it usable out of the box for quick prototyping.
 
@@ -871,8 +872,9 @@ Creates an instance of MockChatGenerator.
 - **response_fn** (<code>ResponseFn | None</code>) – An optional callable that returns the reply as a string or an assistant `ChatMessage`. It
   receives the input messages; if it accepts a second positional argument, it also receives the `tools`
   passed to `run` (a `ToolsType` or `None`), letting the reply depend on the runtime tool schema. Use this
-  for input-dependent responses. Mutually exclusive with `responses`. To support serialization, pass a named
-  function (lambdas and nested functions cannot be serialized).
+  for input-dependent responses. It can be async (an `async def` or any callable returning an awaitable),
+  in which case it can only be used with `run_async`. Mutually exclusive with `responses`. To support
+  serialization, pass a named function (lambdas and nested functions cannot be serialized).
 - **model** (<code>str</code>) – The model name reported in the response metadata. Purely cosmetic; no model is loaded.
 - **meta** (<code>dict\[str, Any\] | None</code>) – Additional metadata merged into the `meta` of every returned `ChatMessage`. A per-response
   `ChatMessage`'s own metadata takes precedence over this value.
@@ -939,6 +941,10 @@ The signature mirrors `OpenAIChatGenerator.run` so the mock can be used as a pos
 
 - <code>dict\[str, list\[ChatMessage\]\]</code> – A dictionary with a single key `replies` containing the predefined reply as a list of one
   `ChatMessage` (empty in echo mode when there is no message to echo).
+
+**Raises:**
+
+- <code>ValueError</code> – If `response_fn` returns an awaitable; use `run_async` instead.
 
 #### run_async
 
