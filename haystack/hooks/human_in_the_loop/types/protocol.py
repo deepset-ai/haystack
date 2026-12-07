@@ -105,7 +105,13 @@ class ConfirmationStrategy(Protocol):
         :returns:
             The result of the confirmation strategy (e.g., tool output, rejection message, etc.).
         """
-        ...
+        return self.run(
+            tool_name=tool_name,
+            tool_description=tool_description,
+            tool_params=tool_params,
+            tool_call_id=tool_call_id,
+            confirmation_strategy_context=confirmation_strategy_context,
+        )
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize the strategy to a dictionary."""
