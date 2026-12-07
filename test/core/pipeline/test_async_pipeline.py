@@ -515,7 +515,9 @@ class _Doubler:
         return {"value": value * 2}
 
 
-@pytest.mark.parametrize("worker_name", ["a_worker", "z_worker"], ids=["worker-first", "sink-first"])
+@pytest.mark.parametrize(
+    "worker_name", ["a_worker", "z_worker"], ids=["worker-checked-first", "worker-batched-after-sink"]
+)
 @pytest.mark.asyncio
 async def test_run_async_enforces_run_limit_for_each_ready_component(worker_name):
     @component

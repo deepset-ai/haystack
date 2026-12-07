@@ -1029,7 +1029,6 @@ class Pipeline(PipelineBase):
                                 # alone), or DEFER (waiting for more inputs - we only schedule it once it becomes
                                 # READY).
                                 break
-                            # Apply the same run limit to the rest of the batch as to its first component.
                             self._get_next_runnable_component(priority_queue, component_visits)
                             self._schedule_component(
                                 component_name=peek_name,
