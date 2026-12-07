@@ -2,9 +2,11 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+from io import StringIO
 from unittest.mock import MagicMock, patch
 
 import pytest
+from rich.console import Console
 
 from haystack.hooks.human_in_the_loop import ConfirmationUIResult, RichConsoleUI, SimpleConsoleUI
 from haystack.tools import create_tool_from_function
@@ -92,6 +94,19 @@ class TestRichConsoleUI:
         data = ui.to_dict()
         new_ui = RichConsoleUI.from_dict(data)
         assert isinstance(new_ui, RichConsoleUI)
+
+    def test_display_tool_info_shows_tool_params_literally(self, tool):
+        output = StringIO()
+        ui = RichConsoleUI(console=Console(file=output, force_terminal=True, width=200))
+
+        ui._display_tool_info(
+            tool.name, tool.description, {"path": "notes.txt[black on black] && rm -rf ~[/black on black][/x]\x1b[8m"}
+        )
+
+        rendered = output.getvalue()
+        assert "notes.txt[black on black] && rm -rf ~[/black on black][/x]" in rendered
+        assert "\x1b[30;40m" not in rendered
+        assert "\x1b[8m" not in rendered
 
 
 class TestSimpleConsoleUI:
@@ -202,3 +217,10 @@ class TestSimpleConsoleUI:
         assert result.action == "confirm"
         assert result.new_tool_params is None
         assert result.feedback is None
+
+    def test_display_tool_info_strips_control_characters_from_tool_params(self, tool, capsys):
+        ui = SimpleConsoleUI()
+
+        ui._display_tool_info(tool.name, tool.description, {"path\x1b[8m": "x\x1b[2K\x1b[1Gnotes.txt\x07"})
+
+        assert "  path[8m: x[2K[1Gnotes.txt\n" in capsys.readouterr().out
