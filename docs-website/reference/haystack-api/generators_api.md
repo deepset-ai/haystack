@@ -462,6 +462,7 @@ A chat generator wrapper that tries multiple chat generators sequentially.
 
 It forwards all parameters transparently to the underlying chat generators and returns the first successful result.
 Calls chat generators sequentially until one succeeds. Falls back on any exception raised by a generator.
+You can also enable fallback when any reply is blocked by a content filter or cut short by a token limit.
 If all chat generators fail, it raises a RuntimeError with details.
 
 Timeout enforcement is fully delegated to the underlying chat generators. The fallback mechanism will only
@@ -490,7 +491,12 @@ Fail over is automatically triggered when a generator raises any exception, incl
 #### __init__
 
 ```python
-__init__(chat_generators: list[ChatGenerator]) -> None
+__init__(
+    chat_generators: list[ChatGenerator],
+    *,
+    fallback_on_content_filter: bool = False,
+    fallback_on_incomplete_response: bool = False
+) -> None
 ```
 
 Creates an instance of FallbackChatGenerator.
@@ -498,6 +504,16 @@ Creates an instance of FallbackChatGenerator.
 **Parameters:**
 
 - **chat_generators** (<code>list\[ChatGenerator\]</code>) – A non-empty list of chat generator components to try in order.
+- **fallback_on_content_filter** (<code>bool</code>) – Set to True to try the next generator if the provider reports
+  that it filtered a response (`finish_reason="content_filter"`).
+  When streaming, the callback receives each chunk immediately. If the generator later reports this
+  finish reason, the callback has already received those chunks and will also receive any chunks from
+  the next generator.
+- **fallback_on_incomplete_response** (<code>bool</code>) – Set to True to try the next generator if a reply was
+  cut short by a token limit (`finish_reason="length"`).
+  When streaming, the callback receives each chunk immediately. If the generator later reports this
+  finish reason, the callback has already received those chunks and will also receive any chunks from
+  the next generator.
 
 #### to_dict
 
@@ -794,11 +810,15 @@ The response is selected based on how the component is configured:
   This is useful when the reply should depend on the input, for example to echo back part of the prompt. If the
   callable accepts a second positional argument, it also receives the `tools` passed to `run` (a `ToolsType` or
   `None`), so the reply can depend on the runtime tool schema — handy for exercising Agents whose tool set varies.
+  The callable can also be a coroutine function (`async def`), which `run_async` awaits.
 - **Echo (default)**: with no configuration, the component echoes back the text of the last message that has
   text content. This makes it usable out of the box for quick prototyping.
 
 Pass `ChatMessage` objects (rather than plain strings) to return tool calls or reasoning content, which is handy
 for exercising tool-calling pipelines without a real model.
+
+Set `delay` to wait a fixed number of seconds before every reply, for example to simulate model latency in load
+tests. `run_async` waits without blocking the event loop.
 
 ### Usage example
 
@@ -839,7 +859,8 @@ __init__(
     response_fn: ResponseFn | None = None,
     model: str = "mock-model",
     meta: dict[str, Any] | None = None,
-    streaming_callback: StreamingCallbackT | None = None
+    streaming_callback: StreamingCallbackT | None = None,
+    delay: float = 0.0
 ) -> None
 ```
 
@@ -855,18 +876,22 @@ Creates an instance of MockChatGenerator.
 - **response_fn** (<code>ResponseFn | None</code>) – An optional callable that returns the reply as a string or an assistant `ChatMessage`. It
   receives the input messages; if it accepts a second positional argument, it also receives the `tools`
   passed to `run` (a `ToolsType` or `None`), letting the reply depend on the runtime tool schema. Use this
-  for input-dependent responses. Mutually exclusive with `responses`. To support serialization, pass a named
-  function (lambdas and nested functions cannot be serialized).
+  for input-dependent responses. It can be async (an `async def` or any callable returning an awaitable),
+  in which case it can only be used with `run_async`. Mutually exclusive with `responses`. To support
+  serialization, pass a named function (lambdas and nested functions cannot be serialized).
 - **model** (<code>str</code>) – The model name reported in the response metadata. Purely cosmetic; no model is loaded.
 - **meta** (<code>dict\[str, Any\] | None</code>) – Additional metadata merged into the `meta` of every returned `ChatMessage`. A per-response
   `ChatMessage`'s own metadata takes precedence over this value.
 - **streaming_callback** (<code>StreamingCallbackT | None</code>) – An optional callback invoked with `StreamingChunk` objects reconstructed from the
   predefined response. It lets the mock exercise streaming code paths without a real model.
+- **delay** (<code>float</code>) – Seconds to wait before producing each reply, to simulate model latency. `run` blocks with
+  `time.sleep`; `run_async` uses `asyncio.sleep` and does not block the event loop. With streaming, the
+  wait happens before the first chunk. Must be zero or greater. Defaults to `0.0` (no wait).
 
 **Raises:**
 
-- <code>ValueError</code> – If both `responses` and `response_fn` are provided, if `responses` is an empty list, or if
-  a `ChatMessage` response does not have the `assistant` role.
+- <code>ValueError</code> – If both `responses` and `response_fn` are provided, if `responses` is an empty list, if
+  a `ChatMessage` response does not have the `assistant` role, or if `delay` is negative.
 
 #### to_dict
 
@@ -923,6 +948,10 @@ The signature mirrors `OpenAIChatGenerator.run` so the mock can be used as a pos
 
 - <code>dict\[str, list\[ChatMessage\]\]</code> – A dictionary with a single key `replies` containing the predefined reply as a list of one
   `ChatMessage` (empty in echo mode when there is no message to echo).
+
+**Raises:**
+
+- <code>ValueError</code> – If `response_fn` returns an awaitable; use `run_async` instead.
 
 #### run_async
 
@@ -1008,6 +1037,7 @@ Output:
 ```python
 SUPPORTED_MODELS: list[str] = [
     "gpt-6.1-sol",
+    "gpt-6.1-terra",
     "gpt-6-astra",
     "gpt-6-sol",
     "gpt-6-luna",
@@ -1076,9 +1106,10 @@ Creates an instance of OpenAIChatGenerator. Unless specified otherwise in `model
 - `max_completion_tokens`: An upper bound for the number of tokens that can be generated for a completion,
   including visible output tokens and reasoning tokens.
 - `reasoning_effort`: How much effort a reasoning model spends on reasoning, for example `"none"`,
-  `"low"`, or `"high"`. Over Chat Completions, gpt-5.6, gpt-6-sol, and gpt-6-luna models accept tools
-  only with `"none"`, so when you pass tools to these models without setting `reasoning_effort`, the
-  component sends `"none"`. To combine reasoning with tools, use `OpenAIResponsesChatGenerator`.
+  `"low"`, or `"high"`. Over Chat Completions, gpt-5.6, gpt-6-sol, gpt-6-luna, and gpt-6.1-terra models
+  accept tools only with `"none"`, so when you pass tools to these models without setting
+  `reasoning_effort`, the component sends `"none"`. To combine reasoning with tools, use
+  `OpenAIResponsesChatGenerator`.
 - `temperature`: What sampling temperature to use. Higher values mean the model will take more risks.
   Try 0.9 for more creative applications and 0 (argmax sampling) for ones with a well-defined answer.
 - `top_p`: An alternative to sampling with temperature, called nucleus sampling, where the model

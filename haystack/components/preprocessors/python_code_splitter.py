@@ -334,7 +334,7 @@ class PythonCodeSplitter:
 
         return class_end + 1
 
-    def _extract_units(self, source: str) -> list[_CodeUnit]:
+    def _extract_units(self, source: str) -> list[_CodeUnit]:  # noqa: PLR0915
         """Parse ``source`` and produce the ordered list of syntactic split units."""
         tree = ast.parse(source)
         # Match ast line numbers: split only on \n / \r\n / \r, not form feed etc.
@@ -349,6 +349,16 @@ class PythonCodeSplitter:
 
         while node_idx < node_count:
             node = body[node_idx]
+
+            # Statement sharing a line with the previous unit (`x = 1; y = 2`): the previous unit absorbs it.
+            if node.lineno < cursor:
+                end = node.end_lineno or node.lineno
+                if end >= cursor:
+                    units[-1].source += self._slice_lines(source_lines, cursor, end)
+                    units[-1].end_line = end
+                    cursor = end + 1
+                node_idx += 1
+                continue
 
             # Module docstring (only valid as the very first statement).
             if (

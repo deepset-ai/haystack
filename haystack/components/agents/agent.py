@@ -900,6 +900,10 @@ class Agent:
         if tools is None:
             return _spawn_tools(tools=self.tools)
 
+        # Handle explicit empty overrides before all() treats them as lists of names.
+        if isinstance(tools, list) and not tools:
+            return []
+
         if isinstance(tools, list) and all(isinstance(t, str) for t in tools):
             return _select_tools_by_name(self.tools, cast(list[str], tools))
 
@@ -932,6 +936,7 @@ class Agent:
             precedence, keys set only at initialization are kept.
         :param tools: Optional list of Tool objects, a Toolset, or list of tool names to use for this run.
             When passing tool names, tools are selected from the Agent's originally configured tools.
+            Pass an empty list to run without tools.
             Tool and Toolset objects passed here are warmed up automatically; the caller is responsible for
             closing them if they hold resources.
         :param hook_context: Optional dictionary of request-scoped resources made available to hooks via
@@ -1029,6 +1034,7 @@ class Agent:
             precedence, keys set only at initialization are kept.
         :param tools: Optional list of Tool objects, a Toolset, or list of tool names to use for this run.
             When passing tool names, tools are selected from the Agent's originally configured tools.
+            Pass an empty list to run without tools.
             Tool and Toolset objects passed here are warmed up automatically; the caller is responsible for
             closing them if they hold resources.
         :param hook_context: Optional dictionary of request-scoped resources made available to hooks via

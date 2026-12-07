@@ -119,8 +119,8 @@ Runs an Ollama Model to compute embeddings of the provided documents.
 **Parameters:**
 
 - **documents** (<code>list\[Document\]</code>) – Documents to be converted to an embedding.
-- **generation_kwargs** (<code>dict\[str, Any\] | None</code>) – Optional arguments to pass to the Ollama generation endpoint, such as temperature,
-  top_p, etc. See the
+- **generation_kwargs** (<code>dict\[str, Any\] | None</code>) – Per-call overrides for Ollama inference options, merged on top of the `generation_kwargs` passed at
+  initialization. See the
   [Ollama docs](https://github.com/jmorganca/ollama/blob/main/docs/modelfile.md#valid-parameters-and-values).
 
 **Returns:**
@@ -142,8 +142,8 @@ Asynchronously run an Ollama Model to compute embeddings of the provided documen
 **Parameters:**
 
 - **documents** (<code>list\[Document\]</code>) – Documents to be converted to an embedding.
-- **generation_kwargs** (<code>dict\[str, Any\] | None</code>) – Optional arguments to pass to the Ollama generation endpoint, such as temperature,
-  top_p, etc. See the
+- **generation_kwargs** (<code>dict\[str, Any\] | None</code>) – Per-call overrides for Ollama inference options, merged on top of the `generation_kwargs` passed at
+  initialization. See the
   [Ollama docs](https://github.com/jmorganca/ollama/blob/main/docs/modelfile.md#valid-parameters-and-values).
 
 **Returns:**
@@ -247,8 +247,8 @@ Runs an Ollama Model to compute embeddings of the provided text.
 **Parameters:**
 
 - **text** (<code>str</code>) – Text to be converted to an embedding.
-- **generation_kwargs** (<code>dict\[str, Any\] | None</code>) – Optional arguments to pass to the Ollama generation endpoint, such as temperature,
-  top_p, etc. See the
+- **generation_kwargs** (<code>dict\[str, Any\] | None</code>) – Per-call overrides for Ollama inference options, merged on top of the `generation_kwargs` passed at
+  initialization. See the
   [Ollama docs](https://github.com/jmorganca/ollama/blob/main/docs/modelfile.md#valid-parameters-and-values).
 
 **Returns:**
@@ -270,8 +270,8 @@ Asynchronously run an Ollama Model to compute embeddings of the provided text.
 **Parameters:**
 
 - **text** (<code>str</code>) – Text to be converted to an embedding.
-- **generation_kwargs** (<code>dict\[str, Any\] | None</code>) – Optional arguments to pass to the Ollama generation endpoint, such as temperature,
-  top_p, etc. See the
+- **generation_kwargs** (<code>dict\[str, Any\] | None</code>) – Per-call overrides for Ollama inference options, merged on top of the `generation_kwargs` passed at
+  initialization. See the
   [Ollama docs](https://github.com/jmorganca/ollama/blob/main/docs/modelfile.md#valid-parameters-and-values).
 
 **Returns:**

@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import logging
+import re
 from concurrent.futures import ThreadPoolExecutor
 from typing import Literal
 
@@ -92,6 +93,68 @@ def _pipeline_with_unfed_auto_variadic_input() -> Pipeline:
     p.connect("router.left", "receiver.texts")
     p.connect("router.right", "receiver.texts")
     return p
+
+
+@component
+class OneBranchRouter:
+    @component.output_types(a=int, b=int)
+    def run(self, value: int) -> dict[str, int]:
+        return {"a": value}
+
+
+@component
+class PayloadBuilder:
+    @component.output_types(payload=int)
+    def run(self, a: int, b: int) -> dict[str, int]:
+        return {"payload": a + b}
+
+
+@component
+class Incrementer:
+    @component.output_types(value=int)
+    def run(self, value: int) -> dict[str, int]:
+        return {"value": value + 1}
+
+
+@component
+class TokenRouter:
+    """Sends `loop` and `token` on the first pass and only `loop` afterwards. `done` is never sent."""
+
+    @component.output_types(loop=int, token=str, done=int)
+    def run(self, value: int) -> dict[str, int | str]:
+        if value < 2:
+            return {"loop": value, "token": "t"}
+        return {"loop": value}
+
+
+@component
+class Gate:
+    @component.output_types(value=int)
+    def run(self, value: int, token: str) -> dict[str, int]:
+        return {"value": value}
+
+
+def _pipeline_blocked_on_missing_branch() -> tuple[Pipeline, dict]:
+    p = Pipeline()
+    p.add_component("router", OneBranchRouter())
+    p.add_component("payload_builder", PayloadBuilder())
+    p.connect("router.a", "payload_builder.a")
+    p.connect("router.b", "payload_builder.b")
+    return p, {"router": {"value": 1}}
+
+
+def _pipeline_blocked_inside_loop() -> tuple[Pipeline, dict]:
+    p = Pipeline()
+    p.add_component("joiner", BranchJoiner(int))
+    p.add_component("inc", Incrementer())
+    p.add_component("router", TokenRouter())
+    p.add_component("gate", Gate())
+    p.connect("joiner.value", "inc.value")
+    p.connect("inc.value", "router.value")
+    p.connect("router.loop", "gate.value")
+    p.connect("router.token", "gate.token")
+    p.connect("gate.value", "joiner.value")
+    return p, {"joiner": {"value": 0}}
 
 
 @component
@@ -329,6 +392,31 @@ class TestPipeline:
         pp.run({"first": {"required_input": "test"}})
         assert "Cannot run pipeline - the pipeline appears to be blocked." in caplog.text
         assert " - 'second' (SimpleComponentTwoInputs)" in caplog.text
+
+    @pytest.mark.parametrize(
+        "build_pipeline, expected_blocked",
+        [(_pipeline_blocked_on_missing_branch, ["payload_builder"]), (_pipeline_blocked_inside_loop, ["gate"])],
+        ids=["missing-branch", "inside-loop"],
+    )
+    def test_run_blocked_warning_names_only_the_blocked_component(self, caplog, build_pipeline, expected_blocked):
+        caplog.set_level(logging.WARNING)
+        p, data = build_pipeline()
+        p.run(data)
+        assert re.findall(r"- '(\w+)' \(", caplog.text) == expected_blocked
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "build_pipeline, expected_blocked",
+        [(_pipeline_blocked_on_missing_branch, ["payload_builder"]), (_pipeline_blocked_inside_loop, ["gate"])],
+        ids=["missing-branch", "inside-loop"],
+    )
+    async def test_run_async_blocked_warning_names_only_the_blocked_component(
+        self, caplog, build_pipeline, expected_blocked
+    ):
+        caplog.set_level(logging.WARNING)
+        p, data = build_pipeline()
+        await p.run_async(data)
+        assert re.findall(r"- '(\w+)' \(", caplog.text) == expected_blocked
 
     def test_pipeline_ensure_inputs_are_deep_copied(self):
         """

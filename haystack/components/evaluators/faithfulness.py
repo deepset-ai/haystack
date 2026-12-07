@@ -94,6 +94,8 @@ class FaithfulnessEvaluator(LLMEvaluator):
         progress_bar: bool = True,
         raise_on_failure: bool = True,
         chat_generator: ChatGenerator | None = None,
+        *,
+        max_workers: int = 1,
     ) -> None:
         """
         Creates an instance of FaithfulnessEvaluator.
@@ -130,6 +132,9 @@ class FaithfulnessEvaluator(LLMEvaluator):
             In order for the component to work, the LLM should be configured to return a JSON object. For example,
             when using the OpenAIChatGenerator, you should pass `{"response_format": {"type": "json_object"}}` in the
             `generation_kwargs`.
+        :param max_workers:
+            Maximum number of concurrent chat generator calls in `run` and `run_async`. Must be at least 1.
+            Defaults to 1, which evaluates inputs sequentially.
         """
         self.instructions = (
             "Your task is to judge the faithfulness or groundedness of statements based "
@@ -150,10 +155,11 @@ class FaithfulnessEvaluator(LLMEvaluator):
             chat_generator=chat_generator,
             raise_on_failure=raise_on_failure,
             progress_bar=progress_bar,
+            max_workers=max_workers,
         )
 
     @component.output_types(
-        individual_scores=list[float], score=float, results=list[dict[str, Any]], meta=list[dict[str, Any]] | None
+        individual_scores=list[float], score=float, results=list[dict[str, Any]], meta=list[dict[str, Any]]
     )
     def run(self, **inputs: Any) -> dict[str, Any]:
         """
@@ -169,6 +175,8 @@ class FaithfulnessEvaluator(LLMEvaluator):
             A dictionary with the following outputs:
                 - `score`: Mean faithfulness score over all the provided input answers.
                 - `individual_scores`: A list of faithfulness scores for each input answer.
+                - `meta`: Reply metadata in the same order as `results`, with an empty dictionary for each input
+                  without reply metadata.
                 - `results`: A list of dictionaries with `statements`, `statement_scores`, `score`, and `status` for
                   each input answer. `status` is `evaluated` for valid results and `error` for failed evaluations.
         """
@@ -177,7 +185,7 @@ class FaithfulnessEvaluator(LLMEvaluator):
         return self._postprocess_results(result)
 
     @component.output_types(
-        individual_scores=list[float], score=float, results=list[dict[str, Any]], meta=list[dict[str, Any]] | None
+        individual_scores=list[float], score=float, results=list[dict[str, Any]], meta=list[dict[str, Any]]
     )
     async def run_async(self, **inputs: Any) -> dict[str, Any]:
         """
@@ -193,6 +201,8 @@ class FaithfulnessEvaluator(LLMEvaluator):
             A dictionary with the following outputs:
                 - `score`: Mean faithfulness score over all the provided input answers.
                 - `individual_scores`: A list of faithfulness scores for each input answer.
+                - `meta`: Reply metadata in the same order as `results`, with an empty dictionary for each input
+                  without reply metadata.
                 - `results`: A list of dictionaries with `statements`, `statement_scores`, `score`, and `status` for
                   each input answer. `status` is `evaluated` for valid results and `error` for failed evaluations.
         """
@@ -262,6 +272,7 @@ class FaithfulnessEvaluator(LLMEvaluator):
             examples=self.examples,
             progress_bar=self.progress_bar,
             raise_on_failure=self.raise_on_failure,
+            max_workers=self.max_workers,
         )
 
     @classmethod

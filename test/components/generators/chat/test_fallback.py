@@ -101,9 +101,13 @@ class TestInitSerde:
 
     def test_serialization_roundtrip(self):
         original = FallbackChatGenerator(
-            chat_generators=[_DummySuccessGen(text="hello"), CustomGeneratorWithoutSerDe(text="world")]
+            chat_generators=[_DummySuccessGen(text="hello"), CustomGeneratorWithoutSerDe(text="world")],
+            fallback_on_content_filter=True,
+            fallback_on_incomplete_response=True,
         )
         restored = FallbackChatGenerator.from_dict(original.to_dict())
+        assert restored.fallback_on_content_filter
+        assert restored.fallback_on_incomplete_response
         first, second = restored.chat_generators
         assert isinstance(first, _DummySuccessGen)
         assert first.text == "hello"
@@ -165,6 +169,47 @@ class TestRun:
         gen.run([ChatMessage.from_user("hi")], streaming_callback=callback)
         callback.assert_called_once_with(StreamingChunk(content="ok"))
 
+    @pytest.mark.parametrize(
+        ("finish_reason", "options"),
+        [
+            ("content_filter", {"fallback_on_content_filter": True}),
+            ("length", {"fallback_on_incomplete_response": True}),
+        ],
+    )
+    def test_run_fallback_on_finish_reason(self, finish_reason, options):
+        primary = Mock(spec=_DummySuccessGen)
+        primary.run.return_value = {"replies": [ChatMessage.from_assistant(meta={"finish_reason": finish_reason})]}
+        generator = FallbackChatGenerator(chat_generators=[primary, _DummySuccessGen(text="backup")], **options)
+
+        result = generator.run("hi")
+
+        assert result == {
+            "replies": [ChatMessage.from_assistant("backup")],
+            "meta": {
+                "dummy_meta": True,
+                "successful_chat_generator_index": 1,
+                "successful_chat_generator_class": "_DummySuccessGen",
+                "total_attempts": 2,
+                "failed_chat_generators": ["_DummySuccessGen"],
+            },
+        }
+
+    @pytest.mark.parametrize(
+        ("reason", "options"),
+        [
+            ("length", {"fallback_on_content_filter": True}),
+            ("content_filter", {"fallback_on_incomplete_response": True}),
+            ("length", {}),
+        ],
+    )
+    def test_run_keeps_reply_for_unmatched_finish_reason(self, reason, options):
+        reply = ChatMessage.from_assistant("primary", meta={"finish_reason": reason})
+        primary = Mock(spec=_DummySuccessGen)
+        primary.run.return_value = {"replies": [reply]}
+        generator = FallbackChatGenerator(chat_generators=[primary], **options)
+
+        assert generator.run("hi")["replies"] == [reply]
+
 
 class TestRunAsync:
     async def test_run_with_string_input(self):
@@ -219,6 +264,33 @@ class TestRunAsync:
         gen = FallbackChatGenerator(chat_generators=[_DummySuccessGen()])
         await gen.run_async([ChatMessage.from_user("hi")], streaming_callback=callback)
         callback.assert_called_once_with(StreamingChunk(content="ok"))
+
+    @pytest.mark.parametrize(
+        ("finish_reason", "options"),
+        [
+            ("content_filter", {"fallback_on_content_filter": True}),
+            ("length", {"fallback_on_incomplete_response": True}),
+        ],
+    )
+    async def test_run_fallback_on_finish_reason(self, finish_reason, options):
+        primary = Mock(spec=_DummySuccessGen)
+        primary.run_async.return_value = {
+            "replies": [ChatMessage.from_assistant(meta={"finish_reason": finish_reason})]
+        }
+        generator = FallbackChatGenerator(chat_generators=[primary, _DummySuccessGen(text="backup")], **options)
+
+        result = await generator.run_async("hi")
+
+        assert result == {
+            "replies": [ChatMessage.from_assistant("backup")],
+            "meta": {
+                "dummy_meta": True,
+                "successful_chat_generator_index": 1,
+                "successful_chat_generator_class": "_DummySuccessGen",
+                "total_attempts": 2,
+                "failed_chat_generators": ["_DummySuccessGen"],
+            },
+        }
 
 
 class TestTracing:

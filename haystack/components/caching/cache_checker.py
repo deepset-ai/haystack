@@ -35,7 +35,7 @@ class CacheChecker:
         Document(content="doc4", meta={"url": "https://example.com/2"}),
     ]
     docstore.write_documents(documents)
-    checker = CacheChecker(docstore, cache_field="url")
+    checker = CacheChecker(docstore, cache_field="meta.url")
     results = checker.run(items=["https://example.com/1", "https://example.com/5"])
     assert results == {"hits": [documents[0], documents[2]], "misses": ["https://example.com/5"]}
     ```
@@ -129,13 +129,16 @@ class CacheChecker:
             now = datetime.now(UTC)
 
         cutoff = now - self.ttl
+        # Document Stores read a field without the `meta.` prefix as a Document attribute or a column,
+        # so the prefix stripped in `__init__` is added back here.
+        time_filter_field = f"meta.{self.time_field}"
 
         return {
             "operator": "AND",
             "conditions": [
                 cache_filter,
-                {"field": self.time_field, "operator": ">=", "value": cutoff.isoformat()},
-                {"field": self.time_field, "operator": "<=", "value": now.isoformat()},
+                {"field": time_filter_field, "operator": ">=", "value": cutoff.isoformat()},
+                {"field": time_filter_field, "operator": "<=", "value": now.isoformat()},
             ],
         }
 
