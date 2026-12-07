@@ -42,6 +42,7 @@ Further optional parameters:
 - `model`: The model name reported in the response metadata. Defaults to `"mock-model"`.
 - `meta`: Additional metadata merged into the `meta` of every returned `ChatMessage`. A per-response `ChatMessage`'s own metadata takes precedence.
 - `streaming_callback`: An optional callback invoked with `StreamingChunk` objects reconstructed from the predefined response. It lets the mock exercise streaming code paths without a real model.
+- `delay`: Seconds to wait before each reply, to simulate model latency, for example in load tests. With `run_async`, the wait does not block the event loop. Defaults to `0.0`.
 
 ## Usage
 
