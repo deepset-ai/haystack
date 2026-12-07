@@ -4,9 +4,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import json
 import re
+import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import replace
 from typing import Any
@@ -66,6 +68,9 @@ class MockChatGenerator:
     Pass `ChatMessage` objects (rather than plain strings) to return tool calls or reasoning content, which is handy
     for exercising tool-calling pipelines without a real model.
 
+    Set `delay` to wait a fixed number of seconds before every reply, for example to simulate model latency in load
+    tests. `run_async` waits without blocking the event loop.
+
     ### Usage example
 
     ```python
@@ -105,6 +110,7 @@ class MockChatGenerator:
         model: str = "mock-model",
         meta: dict[str, Any] | None = None,
         streaming_callback: StreamingCallbackT | None = None,
+        delay: float = 0.0,
     ) -> None:
         """
         Creates an instance of MockChatGenerator.
@@ -125,11 +131,16 @@ class MockChatGenerator:
             `ChatMessage`'s own metadata takes precedence over this value.
         :param streaming_callback: An optional callback invoked with `StreamingChunk` objects reconstructed from the
             predefined response. It lets the mock exercise streaming code paths without a real model.
-        :raises ValueError: If both `responses` and `response_fn` are provided, if `responses` is an empty list, or if
-            a `ChatMessage` response does not have the `assistant` role.
+        :param delay: Seconds to wait before producing each reply, to simulate model latency. `run` blocks with
+            `time.sleep`; `run_async` uses `asyncio.sleep` and does not block the event loop. With streaming, the
+            wait happens before the first chunk. Must be zero or greater. Defaults to `0.0` (no wait).
+        :raises ValueError: If both `responses` and `response_fn` are provided, if `responses` is an empty list, if
+            a `ChatMessage` response does not have the `assistant` role, or if `delay` is negative.
         """
         if responses is not None and response_fn is not None:
             raise ValueError("Pass either 'responses' or 'response_fn', not both.")
+        if delay < 0:
+            raise ValueError(f"'delay' must be zero or greater, got {delay}.")
 
         self._responses = self._normalize_responses(responses)
         self.response_fn = response_fn
@@ -137,6 +148,7 @@ class MockChatGenerator:
         self.model = model
         self.meta = meta or {}
         self.streaming_callback = streaming_callback
+        self.delay = delay
         self._call_count = 0
         self._is_warmed_up = False
 
@@ -185,6 +197,7 @@ class MockChatGenerator:
             model=self.model,
             meta=self.meta,
             streaming_callback=streaming_callback,
+            delay=self.delay,
         )
 
     @classmethod
@@ -393,6 +406,8 @@ class MockChatGenerator:
             init_callback=self.streaming_callback, runtime_callback=streaming_callback, requires_async=False
         )
 
+        if self.delay > 0:
+            time.sleep(self.delay)
         reply = self._build_reply(messages, tools)
         if reply is None:
             return {"replies": []}
@@ -437,6 +452,8 @@ class MockChatGenerator:
             init_callback=self.streaming_callback, runtime_callback=streaming_callback, requires_async=True
         )
 
+        if self.delay > 0:
+            await asyncio.sleep(self.delay)
         reply = await self._build_reply_async(messages, tools)
         if reply is None:
             return {"replies": []}

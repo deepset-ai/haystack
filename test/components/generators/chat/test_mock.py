@@ -78,6 +78,7 @@ class TestMockChatGenerator:
             ((123,), {}, TypeError, "must be a string, ChatMessage, or a sequence"),
             (([123],), {}, TypeError, "Each response must be a string or ChatMessage"),
             ((ChatMessage.from_user("hi"),), {}, ValueError, "must have the 'assistant' role"),
+            ((), {"delay": -1}, ValueError, "'delay' must be zero or greater"),
         ],
     )
     def test_init_rejects_invalid_config(
@@ -223,6 +224,45 @@ class TestMockChatGenerator:
         assert restored.to_dict() == data
         assert (await restored.run_async([ChatMessage.from_user("hi")]))["replies"][0].text == "hi!"
 
+    def test_delay_waits_before_the_first_chunk(self, monkeypatch: pytest.MonkeyPatch) -> None:
+
+        events: list[object] = []
+        monkeypatch.setattr("time.sleep", events.append)
+        gen = MockChatGenerator("hello", delay=0.5)
+        result = gen.run([ChatMessage.from_user("hi")], streaming_callback=events.append)
+        assert result["replies"][0].text == "hello"
+        assert events[0] == 0.5
+        assert all(isinstance(event, StreamingChunk) for event in events[1:])
+
+    async def test_delay_does_not_block_event_loop(self) -> None:
+
+        # concurrent run_async() calls overlap their delays instead of running one after another
+        in_flight = 0
+        max_in_flight = 0
+        gen = MockChatGenerator("slow", delay=0.01)
+
+        async def call() -> str | None:
+            nonlocal in_flight, max_in_flight
+            in_flight += 1
+            max_in_flight = max(max_in_flight, in_flight)
+            result = await gen.run_async([ChatMessage.from_user("hi")])
+            in_flight -= 1
+            return result["replies"][0].text
+
+        assert await asyncio.gather(*(call() for _ in range(10))) == ["slow"] * 10
+        assert max_in_flight > 1  # a blocking wait would finish each call before starting the next
+
+    async def test_zero_delay_does_not_wait(self, monkeypatch: pytest.MonkeyPatch) -> None:
+
+        def fail(*_: object) -> None:
+            raise AssertionError("no wait expected")
+
+        monkeypatch.setattr("time.sleep", fail)
+        monkeypatch.setattr("asyncio.sleep", fail)
+        gen = MockChatGenerator("hello")
+        assert gen.run([ChatMessage.from_user("hi")])["replies"][0].text == "hello"
+        assert (await gen.run_async([ChatMessage.from_user("hi")]))["replies"][0].text == "hello"
+
     def test_tool_call_response(self) -> None:
 
         tool_call = ToolCall(tool_name="search", arguments={"query": "Haystack"})
@@ -342,8 +382,9 @@ class TestMockChatGenerator:
             MockChatGenerator(response_fn=_exclaim),
             MockChatGenerator(),  # echo mode
             MockChatGenerator("hi", streaming_callback=_noop_callback),  # serialized init-level callback
+            MockChatGenerator("hi", delay=0.01),
         ],
-        ids=["responses", "response_fn", "echo", "streaming_callback"],
+        ids=["responses", "response_fn", "echo", "streaming_callback", "delay"],
     )
     def test_serialization_roundtrip(self, generator: MockChatGenerator) -> None:
 
@@ -351,6 +392,7 @@ class TestMockChatGenerator:
         restored = MockChatGenerator.from_dict(data)
         assert isinstance(restored, MockChatGenerator)
         assert data == generator.to_dict()
+        assert restored.delay == generator.delay
         restored_again = MockChatGenerator.from_dict(data)
         # behavior is preserved across the roundtrip
         messages = [ChatMessage.from_user("hi")]

@@ -1,0 +1,13 @@
+---
+enhancements:
+  - |
+    ``MockChatGenerator`` has a new ``delay`` init parameter: the number of seconds to wait before each reply.
+    It simulates model latency, for example in load tests, without a custom ``response_fn``. ``run`` waits with
+    ``time.sleep`` and ``run_async`` with ``asyncio.sleep``, so async pipelines do not block the event loop.
+    The value is serialized with the other init parameters, so it can be set per component in a pipeline YAML:
+
+    .. code:: python
+
+        from haystack.components.generators.chat import MockChatGenerator
+
+        generator = MockChatGenerator(responses="X", delay=5)
