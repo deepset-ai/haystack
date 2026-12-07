@@ -40,11 +40,7 @@ The model sees this result in the next LLM call and can adapt, the same way it s
 
 ## Setting budgets
 
-`budgets` maps tools to the maximum number of calls in one run. A key can be:
-
-- A tool name, such as `"search"`.
-- A tuple of tool names that share one allowance, such as `("fetch_page", "read_file")`.
-- `"*"`, which gives each tool without its own entry an allowance of that size. Each tool counts separately.
+`budgets` maps tool names to the maximum number of calls each tool can make in one run. The `"*"` key gives each tool without its own entry the same allowance, counted separately per tool.
 
 Tools that no key covers are not limited. An allowance of `0` rejects every call to the tool.
 

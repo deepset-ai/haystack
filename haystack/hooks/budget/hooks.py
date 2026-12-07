@@ -2,7 +2,6 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-import json
 from typing import Any
 
 from haystack import logging, tracing
@@ -27,9 +26,6 @@ _LAST_STEP_TEMPLATE = (
     "This is your last step of {max_agent_steps}. Give your final answer now: you will not see the results of any "
     "further tool calls."
 )
-
-# Key in `ToolBudgetHook.budgets` that gives each tool without its own entry a separate allowance.
-_ANY_TOOL = "*"
 
 _TOOL_BUDGET_EXCEEDED_TEMPLATE = (
     "Tool budget for '{tool_name}' is used up ({used}/{allowance}). Continue with the results you already have."
@@ -211,8 +207,8 @@ class ToolBudgetHook:
     Instead, it gets an error tool result telling the model the budget is used up, so the model can carry on with the
     results it already has and finish. Calls within budget run as usual.
 
-    A key in `budgets` may be a tool name, a tuple of tool names that share one allowance, or `"*"`, which gives each
-    tool without its own entry a separate allowance of that size. Tools not covered by any key are not limited.
+    A key in `budgets` is a tool name, or `"*"` to give each tool without its own entry a separate allowance of that
+    size. Tools not covered by any key are not limited.
 
     Calls already made in the run are read from `tool_call_counts` in `State`. Calls requested in the same step count
     against the remaining allowance in order, so three parallel `search` calls with one call left run the first and
@@ -226,31 +222,25 @@ class ToolBudgetHook:
 
     agent = Agent(
         chat_generator=OpenAIResponsesChatGenerator(),
-        tools=[search, fetch_page, read_file, write_report],
-        hooks={"before_tool": [ToolBudgetHook(budgets={"search": 5, ("fetch_page", "read_file"): 10, "*": 20})]},
+        tools=[search, fetch_page, write_report],
+        hooks={"before_tool": [ToolBudgetHook(budgets={"search": 5, "*": 20})]},
     )
     ```
     """
 
     allowed_hook_points = ("before_tool",)
 
-    def __init__(self, *, budgets: dict[str | tuple[str, ...], int]) -> None:
+    def __init__(self, *, budgets: dict[str, int]) -> None:
         """
         Create a tool budget hook.
 
-        :param budgets: Maximum number of calls per run, keyed by tool name, by a tuple of tool names sharing one
-            allowance, or by `"*"` for each tool without its own entry. An allowance of 0 rejects every call to the
-            tool.
-        :raises ValueError: If an allowance is negative or a tool name appears under more than one key.
+        :param budgets: Maximum number of calls per tool per run, keyed by tool name, or by `"*"` for each tool
+            without its own entry. An allowance of 0 rejects every call to the tool.
+        :raises ValueError: If an allowance is negative.
         """
-        seen: set[str] = set()
-        for key, allowance in budgets.items():
+        for name, allowance in budgets.items():
             if allowance < 0:
-                raise ValueError(f"Tool budgets must be 0 or more calls, got {allowance} for {key!r}.")
-            for name in key if isinstance(key, tuple) else (key,):
-                if name in seen:
-                    raise ValueError(f"Tool '{name}' appears under more than one key in `budgets`.")
-                seen.add(name)
+                raise ValueError(f"Tool budgets must be 0 or more calls, got {allowance} for '{name}'.")
         self.budgets = budgets
 
     def run(self, state: State) -> None:
@@ -265,21 +255,22 @@ class ToolBudgetHook:
 
         tool_call_message = messages[-1]
         counts = state.data.get("tool_call_counts") or {}
-        # Calls approved earlier in this step, per budget group.
-        approved_this_step: dict[tuple[str, ...], int] = {}
+        # Calls approved earlier in this step, per tool.
+        approved_this_step: dict[str, int] = {}
         approved: list[ToolCall] = []
         rejection_messages: list[ChatMessage] = []
         rejected: list[dict[str, Any]] = []
         for tool_call in tool_call_message.tool_calls:
-            group, allowance = self._resolve(tool_name=tool_call.tool_name)
-            # A tool without a budget always runs.
-            if group is None or allowance is None:
+            name = tool_call.tool_name
+            allowance = self.budgets.get(name, self.budgets.get("*"))
+            # A tool no key covers has no budget and always runs.
+            if allowance is None:
                 approved.append(tool_call)
                 continue
 
-            used = sum(counts.get(name, 0) for name in group) + approved_this_step.get(group, 0)
+            used = counts.get(name, 0) + approved_this_step.get(name, 0)
             if used < allowance:
-                approved_this_step[group] = approved_this_step.get(group, 0) + 1
+                approved_this_step[name] = approved_this_step.get(name, 0) + 1
                 approved.append(tool_call)
                 continue
 
@@ -321,33 +312,13 @@ class ToolBudgetHook:
             new_messages.append(_with_tool_calls(message=tool_call_message, tool_calls=approved))
         state.set("messages", new_messages, handler_override=replace_values)
 
-    def _resolve(self, tool_name: str) -> tuple[tuple[str, ...] | None, int | None]:
-        """
-        Find the budget group a tool belongs to and the group's allowance.
-
-        :param tool_name: Name of the called tool.
-        :returns: The tool names sharing the allowance and the allowance, or `(None, None)` if the tool has no budget.
-        """
-        if tool_name in self.budgets:
-            return (tool_name,), self.budgets[tool_name]
-        for key, allowance in self.budgets.items():
-            if isinstance(key, tuple) and tool_name in key:
-                return key, allowance
-        # The wildcard gives the tool an allowance of its own rather than one shared with other tools.
-        if _ANY_TOOL in self.budgets:
-            return (tool_name,), self.budgets[_ANY_TOOL]
-        return None, None
-
     def to_dict(self) -> dict[str, Any]:
         """
         Serialize this hook to a dictionary.
 
-        Tuple keys are stored as JSON-array strings, for example `'["fetch_page", "read_file"]'`.
-
         :returns: Serialized representation of the hook.
         """
-        budgets = {(json.dumps(list(key)) if isinstance(key, tuple) else key): v for key, v in self.budgets.items()}
-        return default_to_dict(self, budgets=budgets)
+        return default_to_dict(self, budgets=self.budgets)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "ToolBudgetHook":
@@ -357,12 +328,7 @@ class ToolBudgetHook:
         :param data: Serialized hook data.
         :returns: The deserialized hook.
         """
-        init_params = data.get("init_parameters", {})
-        if init_params.get("budgets") is not None:
-            init_params["budgets"] = {
-                (tuple(json.loads(key)) if key.startswith("[") else key): v for key, v in init_params["budgets"].items()
-            }
-        return default_from_dict(cls, data)
+        return default_from_dict(cls, data=data)
 
 
 def _with_tool_calls(message: ChatMessage, tool_calls: list[ToolCall]) -> ChatMessage:

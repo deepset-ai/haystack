@@ -208,11 +208,10 @@ class TestToolBudgetHook:
             ({"search": 2}, ["search"], {"search": 1}, ["search"], []),
             ({"search": 2}, ["search", "fetch"], {"search": 2}, ["fetch"], ["search"]),
             ({"search": 2}, ["search", "search", "search"], {"search": 1}, ["search"], ["search", "search"]),
-            ({("fetch", "read"): 3}, ["read", "fetch", "read"], {"fetch": 1, "read": 1}, ["read"], ["fetch", "read"]),
             ({"*": 1}, ["search", "fetch"], {"search": 1}, ["fetch"], ["search"]),
             ({"search": 5, "*": 0}, ["search", "fetch"], {}, ["search"], ["fetch"]),
         ],
-        ids=["under-budget", "used-up", "parallel-calls", "shared-group", "wildcard-per-tool", "exact-key-wins"],
+        ids=["under-budget", "used-up", "parallel-calls", "wildcard-per-tool", "exact-key-wins"],
     )
     def test_rejects_calls_over_budget(self, budgets, pending, counts, expected_approved, expected_rejected):
         state = _tool_state(tool_names=pending, counts=counts)
@@ -246,20 +245,12 @@ class TestToolBudgetHook:
             {"tool_name": "search", "tool_call_id": "call_1", "used": 1, "allowance": 1},
         ]
 
-    @pytest.mark.parametrize(
-        ("budgets", "match"),
-        [
-            ({"search": -1}, "Tool budgets must be 0 or more calls, got -1 for 'search'."),
-            ({"search": 1, ("search", "fetch"): 2}, "Tool 'search' appears under more than one key in `budgets`."),
-        ],
-        ids=["negative", "duplicate-tool"],
-    )
-    def test_invalid_budgets_raise(self, budgets, match):
-        with pytest.raises(ValueError, match=re.escape(match)):
-            ToolBudgetHook(budgets=budgets)
+    def test_negative_budget_raises(self):
+        with pytest.raises(ValueError, match=re.escape("Tool budgets must be 0 or more calls, got -1 for 'search'.")):
+            ToolBudgetHook(budgets={"search": -1})
 
     def test_to_dict_from_dict_roundtrip(self):
-        budgets: dict[str | tuple[str, ...], int] = {"search": 5, ("fetch", "read"): 10, "*": 20}
+        budgets = {"search": 5, "*": 20}
         restored = ToolBudgetHook.from_dict(ToolBudgetHook(budgets=budgets).to_dict())
         assert restored.budgets == budgets
 
