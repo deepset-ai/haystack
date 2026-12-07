@@ -13,7 +13,7 @@ from haystack.components.agents import Agent
 from haystack.components.agents.state import State
 from haystack.components.generators.chat import MockChatGenerator
 from haystack.core.serialization import default_from_dict, default_to_dict
-from haystack.dataclasses import ChatMessage, ChatRole, ToolCall
+from haystack.dataclasses import ChatMessage, ChatRole, ReasoningContent, ToolCall
 from haystack.hooks.budget import StepBudgetReminderHook, TokenBudgetHook, ToolBudgetHook
 from haystack.hooks.budget.hooks import _FINAL_MESSAGE_TEXT
 from haystack.hooks.utils import _SYSTEM_REMINDER_META_KEY
@@ -189,7 +189,11 @@ class TestStepBudgetReminderHook:
 def _tool_state(tool_names: list[str], counts: dict[str, int]) -> State:
     schema = {"messages": {"type": list[ChatMessage]}, "tool_call_counts": {"type": dict[str, int]}}
     tool_calls = [ToolCall(tool_name=name, arguments={}, id=f"call_{i}") for i, name in enumerate(tool_names)]
-    messages = [ChatMessage.from_user("hi"), ChatMessage.from_assistant(text="thinking", tool_calls=tool_calls)]
+    reasoning = ReasoningContent(reasoning_text="plan", extra={"id": "rs_1"})
+    messages = [
+        ChatMessage.from_user("hi"),
+        ChatMessage.from_assistant(text="thinking", tool_calls=tool_calls, reasoning=reasoning),
+    ]
     return State(schema=schema, data={"messages": messages, "tool_call_counts": counts})
 
 
@@ -220,7 +224,7 @@ class TestToolBudgetHook:
             assert len(state.data["messages"]) == 2
         assert _approved_and_rejected(state) == (expected_approved, expected_rejected)
 
-    def test_rejection_messages_precede_the_approved_calls(self):
+    def test_rejections_precede_the_approved_calls_and_keep_reasoning_once(self):
         state = _tool_state(tool_names=["search", "fetch"], counts={"search": 5})
         ToolBudgetHook(budgets={"search": 5}).run(state)
 
@@ -232,6 +236,10 @@ class TestToolBudgetHook:
             "Tool budget for 'search' is used up (5/5). Continue with the results you already have."
         )
         assert [tc.id for tc in approved_call.tool_calls] == ["call_1"]
+        # Only the first copy keeps the text and reasoning, since the OpenAI Responses API rejects duplicates.
+        assert rejected_call.reasoning.reasoning_text == "plan"
+        assert approved_call.text is None
+        assert approved_call.reasoning is None
 
     def test_records_rejected_calls_on_the_span(self, spying_tracer):
         state = _tool_state(tool_names=["search", "search"], counts={"search": 1})

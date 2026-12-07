@@ -280,7 +280,9 @@ class ToolBudgetHook:
             )
             rejection_messages.extend(
                 [
-                    _with_tool_calls(message=tool_call_message, tool_calls=[tool_call]),
+                    _with_tool_calls(
+                        message=tool_call_message, tool_calls=[tool_call], keep_content=not rejection_messages
+                    ),
                     ChatMessage.from_tool(tool_result=feedback, origin=tool_call, error=True),
                 ]
             )
@@ -309,7 +311,9 @@ class ToolBudgetHook:
         # runs them. When every call was rejected, the Agent runs no tools and goes back to the LLM.
         new_messages = messages[:-1] + rejection_messages
         if approved:
-            new_messages.append(_with_tool_calls(message=tool_call_message, tool_calls=approved))
+            new_messages.append(
+                _with_tool_calls(message=tool_call_message, tool_calls=approved, keep_content=not rejection_messages)
+            )
         state.set("messages", new_messages, handler_override=replace_values)
 
     def to_dict(self) -> dict[str, Any]:
@@ -331,8 +335,21 @@ class ToolBudgetHook:
         return default_from_dict(cls, data=data)
 
 
-def _with_tool_calls(message: ChatMessage, tool_calls: list[ToolCall]) -> ChatMessage:
-    """Copy an assistant message, keeping only the given tool calls."""
+def _with_tool_calls(message: ChatMessage, tool_calls: list[ToolCall], keep_content: bool) -> ChatMessage:
+    """
+    Copy an assistant message, keeping only the given tool calls.
+
+    :param message: The assistant message to copy.
+    :param tool_calls: The tool calls the copy holds.
+    :param keep_content: Whether the copy keeps the message's text and reasoning. Only the first copy of a split
+        message keeps them, because providers such as the OpenAI Responses API reject a conversation that repeats a
+        reasoning item.
+    :returns: The copied assistant message.
+    """
     return ChatMessage.from_assistant(
-        text=message.text, meta=message.meta, name=message.name, tool_calls=tool_calls, reasoning=message.reasoning
+        text=message.text if keep_content else None,
+        meta=message.meta,
+        name=message.name,
+        tool_calls=tool_calls,
+        reasoning=message.reasoning if keep_content else None,
     )
