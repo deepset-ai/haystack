@@ -346,7 +346,7 @@ class TestApplyToolExecutionDecisions:
             ],
         )
         copies = [m for m in rejection_messages + new_tool_call_messages if m.tool_calls]
-        # Providers such as the OpenAI Responses API reject a conversation that repeats a reasoning item.
+        # The OpenAI Responses API rejects repeated reasoning items.
         assert [(m.text, m.reasoning) for m in copies] == [
             ("thinking", ReasoningContent(reasoning_text="plan")),
             (None, None),

@@ -17,7 +17,7 @@ from haystack.core.serialization import (
 from haystack.dataclasses import ChatMessage, ToolCall
 from haystack.hooks.human_in_the_loop import ToolExecutionDecision
 from haystack.hooks.human_in_the_loop.types import ConfirmationPolicy, ConfirmationStrategy, ConfirmationUI
-from haystack.hooks.utils import _SYSTEM_REMINDER_META_KEY
+from haystack.hooks.utils import _SYSTEM_REMINDER_META_KEY, _with_tool_calls
 from haystack.tools import Tool
 from haystack.utils.async_utils import _execute_component_async
 from haystack.utils.deserialization import deserialize_component_inplace
@@ -573,27 +573,12 @@ def _apply_tool_execution_decisions(
     decisions_without_id = [d for d in tool_execution_decisions if not d.tool_call_id]
     decision_by_name = {d.tool_name: d for d in decisions_without_id if d.tool_name}
 
-    # Original messages whose text and reasoning were already put on a copy.
-    messages_with_content_kept: set[int] = set()
-
-    def make_assistant_message(chat_message: ChatMessage, tool_calls: list[ToolCall]) -> ChatMessage:
-        # Rejection copies are built first and come first in the chat history, so the first copy made of a message is
-        # also the first one in the history. Only that copy keeps the text and reasoning, because providers such as the
-        # OpenAI Responses API reject a conversation that repeats a reasoning item.
-        keep_content = id(chat_message) not in messages_with_content_kept
-        messages_with_content_kept.add(id(chat_message))
-        return ChatMessage.from_assistant(
-            text=chat_message.text if keep_content else None,
-            meta=chat_message.meta,
-            name=chat_message.name,
-            tool_calls=tool_calls,
-            reasoning=chat_message.reasoning if keep_content else None,
-        )
-
     new_tool_call_messages = []
     rejection_messages = []
     for chat_msg in tool_call_messages:
         new_tool_calls = []
+        # Rejection copies come first in the chat history, so the first one made keeps the text and reasoning.
+        content_kept = False
         for tc in chat_msg.tool_calls or []:
             ted = decision_by_id.pop(tc.id or "", None)
             if ted is None:
@@ -612,10 +597,11 @@ def _apply_tool_execution_decisions(
                 tool_result_text = ted.feedback or REJECTION_FEEDBACK_TEMPLATE.format(tool_name=tc.tool_name)
                 rejection_messages.extend(
                     [
-                        make_assistant_message(chat_msg, [tc]),
+                        _with_tool_calls(message=chat_msg, tool_calls=[tc], keep_content=not content_kept),
                         ChatMessage.from_tool(tool_result=tool_result_text, origin=tc, error=True),
                     ]
                 )
+                content_kept = True
                 continue
 
             # Covers confirm and modify cases
@@ -633,7 +619,9 @@ def _apply_tool_execution_decisions(
 
         # Only add the tool call message if there are any tool calls left (i.e. not all were rejected)
         if new_tool_calls:
-            new_tool_call_messages.append(make_assistant_message(chat_msg, new_tool_calls))
+            new_tool_call_messages.append(
+                _with_tool_calls(message=chat_msg, tool_calls=new_tool_calls, keep_content=not content_kept)
+            )
 
     # new_tool_call_messages is a list of assistant messages with an optional preceding user message explaining
     # modifications
