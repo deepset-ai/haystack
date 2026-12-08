@@ -274,7 +274,7 @@
 | haystack/utils/jinja2\_extensions.py                                       |       51 |        0 |    100% |           |
 | haystack/utils/jinja2\_sandbox.py                                          |       16 |        0 |    100% |           |
 | haystack/utils/jupyter.py                                                  |        9 |        3 |     67% |     15-17 |
-| haystack/utils/misc.py                                                     |      112 |        5 |     96% |70-71, 150-153 |
+| haystack/utils/misc.py                                                     |      112 |        5 |     96% |73-74, 153-156 |
 | haystack/utils/requests\_utils.py                                          |       33 |        0 |    100% |           |
 | haystack/utils/type\_serialization.py                                      |      144 |        6 |     96% |106, 108, 260-261, 269, 285 |
 | haystack/utils/url\_validation.py                                          |        4 |        0 |    100% |           |
