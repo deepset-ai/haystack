@@ -132,6 +132,8 @@ __init__(
     progress_bar: bool = True,
     raise_on_failure: bool = True,
     chat_generator: ChatGenerator | None = None,
+    *,
+    max_workers: int = 1
 ) -> None
 ```
 
@@ -166,6 +168,8 @@ If no LLM is specified using the `chat_generator` parameter, the component will 
   In order for the component to work, the LLM should be configured to return a JSON object. For example,
   when using the OpenAIChatGenerator, you should pass `{"response_format": {"type": "json_object"}}` in the
   `generation_kwargs`.
+- **max_workers** (<code>int</code>) – Maximum number of concurrent chat generator calls in `run` and `run_async`. Must be at least 1.
+  Defaults to 1, which evaluates inputs sequentially.
 
 #### run
 
@@ -185,6 +189,8 @@ Run the LLM evaluator.
 - <code>dict\[str, Any\]</code> – A dictionary with the following outputs:
   - `score`: Mean context relevance score over all the provided input questions.
   - `individual_scores`: A list of context relevance scores for each input question.
+  - `meta`: Reply metadata in the same order as `results`, with an empty dictionary for each input
+    without reply metadata.
   - `results`: A list of dictionaries with `relevant_statements`, `score`, and `status` for each input
     context. `status` is `evaluated` for valid results and `error` for failed evaluations.
 
@@ -206,6 +212,8 @@ Run the LLM evaluator asynchronously.
 - <code>dict\[str, Any\]</code> – A dictionary with the following outputs:
   - `score`: Mean context relevance score over all the provided input questions.
   - `individual_scores`: A list of context relevance scores for each input question.
+  - `meta`: Reply metadata in the same order as `results`, with an empty dictionary for each input
+    without reply metadata.
   - `results`: A list of dictionaries with `relevant_statements`, `score`, and `status` for each input
     context. `status` is `evaluated` for valid results and `error` for failed evaluations.
 
@@ -755,6 +763,8 @@ __init__(
     progress_bar: bool = True,
     raise_on_failure: bool = True,
     chat_generator: ChatGenerator | None = None,
+    *,
+    max_workers: int = 1
 ) -> None
 ```
 
@@ -786,12 +796,15 @@ If no LLM is specified using the `chat_generator` parameter, the component will 
 
 - **progress_bar** (<code>bool</code>) – Whether to show a progress bar during the evaluation.
 - **raise_on_failure** (<code>bool</code>) – If True, the component raises an exception when the chat generator call fails or its response isn't valid
-  JSON with the expected keys, or the numbers of statements and statement scores differ. If False, it logs
-  a warning, marks the result for that input as `error` with a NaN score, and excludes it from the mean.
+  JSON with the expected keys, `statements` or `statement_scores` is not a list, or the numbers of
+  statements and statement scores differ. If False, it logs a warning, marks the result for that input as
+  `error` with a NaN score, and excludes it from the mean.
 - **chat_generator** (<code>ChatGenerator | None</code>) – a ChatGenerator instance which represents the LLM.
   In order for the component to work, the LLM should be configured to return a JSON object. For example,
   when using the OpenAIChatGenerator, you should pass `{"response_format": {"type": "json_object"}}` in the
   `generation_kwargs`.
+- **max_workers** (<code>int</code>) – Maximum number of concurrent chat generator calls in `run` and `run_async`. Must be at least 1.
+  Defaults to 1, which evaluates inputs sequentially.
 
 #### run
 
@@ -812,8 +825,17 @@ Run the LLM evaluator.
 - <code>dict\[str, Any\]</code> – A dictionary with the following outputs:
   - `score`: Mean faithfulness score over all the provided input answers.
   - `individual_scores`: A list of faithfulness scores for each input answer.
+  - `meta`: Reply metadata in the same order as `results`, with an empty dictionary for each input
+    without reply metadata.
   - `results`: A list of dictionaries with `statements`, `statement_scores`, `score`, and `status` for
     each input answer. `status` is `evaluated` for valid results and `error` for failed evaluations.
+
+**Raises:**
+
+- <code>ValueError</code> – If the received inputs are missing, are not lists, have different lengths, or are empty lists.
+  If `raise_on_failure` is True, also if the chat generator call fails, its reply isn't valid JSON with the
+  expected keys, `statements` or `statement_scores` is not a list, or the numbers of statements and
+  statement scores differ.
 
 #### run_async
 
@@ -834,8 +856,17 @@ Run the LLM evaluator asynchronously.
 - <code>dict\[str, Any\]</code> – A dictionary with the following outputs:
   - `score`: Mean faithfulness score over all the provided input answers.
   - `individual_scores`: A list of faithfulness scores for each input answer.
+  - `meta`: Reply metadata in the same order as `results`, with an empty dictionary for each input
+    without reply metadata.
   - `results`: A list of dictionaries with `statements`, `statement_scores`, `score`, and `status` for
     each input answer. `status` is `evaluated` for valid results and `error` for failed evaluations.
+
+**Raises:**
+
+- <code>ValueError</code> – If the received inputs are missing, are not lists, have different lengths, or are empty lists.
+  If `raise_on_failure` is True, also if the chat generator call fails, its reply isn't valid JSON with the
+  expected keys, `statements` or `statement_scores` is not a list, or the numbers of statements and
+  statement scores differ.
 
 #### to_dict
 
@@ -909,7 +940,8 @@ __init__(
     progress_bar: bool = True,
     *,
     raise_on_failure: bool = True,
-    chat_generator: ChatGenerator | None = None
+    chat_generator: ChatGenerator | None = None,
+    max_workers: int = 1
 ) -> None
 ```
 
@@ -935,6 +967,8 @@ If no LLM is specified using the `chat_generator` parameter, the component will 
   In order for the component to work, the LLM should be configured to return a JSON object. For example,
   when using the OpenAIChatGenerator, you should pass `{"response_format": {"type": "json_object"}}` in the
   `generation_kwargs`.
+- **max_workers** (<code>int</code>) – Maximum number of concurrent chat generator calls in `run` and `run_async`. Must be at least 1.
+  Defaults to 1, which evaluates inputs sequentially.
 
 #### warm_up
 
@@ -1011,8 +1045,9 @@ Run the LLM evaluator.
   Each result is a dictionary containing the keys as defined in the `outputs` parameter of the LLMEvaluator
   and the evaluation results as the values. If an exception occurs for a particular input value, the result
   will be `None` for that entry.
-  If the API is "openai" and the response contains a "meta" key, the metadata from OpenAI will be included
-  in the output dictionary, under the key "meta".
+  `meta` is a list in the same order as `results`. Each entry contains
+  the chat generator's reply metadata, or an empty dictionary if the call failed or the reply had no
+  metadata.
 
 **Raises:**
 
@@ -1026,7 +1061,9 @@ Run the LLM evaluator.
 run_async(**inputs: Any) -> dict[str, Any]
 ```
 
-Run the LLM evaluator asynchronously
+Run the LLM evaluator asynchronously.
+
+Up to `max_workers` chat generator calls run concurrently, and results keep the input order.
 
 **Parameters:**
 
@@ -1038,12 +1075,12 @@ Run the LLM evaluator asynchronously
   Each result is a dictionary containing the keys as defined in the `outputs` parameter of the LLMEvaluator
   and the evaluation results as the values. If an exception occurs for a particular input value, the result
   will be `None` for that entry.
-  If the API is "openai" and the response contains a "meta" key, the metadata from OpenAI will be included
-  in the output dictionary, under the key "meta".
+  `meta` is a list in the same order as `results`. Each entry contains
+  the chat generator's reply metadata, or an empty dictionary if the call failed or the reply had no
+  metadata.
 
 **Raises:**
 
-- <code>TypeError</code> – If the chat generator does not support async execution.
 - <code>ValueError</code> – If the received inputs are missing, are not lists, have different lengths, or are empty lists.
   If `raise_on_failure` is set to True, also if the output is not a valid JSON or doesn't contain the
   expected keys.

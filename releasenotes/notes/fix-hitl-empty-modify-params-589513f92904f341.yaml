@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    ``BlockingConfirmationStrategy`` now applies an empty argument replacement. When a confirmation UI returns
+    ``ConfirmationUIResult(action="modify", new_tool_params={})``, the tool runs with its default arguments and the
+    conversation records the modification. Previously, the original arguments were kept.

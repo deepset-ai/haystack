@@ -9,7 +9,7 @@ import pytest
 
 from haystack.components.agents.state.state import State
 from haystack.components.agents.tool_calling import ToolNotFoundException, _run_tool
-from haystack.dataclasses import ChatMessage, ToolCall
+from haystack.dataclasses import ChatMessage, ReasoningContent, ToolCall
 from haystack.hooks.human_in_the_loop import (
     AlwaysAskPolicy,
     AskOncePolicy,
@@ -114,23 +114,24 @@ class TestBlockingConfirmationStrategy:
         assert decision.execute is True
         assert decision.final_tool_params == {"param1": "value1"}
 
-    def test_run_modify(self, monkeypatch):
+    @pytest.mark.parametrize("new_tool_params", [{"param1": "new_value"}, {}])
+    def test_run_modify(self, monkeypatch, new_tool_params):
         strategy = BlockingConfirmationStrategy(
             confirmation_policy=AlwaysAskPolicy(), confirmation_ui=SimpleConsoleUI()
         )
 
         # Mock the UI to always modify
         def mock_get_user_confirmation(tool_name, tool_description, tool_params):
-            return ConfirmationUIResult(action="modify", new_tool_params={"param1": "new_value"})
+            return ConfirmationUIResult(action="modify", new_tool_params=new_tool_params)
 
         monkeypatch.setattr(strategy.confirmation_ui, "get_user_confirmation", mock_get_user_confirmation)
 
         decision = strategy.run(tool_name="test_tool", tool_description="A test tool", tool_params={"param1": "value1"})
         assert decision.tool_name == "test_tool"
         assert decision.execute is True
-        assert decision.final_tool_params == {"param1": "new_value"}
+        assert decision.final_tool_params == new_tool_params
         assert decision.feedback == (
-            "The user changed the arguments of 'test_tool' to {'param1': 'new_value'} and wants that result used. "
+            f"The user changed the arguments of 'test_tool' to {new_tool_params} and wants that result used. "
             "Don't call it again with the original arguments."
         )
 
@@ -330,6 +331,27 @@ class TestApplyToolExecutionDecisions:
             ChatMessage.from_assistant(
                 tool_calls=[ToolCall(tool_name=tools[0].name, arguments={"a": 5, "b": 6}, id="1")]
             ),
+        ]
+
+    def test_only_the_first_copy_keeps_text_and_reasoning(self):
+        tool_calls = [ToolCall("tool", {"value": i}, id=str(i)) for i in range(3)]
+        message = ChatMessage.from_assistant(
+            text="thinking", tool_calls=tool_calls, reasoning=ReasoningContent(reasoning_text="plan")
+        )
+        rejection_messages, new_tool_call_messages = _apply_tool_execution_decisions(
+            tool_call_messages=[message],
+            tool_execution_decisions=[
+                ToolExecutionDecision("tool", execute=False, tool_call_id="0"),
+                ToolExecutionDecision("tool", execute=False, tool_call_id="1"),
+                ToolExecutionDecision("tool", execute=True, tool_call_id="2", final_tool_params={"value": 2}),
+            ],
+        )
+        copies = [m for m in rejection_messages + new_tool_call_messages if m.tool_calls]
+        # The OpenAI Responses API rejects repeated reasoning items.
+        assert [(m.text, m.reasoning) for m in copies] == [
+            ("thinking", ReasoningContent(reasoning_text="plan")),
+            (None, None),
+            (None, None),
         ]
 
     def test_two_teds_same_name_no_ids_and_one_with_an_id(self):

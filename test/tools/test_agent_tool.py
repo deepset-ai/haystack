@@ -212,6 +212,7 @@ class TestAgentTool:
                                 "model": "mock-model",
                                 "meta": {},
                                 "streaming_callback": None,
+                                "delay": 0.0,
                             },
                         },
                         "tools": [],

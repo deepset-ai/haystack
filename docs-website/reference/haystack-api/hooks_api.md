@@ -346,6 +346,92 @@ Create a hook from its serialized representation.
 
 - <code>StepBudgetReminderHook</code> – The deserialized hook.
 
+### ToolBudgetHook
+
+Caps how often each tool can be called in one Agent run.
+
+This `before_tool` hook checks each pending tool call against its allowance. A call over budget doesn't run.
+Instead, it gets an error tool result telling the model the budget is used up, so the model can carry on with the
+results it already has and finish. Calls within budget run as usual.
+
+A key in `budgets` is a tool name, or `"*"` to give each tool without its own entry a separate allowance of that
+size. Tools not covered by any key are not limited.
+
+Calls already made in the run are read from `tool_call_counts` in `State`. Calls requested in the same step count
+against the remaining allowance in order, so three parallel `search` calls with one call left run the first and
+reject the other two. Rejected calls don't count toward the budget.
+
+<!-- test-ignore -->
+
+```python
+from haystack.components.agents import Agent
+from haystack.components.generators.chat import OpenAIResponsesChatGenerator
+from haystack.hooks.budget import ToolBudgetHook
+
+agent = Agent(
+    chat_generator=OpenAIResponsesChatGenerator(),
+    tools=[search, fetch_page, write_report],
+    hooks={"before_tool": [ToolBudgetHook(budgets={"search": 5, "*": 20})]},
+)
+```
+
+#### __init__
+
+```python
+__init__(*, budgets: dict[str, int]) -> None
+```
+
+Create a tool budget hook.
+
+**Parameters:**
+
+- **budgets** (<code>dict\[str, int\]</code>) – Maximum number of calls per tool per run, keyed by tool name, or by `"*"` for each tool
+  without its own entry. An allowance of 0 rejects every call to the tool.
+
+**Raises:**
+
+- <code>ValueError</code> – If an allowance is negative.
+
+#### run
+
+```python
+run(state: State) -> None
+```
+
+Reject the pending tool calls that are over budget, rewriting `messages` in `state`.
+
+**Parameters:**
+
+- **state** (<code>State</code>) – Agent state containing `messages` and `tool_call_counts`.
+
+#### to_dict
+
+```python
+to_dict() -> dict[str, Any]
+```
+
+Serialize this hook to a dictionary.
+
+**Returns:**
+
+- <code>dict\[str, Any\]</code> – Serialized representation of the hook.
+
+#### from_dict
+
+```python
+from_dict(data: dict[str, Any]) -> ToolBudgetHook
+```
+
+Create a hook from its serialized representation.
+
+**Parameters:**
+
+- **data** (<code>dict\[str, Any\]</code>) – Serialized hook data.
+
+**Returns:**
+
+- <code>ToolBudgetHook</code> – The deserialized hook.
+
 ## compaction/hooks
 
 ### CompactionHook
@@ -1745,7 +1831,8 @@ A callable the Agent invokes at a point in its run loop, receiving the live `Sta
 
 A hook influences the run only by mutating `State` in place. At least `messages` (the conversation),
 `step_count`, `token_usage` and `tool_call_counts` are available; any additional keys defined in the Agent's
-`state_schema` are available too. The same hook object can be registered under multiple hook points.
+`state_schema` are available too. The same hook object can be registered under multiple hook points; its
+`hook_point` key holds the hook point currently running (e.g. `"after_tool"`), so such a hook can branch on it.
 
 Implement this protocol directly for stateful hooks (e.g. one wrapping a component), or use the `@hook` decorator to
 wrap a plain `(State) -> None` function.

@@ -279,6 +279,7 @@ class TestAgentInit:
             "hook_context": {"type": dict[str, Any], "handler": replace_values},
             "context_tokens": {"type": int, "handler": replace_values},
             "max_agent_steps": {"type": int, "handler": replace_values},
+            "hook_point": {"type": str, "handler": replace_values},
         }
 
     def test_output_types(self, weather_tool, component_tool, monkeypatch):
@@ -858,6 +859,18 @@ class TestAgentRun:
             assert output["top_k"] == state_inputs["top_k"]
         else:
             assert "top_k" not in output
+
+    def test_run_in_pipeline_leaves_out_omitted_optional_prompt_variable(self):
+        agent = Agent(
+            chat_generator=MockChatGenerator("Done"),
+            user_prompt="Tell me about {{ topic | default('anything') }}.",
+            required_variables=None,
+        )
+        pipeline = Pipeline()
+        pipeline.add_component("agent", agent)
+        output = pipeline.run(data={"agent": {"messages": []}})["agent"]
+
+        assert output["messages"][0].text == "Tell me about anything."
 
     @pytest.mark.asyncio
     async def test_generation_kwargs(self, monkeypatch):
@@ -1519,6 +1532,7 @@ class TestAgentTracing:
                     "type": "int",
                     "handler": "haystack.components.agents.state.state_utils.replace_values",
                 },
+                "hook_point": {"type": "str", "handler": "haystack.components.agents.state.state_utils.replace_values"},
             },
             "haystack.agent.input": {
                 "messages": [ChatMessage.from_user("What's the weather in Paris?")],
@@ -1835,6 +1849,10 @@ class TestAgentToolSelection:
         )
         result = agent._select_tools(None)
         assert result == [weather_tool, component_tool]
+
+    def test_tool_selection_empty_list_without_configured_tools(self) -> None:
+        agent = Agent(chat_generator=MockChatGenerator("Hello"))
+        assert agent._select_tools([]) == []
 
     def test_tool_selection_invalid_type(self, weather_tool: Tool, component_tool: Tool) -> None:
         chat_generator = MockChatGenerator("Hello")

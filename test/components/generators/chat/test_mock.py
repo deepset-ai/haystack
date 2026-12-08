@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import asyncio
 import inspect
 from collections.abc import Callable
 
@@ -52,6 +53,18 @@ def _call_first_tool(messages: list[ChatMessage], tools: "list[Tool] | None") ->
     return ChatMessage.from_assistant(tool_calls=[ToolCall(tool_name=tool.name, arguments={argument: 1})])
 
 
+async def _async_exclaim(messages: list[ChatMessage]) -> str:
+    """Coroutine response function used to test async `response_fn` support and its serialization."""
+    await asyncio.sleep(0)
+    return f"{messages[-1].text}!"
+
+
+async def _async_call_first_tool(messages: list[ChatMessage], tools: "list[Tool] | None") -> ChatMessage:
+    """Tool-aware coroutine response function."""
+    await asyncio.sleep(0)
+    return _call_first_tool(messages, tools)
+
+
 def _noop_callback(chunk: StreamingChunk) -> None:
     """Module-level streaming callback used to test init-level callback serialization."""
 
@@ -65,6 +78,7 @@ class TestMockChatGenerator:
             ((123,), {}, TypeError, "must be a string, ChatMessage, or a sequence"),
             (([123],), {}, TypeError, "Each response must be a string or ChatMessage"),
             ((ChatMessage.from_user("hi"),), {}, ValueError, "must have the 'assistant' role"),
+            ((), {"delay": -1}, ValueError, "'delay' must be zero or greater"),
         ],
     )
     def test_init_rejects_invalid_config(
@@ -150,6 +164,93 @@ class TestMockChatGenerator:
         gen = MockChatGenerator(response_fn=_call_first_tool)
         result = await gen.run_async([ChatMessage.from_user("add")], tools=[ADD_TOOL])
         assert result["replies"][0].tool_calls == [ToolCall(tool_name="add", arguments={"a": 1})]
+
+    async def test_async_response_fn_in_run_async(self) -> None:
+
+        result = await MockChatGenerator(response_fn=_async_exclaim).run_async([ChatMessage.from_user("hello")])
+        assert result["replies"][0].text == "hello!"
+
+        # a tool-aware coroutine also receives the tools passed to run_async()
+        gen = MockChatGenerator(response_fn=_async_call_first_tool)
+        result = await gen.run_async([ChatMessage.from_user("add")], tools=[ADD_TOOL])
+        assert result["replies"][0].tool_calls == [ToolCall(tool_name="add", arguments={"a": 1})]
+
+    def test_async_response_fn_in_run_raises(self) -> None:
+
+        gen = MockChatGenerator(response_fn=_async_exclaim)
+        with pytest.raises(
+            ValueError,
+            match=r"^'response_fn' returned an awaitable and can only be used with run_async\(\); "
+            r"pass a synchronous function to use run\(\)\.$",
+        ):
+            gen.run([ChatMessage.from_user("hi")])
+
+    async def test_async_callable_instance_response_fn(self) -> None:
+
+        # `async def __call__` returns an awaitable without the instance being a coroutine function
+        class _AsyncExclaim:
+            async def __call__(self, messages: list[ChatMessage]) -> str:
+                return f"{messages[-1].text}!"
+
+        gen = MockChatGenerator(response_fn=_AsyncExclaim())
+        result = await gen.run_async([ChatMessage.from_user("hi")])
+        assert result["replies"][0].text == "hi!"
+        with pytest.raises(ValueError, match="can only be used with run_async"):
+            gen.run([ChatMessage.from_user("hi")])
+
+    async def test_async_response_fn_does_not_block_event_loop(self) -> None:
+
+        # concurrent run_async() calls overlap their awaited latency instead of running one after another
+        in_flight = 0
+        max_in_flight = 0
+
+        async def slow_reply(messages: list[ChatMessage]) -> str:
+            nonlocal in_flight, max_in_flight
+            in_flight += 1
+            max_in_flight = max(max_in_flight, in_flight)
+            await asyncio.sleep(0.01)
+            in_flight -= 1
+            return "slow"
+
+        gen = MockChatGenerator(response_fn=slow_reply)
+        results = await asyncio.gather(*(gen.run_async([ChatMessage.from_user("hi")]) for _ in range(10)))
+        assert [result["replies"][0].text for result in results] == ["slow"] * 10
+        assert max_in_flight > 1  # a blocked event loop would finish each call before starting the next
+
+    async def test_async_response_fn_serialization_roundtrip(self) -> None:
+
+        data = MockChatGenerator(response_fn=_async_exclaim).to_dict()
+        restored = MockChatGenerator.from_dict(data)
+        assert restored.to_dict() == data
+        assert (await restored.run_async([ChatMessage.from_user("hi")]))["replies"][0].text == "hi!"
+
+    def test_delay_waits_before_the_first_chunk(self, monkeypatch: pytest.MonkeyPatch) -> None:
+
+        events: list[object] = []
+        monkeypatch.setattr("time.sleep", events.append)
+        gen = MockChatGenerator("hello", delay=0.5)
+        result = gen.run([ChatMessage.from_user("hi")], streaming_callback=events.append)
+        assert result["replies"][0].text == "hello"
+        assert events[0] == 0.5
+        assert all(isinstance(event, StreamingChunk) for event in events[1:])
+
+    async def test_delay_does_not_block_event_loop(self) -> None:
+
+        # concurrent run_async() calls overlap their delays instead of running one after another
+        in_flight = 0
+        max_in_flight = 0
+        gen = MockChatGenerator("slow", delay=0.01)
+
+        async def call() -> str | None:
+            nonlocal in_flight, max_in_flight
+            in_flight += 1
+            max_in_flight = max(max_in_flight, in_flight)
+            result = await gen.run_async([ChatMessage.from_user("hi")])
+            in_flight -= 1
+            return result["replies"][0].text
+
+        assert await asyncio.gather(*(call() for _ in range(10))) == ["slow"] * 10
+        assert max_in_flight > 1  # a blocking wait would finish each call before starting the next
 
     def test_tool_call_response(self) -> None:
 
@@ -270,8 +371,9 @@ class TestMockChatGenerator:
             MockChatGenerator(response_fn=_exclaim),
             MockChatGenerator(),  # echo mode
             MockChatGenerator("hi", streaming_callback=_noop_callback),  # serialized init-level callback
+            MockChatGenerator("hi", delay=0.01),
         ],
-        ids=["responses", "response_fn", "echo", "streaming_callback"],
+        ids=["responses", "response_fn", "echo", "streaming_callback", "delay"],
     )
     def test_serialization_roundtrip(self, generator: MockChatGenerator) -> None:
 
@@ -279,6 +381,7 @@ class TestMockChatGenerator:
         restored = MockChatGenerator.from_dict(data)
         assert isinstance(restored, MockChatGenerator)
         assert data == generator.to_dict()
+        assert restored.delay == generator.delay
         restored_again = MockChatGenerator.from_dict(data)
         # behavior is preserved across the roundtrip
         messages = [ChatMessage.from_user("hi")]

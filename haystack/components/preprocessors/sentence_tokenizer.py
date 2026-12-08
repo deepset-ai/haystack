@@ -180,7 +180,7 @@ class SentenceSplitter:
         :param extend_abbreviations: If True, the abbreviations used by NLTK's PunktTokenizer are extended by a list
             of curated abbreviations if available. If False, the default abbreviations are used.
             Currently supported languages are: en, de.
-        :param keep_white_spaces: If True, the tokenizer will keep white spaces between sentences.
+        :param keep_white_spaces: If True, preserve whitespace between sentences and after the last sentence.
         """
         nltk_imports.check()
         self.language = language
@@ -202,6 +202,10 @@ class SentenceSplitter:
         sentence_spans = list(self.sentence_tokenizer.span_tokenize(text))
         if self.use_split_rules:
             sentence_spans = SentenceSplitter._apply_split_rules(text, sentence_spans)
+
+        # NLTK ends the last span at the end of the text without its trailing whitespace
+        if self.keep_white_spaces and sentence_spans:
+            sentence_spans[-1] = (sentence_spans[-1][0], len(text))
 
         return [{"sentence": text[start:end], "start": start, "end": end} for start, end in sentence_spans]
 
