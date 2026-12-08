@@ -667,6 +667,7 @@ run_async(documents: list[Document]) -> dict[str, list[Document]]
 Asynchronously split documents based on embedding similarity.
 
 This is the asynchronous version of the `run` method with the same parameters and return values.
+If splitting a document fails, pending document tasks are cancelled and awaited before the error is raised.
 
 **Parameters:**
 
