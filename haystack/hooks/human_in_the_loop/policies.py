@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+from copy import deepcopy
 from typing import Any
 
 from haystack.hooks.human_in_the_loop import ConfirmationUIResult
@@ -76,4 +77,4 @@ class AskOncePolicy(ConfirmationPolicy):
         :param confirmation_result: The result from the confirmation UI.
         """
         if confirmation_result.action == "confirm":
-            self._asked_tools.setdefault(tool_name, []).append(tool_params)
+            self._asked_tools.setdefault(tool_name, []).append(deepcopy(tool_params))
