@@ -187,7 +187,7 @@
 | haystack/hooks/backup\_answer/\_\_init\_\_.py                              |        5 |        0 |    100% |           |
 | haystack/hooks/backup\_answer/hooks.py                                     |       99 |        1 |     99% |       176 |
 | haystack/hooks/budget/\_\_init\_\_.py                                      |        5 |        0 |    100% |           |
-| haystack/hooks/budget/hooks.py                                             |       57 |        0 |    100% |           |
+| haystack/hooks/budget/hooks.py                                             |      108 |        1 |     99% |       254 |
 | haystack/hooks/compaction/\_\_init\_\_.py                                  |        5 |        0 |    100% |           |
 | haystack/hooks/compaction/hooks.py                                         |      111 |        1 |     99% |       296 |
 | haystack/hooks/compaction/sliding\_window.py                               |       82 |        0 |    100% |           |
@@ -279,7 +279,7 @@
 | haystack/utils/type\_serialization.py                                      |      144 |        6 |     96% |106, 108, 260-261, 269, 285 |
 | haystack/utils/url\_validation.py                                          |        4 |        0 |    100% |           |
 | haystack/version.py                                                        |        5 |        2 |     60% |      9-10 |
-| **TOTAL**                                                                  | **19216** |  **592** | **97%** |           |
+| **TOTAL**                                                                  | **19267** |  **593** | **97%** |           |
 
 
 ## Setup coverage badge
