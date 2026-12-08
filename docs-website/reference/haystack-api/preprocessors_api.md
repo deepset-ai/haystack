@@ -852,6 +852,7 @@ Split documents at ATX-style Markdown headers (#), with optional secondary split
 
 Headers may be indented by up to three spaces, following CommonMark; lines indented further are content.
 Header prefixes may be followed by spaces or tabs before the header text.
+Heading-like lines inside fenced code blocks and HTML comment blocks stay in the surrounding content.
 
 This component processes text documents by:
 
