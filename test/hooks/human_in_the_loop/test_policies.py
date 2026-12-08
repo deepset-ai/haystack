@@ -79,12 +79,14 @@ class TestAskOncePolicy:
 
     def test_should_ask_after_confirmed_params_are_mutated(self, addition_tool):
         policy = AskOncePolicy()
-        params = {"x": 1, "y": [2]}
+        params = {"x": 1, "y": [2, 3]}
         policy.update_after_confirmation(
             addition_tool.name, addition_tool.description, params, ConfirmationUIResult(action="confirm", feedback=None)
         )
-        params["y"].append(3)
+        params["x"] = 99
+        params["y"].append(4)
         assert policy.should_ask(addition_tool.name, addition_tool.description, params) is True
+        assert policy.should_ask(addition_tool.name, addition_tool.description, {"x": 1, "y": [2, 3]}) is False
 
     def test_to_dict(self):
         policy = AskOncePolicy()
