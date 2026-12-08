@@ -102,6 +102,18 @@ def test_run_with_remove_numbers():
     assert result["texts"] == ["Open! Source", "Haystack.AI"]
 
 
+def test_run_with_remove_punctuation_removes_unicode_punctuation():
+    cleaner = TextCleaner(remove_punctuation=True)
+    result = cleaner.run(texts=["“Paris” — the capital…", "भारत है।"])
+    assert result["texts"] == ["Paris  the capital", "भारत है"]
+
+
+def test_run_with_remove_numbers_removes_unicode_digits():
+    cleaner = TextCleaner(remove_numbers=True)
+    result = cleaner.run(texts=["वर्ष २०२६", "٣ apples"])
+    assert result["texts"] == ["वर्ष ", " apples"]
+
+
 def test_run_with_multiple_parameters():
     cleaner = TextCleaner(
         remove_regexps=[r"\d+", r"[^\w\s]"], convert_to_lowercase=True, remove_punctuation=True, remove_numbers=True
