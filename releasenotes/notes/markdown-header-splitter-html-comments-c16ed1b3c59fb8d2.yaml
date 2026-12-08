@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    ``MarkdownHeaderSplitter`` now keeps heading-like lines inside HTML comment blocks in their
+    original section, so subsequent text retains the correct header metadata.
