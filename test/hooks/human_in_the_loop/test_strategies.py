@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import asyncio
+import threading
 from typing import Any
 
 import pytest
@@ -703,6 +704,19 @@ class SyncOnlyConfirmationStrategy(ConfirmationStrategy):
         return ToolExecutionDecision(tool_name=tool_name, execute=False, feedback="no")
 
 
+class ThreadReportingSyncStrategy(ConfirmationStrategy):
+    def run(
+        self,
+        *,
+        tool_name: str,
+        tool_description: str,
+        tool_params: dict[str, Any],
+        tool_call_id: str | None = None,
+        confirmation_strategy_context: dict[str, Any] | None = None,
+    ) -> ToolExecutionDecision:
+        return ToolExecutionDecision(tool_name=tool_name, execute=False, feedback=threading.current_thread().name)
+
+
 class TestAsyncConfirmationStrategies:
     @pytest.mark.asyncio
     async def test_sync_only_subclass_run_async(self, tools):
@@ -717,6 +731,16 @@ class TestAsyncConfirmationStrategies:
         assert len(teds) == 1
         assert teds[0].execute is False
         assert teds[0].tool_call_id == "1"
+
+    @pytest.mark.asyncio
+    async def test_sync_only_subclass_run_async_runs_off_event_loop(self):
+        strategy = ThreadReportingSyncStrategy()
+
+        decision = await strategy.run_async(
+            tool_name="test_tool", tool_description="A test tool", tool_params={}, tool_call_id="1"
+        )
+
+        assert decision.feedback != threading.current_thread().name
 
     @pytest.mark.asyncio
     async def test_async_strategy_confirm(self):

@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import asyncio
 from typing import Any, Protocol
 
 from haystack.core.serialization import default_from_dict, default_to_dict
@@ -105,7 +106,8 @@ class ConfirmationStrategy(Protocol):
         :returns:
             The result of the confirmation strategy (e.g., tool output, rejection message, etc.).
         """
-        return self.run(
+        return await asyncio.to_thread(
+            self.run,
             tool_name=tool_name,
             tool_description=tool_description,
             tool_params=tool_params,
