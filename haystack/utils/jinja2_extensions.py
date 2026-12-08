@@ -8,6 +8,7 @@ from jinja2 import Environment, meta, nodes
 from jinja2.ext import Extension
 
 from haystack.lazy_imports import LazyImport
+from haystack.utils.jinja2_sandbox import template_callable
 
 with LazyImport(message='Run "pip install arrow>=1.3.0"') as arrow_import:
     import arrow
@@ -30,6 +31,7 @@ class Jinja2TimeExtension(Extension):
         super().__init__(environment)
 
     @staticmethod
+    @template_callable
     def _get_datetime(
         timezone: str, operator: str | None = None, offset: str | None = None, datetime_format: str | None = None
     ) -> str:
