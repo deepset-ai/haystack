@@ -3,6 +3,7 @@ title: "HTMLToDocument"
 id: htmltodocument
 slug: "/htmltodocument"
 description: "A component that converts HTML files to documents."
+hep_available: true
 ---
 
 # HTMLToDocument
@@ -27,6 +28,31 @@ A component that converts HTML files to documents.
 The `HTMLToDocument` component converts HTML files into documents. It can be used in an indexing pipeline to index the contents of an HTML file into a Document Store or even in a querying pipeline after the [`LinkContentFetcher`](../fetchers/linkcontentfetcher.mdx).  The `HTMLToDocument` component takes a list of HTML file paths or [`ByteStream`](../../concepts/data-classes.mdx#bytestream) objects as input and converts the files to a list of documents. Optionally, you can attach metadata to the documents through the `meta` input parameter.
 
 When you initialize the component, you can optionally set  `extraction_kwargs`,  a dictionary containing keyword arguments to customize the extraction process. These are passed to the underlying Trafilatura `extract` function. For the full list of available arguments, see the [Trafilatura documentation](https://trafilatura.readthedocs.io/en/latest/corefunctions.html#extract).
+
+### Page metadata
+
+Set `extract_metadata=True` to store available page metadata in `Document.meta` under `html_title`, `html_author`, `html_date`, `html_description` and `html_sitename`.
+
+For these keys, values passed to `run(meta=...)` take precedence over `ByteStream.meta`, and both take precedence over values extracted from the page.
+
+```python
+from haystack.components.converters import HTMLToDocument
+
+converter = HTMLToDocument(extract_metadata=True)
+docs = converter.run(sources=["paul_graham_superlinear.html"])["documents"]
+print(docs[0].meta)
+# >> {'html_title': 'Superlinear Returns', 'html_date': '2023-01-01', 'file_path': 'paul_graham_superlinear.html'}
+```
+
+### Character encoding
+
+By default, `HTMLToDocument` lets Trafilatura detect the HTML encoding and extract the text (`encoding=None`). If the result contains incorrect characters, you can install `trafilatura[all]`, which includes an additional encoding detector:
+
+```shell
+pip install "trafilatura[all]"
+```
+
+If you know the encoding, set it on the converter to bypass automatic detection, for example `HTMLToDocument(encoding="latin-1")`.
 
 ## Usage
 

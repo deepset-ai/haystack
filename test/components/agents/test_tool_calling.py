@@ -4,13 +4,20 @@
 
 import asyncio
 import datetime
+import functools
 import json
 import time
+import uuid
 from collections.abc import Callable
-from typing import Any
+from dataclasses import dataclass
+from decimal import Decimal
+from enum import Enum
+from pathlib import Path
+from typing import Annotated, Any
 from unittest.mock import patch
 
 import pytest
+from pydantic import BaseModel
 
 from haystack import Document
 from haystack.components.agents.state import State
@@ -79,6 +86,17 @@ def async_weather_tool():
         description="Provides weather information for a given location.",
         parameters=weather_parameters,
         async_function=async_weather_function,
+    )
+
+
+@pytest.fixture
+def whole_result_tool():
+    return Tool(
+        name="whole_result_tool",
+        description="Stores its whole result in state.",
+        parameters={"type": "object", "properties": {}},
+        function=lambda: [0, 1, 2],
+        outputs_to_state={"value": {}},
     )
 
 
@@ -582,13 +600,15 @@ class TestRunTool:
         )
         assert len(tool_messages_2) == 3
 
-    def test_run_injects_state_object_into_tool(self):
+    @pytest.mark.parametrize("state_annotation", [State, Annotated[State, "Live agent state"]])
+    def test_run_injects_state_object_into_tool(self, state_annotation: Any) -> None:
         received_state = {}
 
         def function_with_state(city: str, state: State) -> str:
             received_state["state"] = state
             return f"Weather in {city}: sunny"
 
+        function_with_state.__annotations__["state"] = state_annotation
         state_tool = Tool(
             name="state_tool",
             description="A tool that receives the live State object.",
@@ -606,13 +626,15 @@ class TestRunTool:
         assert received_state["state"] is state
 
     @pytest.mark.asyncio
-    async def test_run_async_injects_state_object_into_tool(self):
+    @pytest.mark.parametrize("state_annotation", [State, Annotated[State, "Live agent state"]])
+    async def test_run_async_injects_state_object_into_tool(self, state_annotation: Any) -> None:
         received_state = {}
 
         def function_with_state(city: str, state: State) -> str:
             received_state["state"] = state
             return f"Weather in {city}: sunny"
 
+        function_with_state.__annotations__["state"] = state_annotation
         state_tool = Tool(
             name="state_tool",
             description="A tool that receives the live State object.",
@@ -688,27 +710,35 @@ class TestRunToolErrorHandling:
         assert tool_message.tool_call_results[0].error
         assert "Failed to invoke" in tool_message.tool_call_results[0].result
 
-    def test_outputs_to_string_with_multiple_outputs(self):
+    @pytest.mark.parametrize("output_key", ["weather", "source", "handler", "raw_result"])
+    def test_outputs_to_string_with_multiple_outputs(self, output_key):
         weather_tool = Tool(
             name="weather_tool",
             description="Provides weather information for a given location.",
             parameters=weather_parameters,
             function=weather_function,
-            outputs_to_string={"weather": {"source": "weather"}, "temp": {"source": "temperature"}},
+            outputs_to_string={output_key: {"source": "weather"}, "temp": {"source": "temperature"}},
         )
         tool_call = ToolCall(tool_name="weather_tool", arguments={"location": "Berlin"})
 
         tool_result = {"weather": "sunny", "temperature": 25, "unit": "celsius"}
         chat_message = _build_tool_result_message(tool_result, tool_call, weather_tool, raise_on_failure=False)
-        assert chat_message.tool_call_results[0].result == '{"weather": "sunny", "temp": "25"}'
+        assert chat_message.tool_call_results[0].result == json.dumps({output_key: "sunny", "temp": "25"})
 
-    def test_output_handler_failure_falls_back_to_string(self):
+    @pytest.mark.parametrize(
+        "handler",
+        [
+            pytest.param(json.dumps, id="named-handler"),
+            pytest.param(functools.partial(json.dumps, ensure_ascii=False), id="handler-without-name"),
+        ],
+    )
+    def test_output_handler_failure_falls_back_to_string(self, handler):
         weather_tool = Tool(
             name="weather_tool",
             description="Provides weather information for a given location.",
             parameters=weather_parameters,
             function=weather_function,
-            outputs_to_string={"handler": json.dumps},
+            outputs_to_string={"handler": handler},
         )
         tool_call = ToolCall(tool_name="weather_tool", arguments={"location": "Berlin"})
 
@@ -808,9 +838,62 @@ class TestUtilities:
         assert "test_value" in result
         assert "value" in result
 
-    def test_merge_tool_outputs_result_not_a_dict(self, weather_tool):
+    def test_result_to_string_with_common_python_types(self):
+        class Color(Enum):
+            RED = "red"
+
+        @dataclass
+        class Point:
+            x: int
+            color: Color = Color.RED
+
+        class Order(BaseModel):
+            id: uuid.UUID
+            placed_at: datetime.datetime
+            point: Point
+
+        order = Order(id=uuid.UUID(int=1), placed_at=datetime.datetime(2026, 1, 2, 3, 4, 5), point=Point(x=1))
+
+        assert json.loads(_result_to_string(order)) == {
+            "id": "00000000-0000-0000-0000-000000000001",
+            "placed_at": "2026-01-02T03:04:05",
+            "point": {"x": 1, "color": "red"},
+        }
+        assert json.loads(_result_to_string([Point(x=1), Point(x=2)])) == [
+            {"x": 1, "color": "red"},
+            {"x": 2, "color": "red"},
+        ]
+        assert json.loads(
+            _result_to_string(
+                {
+                    "color": Color.RED,
+                    "tags": {"a"},
+                    "day": datetime.date(2026, 1, 2),
+                    "price": Decimal("1.50"),
+                    "path": Path("a.txt"),
+                }
+            )
+        ) == {"color": "red", "tags": ["a"], "day": "2026-01-02", "price": "1.50", "path": "a.txt"}
+
+    def test_result_to_string_falls_back_to_str_for_unsupported_types(self):
+        class Unsupported:
+            def __str__(self):
+                return "unsupported"
+
+        assert _result_to_string(Unsupported()) == "unsupported"
+
+        class BrokenToDict:
+            def to_dict(self):
+                raise ValueError("boom")
+
+            def __str__(self):
+                return "broken"
+
+        assert _result_to_string(BrokenToDict()) == "broken"
+
+    def test_merge_tool_outputs_result_not_a_dict(self, weather_tool_with_outputs_to_state):
         state = State(schema={"weather": {"type": str}})
-        _merge_tool_outputs_into_state(tool=weather_tool, result="test", state=state)
+        _merge_tool_outputs_into_state(tool=weather_tool_with_outputs_to_state, result="test", state=state)
         assert state.data == {}
 
     def test_merge_tool_outputs_empty_dict(self, weather_tool):
@@ -852,6 +935,17 @@ class TestUtilities:
             tool=weather_tool, result={"weather": "sunny", "temperature": 14, "unit": "celsius"}, state=state
         )
         assert state.data == {"all_weather_results": {"weather": "sunny", "temperature": 14, "unit": "celsius"}}
+
+    def test_merge_tool_outputs_non_dict_result_without_source(self, whole_result_tool):
+        state = State(schema={"value": {"type": list[int]}})
+        _merge_tool_outputs_into_state(tool=whole_result_tool, result=[0, 1, 2], state=state)
+        assert state.data == {"value": [0, 1, 2]}
+
+    def test_merge_tool_outputs_none_result_without_source_leaves_state_unchanged(self, whole_result_tool):
+        state = State(schema={"value": {"type": list[str]}})
+        state.set("value", ["kept"])
+        _merge_tool_outputs_into_state(tool=whole_result_tool, result=None, state=state)
+        assert state.data == {"value": ["kept"]}
 
     def test_merge_tool_outputs_source_key_absent_does_not_corrupt_list_state(self):
         """
@@ -996,12 +1090,13 @@ def _writer_tool(state_key: str = "documents", value: str = "written") -> Tool:
     )
 
 
-def _state_param_tool():
+def _state_param_tool(state_annotation: Any = State) -> Tool:
     """A tool that receives the live State object, so it may read/write any key."""
 
     def fn(state: State) -> str:
         return "done"
 
+    fn.__annotations__["state"] = state_annotation
     return Tool(
         name="state_tool",
         description="Receives the live State.",
@@ -1053,7 +1148,8 @@ class TestScheduleToolCalls:
         tools = [_make_retrieval_tool(), _make_retrieval_tool()]
         assert _schedule_tool_calls(calls, tools) == [[0], [1]]
 
-    def test_state_param_tool_is_a_barrier(self):
+    @pytest.mark.parametrize("state_annotation", [State, Annotated[State, "Live agent state"]])
+    def test_state_param_tool_is_a_barrier(self, state_annotation: Any) -> None:
         # A State-typed tool reads/writes every key, so it serializes everything around it even when the other
         # calls touch disjoint keys ("a" and "b"): writer("b") must run before the state tool (which reads "b"),
         # and reader("a") must run after it (the state tool may write "a").
@@ -1062,7 +1158,7 @@ class TestScheduleToolCalls:
             ToolCall(tool_name="state_tool", arguments={}),
             ToolCall(tool_name="writer_tool", arguments={}),
         ]
-        tools = [_reader_tool("a"), _state_param_tool(), _writer_tool("b")]
+        tools = [_reader_tool("a"), _state_param_tool(state_annotation=state_annotation), _writer_tool("b")]
         assert _schedule_tool_calls(calls, tools) == [[2], [1], [0]]
 
     def test_llm_supplied_arg_is_not_a_state_read(self):

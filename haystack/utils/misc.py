@@ -4,7 +4,9 @@
 
 import json
 import mimetypes
+import os
 import tempfile
+import warnings
 from collections import defaultdict
 from dataclasses import replace
 from math import inf
@@ -30,6 +32,22 @@ CUSTOM_MIMETYPES = {
 logger = logging.getLogger(__name__)
 
 
+def _make_metadata_value_hashable(value: Any) -> Any:
+    """Convert nested metadata values into values that can be used for deduplication."""
+    if isinstance(value, list):
+        return ("list", tuple(_make_metadata_value_hashable(item) for item in value))
+    if isinstance(value, tuple):
+        return ("tuple", tuple(_make_metadata_value_hashable(item) for item in value))
+    if isinstance(value, dict):
+        return (
+            "dict",
+            frozenset(
+                (_make_metadata_value_hashable(key), _make_metadata_value_hashable(item)) for key, item in value.items()
+            ),
+        )
+    return value
+
+
 def expand_page_range(page_range: list[str | int]) -> list[int]:
     """
     Takes a list of page numbers and ranges and expands them into a list of page numbers.
@@ -38,7 +56,7 @@ def expand_page_range(page_range: list[str | int]) -> list[int]:
 
     :param page_range: List of page numbers and ranges
     :returns:
-        An expanded list of page integers
+        An expanded list of unique page integers, preserving their first-occurrence order
     :raises ValueError:
         If any element is not a valid integer or a range string in the format `'start-end'`.
 
@@ -61,8 +79,11 @@ def expand_page_range(page_range: list[str | int]) -> list[int]:
             if not parts[0].isdigit() or not parts[1].isdigit():
                 msg = "range must be a string in the format 'start-end'"
                 raise ValueError(f"Invalid page range: {page} - {msg}")
-            start, end = parts
-            expanded_page_range.extend(range(int(start), int(end) + 1))
+            start, end = int(parts[0]), int(parts[1])
+            if start > end:
+                msg = "start must be less than or equal to end"
+                raise ValueError(f"Invalid page range: '{parts[0]}-{parts[1]}' - {msg}")
+            expanded_page_range.extend(range(start, end + 1))
 
         else:
             msg = "range must be a string in the format 'start-end' or an integer"
@@ -71,7 +92,7 @@ def expand_page_range(page_range: list[str | int]) -> list[int]:
     if not expanded_page_range:
         raise ValueError("No valid page numbers or ranges found in the input list")
 
-    return expanded_page_range
+    return list(dict.fromkeys(expanded_page_range))
 
 
 @overload
@@ -256,3 +277,16 @@ def _normalize_metadata_field_name(metadata_field: str) -> str:
     Normalizes a metadata field name by removing the "meta." prefix if present.
     """
     return metadata_field[5:] if metadata_field.startswith("meta.") else metadata_field
+
+
+def _warn_if_using_openai_env_vars(*, timeout: float | None, max_retries: int | None) -> None:
+    if (timeout is None and "OPENAI_TIMEOUT" in os.environ) or (
+        max_retries is None and "OPENAI_MAX_RETRIES" in os.environ
+    ):
+        warnings.warn(
+            "Using `OPENAI_TIMEOUT` or `OPENAI_MAX_RETRIES` to configure this component is deprecated. "
+            "Starting with Haystack 3.7, the component will ignore these environment variables. "
+            "Pass `timeout` and `max_retries` explicitly to the component constructor instead.",
+            FutureWarning,
+            stacklevel=2,
+        )

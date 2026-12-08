@@ -69,7 +69,13 @@ class CSVToDocument:
             CSV delimiter used when parsing in row mode (passed to ``csv.DictReader``).
         :param quotechar:
             CSV quote character used when parsing in row mode (passed to ``csv.DictReader``).
+        :raises ValueError:
+            If ``conversion_mode`` is neither ``"file"`` nor ``"row"``, or if ``delimiter`` or ``quotechar``
+            has a length other than one character.
         """
+        if conversion_mode not in ("file", "row"):
+            raise ValueError("CSVToDocument: conversion_mode must be one of 'file' or 'row'.")
+
         self.encoding = encoding
         self.store_full_path = store_full_path
         self.conversion_mode = conversion_mode
@@ -223,7 +229,7 @@ class CSVToDocument:
             Remaining row columns are added to ``meta`` with collision-safe
             keys (prefixed with ``csv_`` if needed).
         """
-        row_meta = dict(base_meta)
+        row_meta = {**base_meta, "row_number": row_index}
 
         # content (strict: content_column must exist; validated by caller)
         content = self._safe_value(row.get(content_column))
@@ -243,5 +249,4 @@ class CSVToDocument:
                     suffix += 1
             row_meta[key_to_use] = self._safe_value(v)
 
-        row_meta["row_number"] = row_index
         return Document(content=content, meta=row_meta)

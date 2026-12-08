@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import json
 import math
 import os
 
@@ -9,6 +10,7 @@ import pytest
 
 from haystack import Pipeline
 from haystack.components.evaluators import FaithfulnessEvaluator
+from haystack.components.generators.chat import MockChatGenerator
 from haystack.components.generators.chat.openai import OpenAIChatGenerator
 from haystack.dataclasses.chat_message import ChatMessage
 from haystack.utils.auth import Secret
@@ -135,6 +137,7 @@ class TestFaithfulnessEvaluator:
                 ],
                 "progress_bar": False,
                 "raise_on_failure": False,
+                "max_workers": 1,
             },
         }
 
@@ -209,7 +212,7 @@ class TestFaithfulnessEvaluator:
                 {"score": 1, "statement_scores": [1, 1], "statements": ["c", "d"], "status": "evaluated"},
             ],
             "score": 0.75,
-            "meta": None,
+            "meta": [{}, {}],
         }
 
     def test_run_no_statements_extracted(self, monkeypatch):
@@ -247,7 +250,7 @@ class TestFaithfulnessEvaluator:
                 {"score": 0, "statement_scores": [], "statements": [], "status": "evaluated"},
             ],
             "score": 0.25,
-            "meta": None,
+            "meta": [{}, {}],
         }
 
     def test_run_missing_parameters(self, monkeypatch):
@@ -256,7 +259,7 @@ class TestFaithfulnessEvaluator:
         with pytest.raises(ValueError, match="LLM evaluator expected input parameter"):
             component.run()
 
-    @pytest.mark.parametrize("failure_mode", ["generation", "parsing"])
+    @pytest.mark.parametrize("failure_mode", ["generation", "parsing", "mismatch"])
     def test_run_returns_nan_raise_on_failure_false(self, monkeypatch, caplog, failure_mode):
         monkeypatch.setenv("OPENAI_API_KEY", "test-api-key")
         component = FaithfulnessEvaluator(raise_on_failure=False)
@@ -265,6 +268,10 @@ class TestFaithfulnessEvaluator:
             if "Python" in kwargs["messages"][0].text:
                 if failure_mode == "generation":
                     raise Exception("OpenAI API request failed.")
+                if failure_mode == "mismatch":
+                    return {
+                        "replies": [ChatMessage.from_assistant('{"statements": ["a", "b"], "statement_scores": [1]}')]
+                    }
                 return {"replies": [ChatMessage.from_assistant("not valid JSON")]}
             return {"replies": [ChatMessage.from_assistant('{"statements": ["c", "d"], "statement_scores": [1, 1]}')]}
 
@@ -309,6 +316,47 @@ class TestFaithfulnessEvaluator:
         assert results["results"][1]["status"] == "error"
 
         assert "1 query(s) failed and were excluded from the score." in caplog.text
+        if failure_mode == "mismatch":
+            assert "2 statements and 1 scores" in caplog.text
+        else:
+            assert "FaithfulnessEvaluator failed for 1 out of 2 inputs." in caplog.text
+
+    def test_run_raises_on_mismatched_statement_score_counts(self, monkeypatch):
+        monkeypatch.setenv("OPENAI_API_KEY", "test-api-key")
+        component = FaithfulnessEvaluator()
+
+        def chat_generator_run(self, *args, **kwargs):
+            return {"replies": [ChatMessage.from_assistant('{"statements": ["a", "b"], "statement_scores": [1]}')]}
+
+        monkeypatch.setattr("haystack.components.evaluators.llm_evaluator.OpenAIChatGenerator.run", chat_generator_run)
+
+        with pytest.raises(
+            ValueError,
+            match=r"^FaithfulnessEvaluator expected one score per statement, but received 2 statements and 1 scores\.$",
+        ):
+            component.run(questions=["q"], contexts=[["c"]], predicted_answers=["a"])
+
+    @pytest.mark.parametrize(
+        "reply",
+        [{"statements": None, "statement_scores": []}, {"statements": ["a"], "statement_scores": None}],
+        ids=["statements-null", "scores-null"],
+    )
+    def test_run_non_list_values_raise_on_failure_false(self, reply):
+        generator = MockChatGenerator(responses=[json.dumps(reply), '{"statements": ["c"], "statement_scores": [1]}'])
+        component = FaithfulnessEvaluator(chat_generator=generator, raise_on_failure=False)
+
+        results = component.run(questions=["q1", "q2"], contexts=[["c1"], ["c2"]], predicted_answers=["a1", "a2"])
+
+        assert results["results"][0]["status"] == "error"
+        assert math.isnan(results["results"][0]["score"])
+        assert results["score"] == 1
+
+    def test_run_non_list_values_raise_on_failure_true(self):
+        generator = MockChatGenerator(responses='{"statements": null, "statement_scores": []}')
+        component = FaithfulnessEvaluator(chat_generator=generator, raise_on_failure=True)
+
+        with pytest.raises(ValueError, match="expected `statements` and `statement_scores` to be lists"):
+            component.run(questions=["q"], contexts=[["c"]], predicted_answers=["a"])
 
     def test_run_all_failures_returns_nan_and_error_statuses(self, monkeypatch):
         monkeypatch.setenv("OPENAI_API_KEY", "test-api-key")
@@ -334,7 +382,9 @@ class TestFaithfulnessEvaluator:
         questions = ["What is Python and who created it?"]
         contexts = [["Python is a programming language created by Guido van Rossum."]]
         predicted_answers = ["Python is a programming language created by George Lucas."]
-        evaluator = FaithfulnessEvaluator(chat_generator=OpenAIChatGenerator(model="gpt-4.1-nano"))
+        evaluator = FaithfulnessEvaluator(
+            chat_generator=OpenAIChatGenerator(model="gpt-5.6-luna", generation_kwargs={"reasoning_effort": "none"})
+        )
         result = evaluator.run(questions=questions, contexts=contexts, predicted_answers=predicted_answers)
 
         required_fields = {"individual_scores", "results", "score"}
@@ -377,7 +427,7 @@ class TestFaithfulnessEvaluatorAsync:
                 {"score": 1.0, "statement_scores": [1, 1], "statements": ["c", "d"], "status": "evaluated"},
             ],
             "score": 0.75,
-            "meta": None,
+            "meta": [{}, {}],
         }
 
     @pytest.mark.asyncio
@@ -423,7 +473,9 @@ class TestFaithfulnessEvaluatorAsync:
         questions = ["What is Python and who created it?"]
         contexts = [["Python is a programming language created by Guido van Rossum."]]
         predicted_answers = ["Python is a programming language created by George Lucas."]
-        evaluator = FaithfulnessEvaluator(chat_generator=OpenAIChatGenerator(model="gpt-4.1-nano"))
+        evaluator = FaithfulnessEvaluator(
+            chat_generator=OpenAIChatGenerator(model="gpt-5.6-luna", generation_kwargs={"reasoning_effort": "none"})
+        )
         result = await evaluator.run_async(questions=questions, contexts=contexts, predicted_answers=predicted_answers)
 
         required_fields = {"individual_scores", "results", "score"}

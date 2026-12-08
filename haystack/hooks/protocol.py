@@ -24,7 +24,8 @@ class Hook(Protocol):
 
     A hook influences the run only by mutating `State` in place. At least `messages` (the conversation),
     `step_count`, `token_usage` and `tool_call_counts` are available; any additional keys defined in the Agent's
-    `state_schema` are available too. The same hook object can be registered under multiple hook points.
+    `state_schema` are available too. The same hook object can be registered under multiple hook points; its
+    `hook_point` key holds the hook point currently running (e.g. `"after_tool"`), so such a hook can branch on it.
 
     Implement this protocol directly for stateful hooks (e.g. one wrapping a component), or use the `@hook` decorator to
     wrap a plain `(State) -> None` function.

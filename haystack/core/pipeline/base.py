@@ -10,10 +10,9 @@ from contextlib import AbstractContextManager as ContextManager
 from datetime import datetime
 from enum import IntEnum
 from pathlib import Path
-from typing import Any, TextIO, TypeVar, Union, get_args
+from typing import Any, Self, TextIO, TypeVar, Union, get_args
 
 import networkx
-from typing_extensions import Self
 
 from haystack import logging, tracing
 from haystack.core.component import Component, InputSocket, OutputSocket, component
@@ -163,8 +162,22 @@ class PipelineBase:  # noqa: PLW1641
         for name, instance in self.graph.nodes(data="instance"):
             components[name] = component_to_dict(instance, name)
 
+        edges = list(self.graph.edges.data())
+        # graph.edges lists connections by sender, so connections into the same socket are put back in the order they
+        # were made: that order is the order in which a variadic socket receives its inputs
+        slots_by_socket: dict[tuple[str, str], list[int]] = {}
+        for index, (_, receiver, edge_data) in enumerate(edges):
+            slots_by_socket.setdefault((receiver, edge_data["to_socket"].name), []).append(index)
+        for slots in slots_by_socket.values():
+            in_connection_order = sorted(
+                (edges[slot] for slot in slots),
+                key=lambda edge: _connection_index(socket=edge[2]["to_socket"], sender=edge[0]),
+            )
+            for slot, edge in zip(slots, in_connection_order, strict=True):
+                edges[slot] = edge
+
         connections = []
-        for sender, receiver, edge_data in self.graph.edges.data():
+        for sender, receiver, edge_data in edges:
             sender_socket = edge_data["from_socket"].name
             receiver_socket = edge_data["to_socket"].name
             connections.append({"sender": f"{sender}.{sender_socket}", "receiver": f"{receiver}.{receiver_socket}"})
@@ -209,6 +222,8 @@ class PipelineBase:  # noqa: PLW1641
         :returns:
             Deserialized component.
         """
+        if not isinstance(data, dict):
+            raise DeserializationError(f"Pipeline deserialization expects a dictionary, got {type(data).__name__}.")
         with _deserialization_context(allowed_modules=allowed_modules, unsafe=unsafe):
             return cls._from_dict_impl(data, callbacks, **kwargs)
 
@@ -226,7 +241,12 @@ class PipelineBase:  # noqa: PLW1641
             connection_type_validation=connection_type_validation,
         )
         components_to_reuse = kwargs.get("components", {})
-        for name, component_data in data_copy.get("components", {}).items():
+        components_data = data_copy.get("components", {})
+        if not isinstance(components_data, dict):
+            raise DeserializationError(
+                f"Pipeline 'components' must be a dictionary, got {type(components_data).__name__}."
+            )
+        for name, component_data in components_data.items():
             if name in components_to_reuse:
                 # Reuse an instance
                 instance = components_to_reuse[name]
@@ -764,7 +784,8 @@ class PipelineBase:  # noqa: PLW1641
             receiver_socket_name=receiver_socket.name,
         )
 
-        if receiver_component_name in sender_socket.receivers and sender_component_name in receiver_socket.senders:
+        edge_key = f"{sender_socket.name}/{receiver_socket.name}"
+        if self.graph.has_edge(sender_component_name, receiver_component_name, key=edge_key):
             # This is already connected, nothing to do
             return self
 
@@ -1280,10 +1301,11 @@ class PipelineBase:  # noqa: PLW1641
 
         # deepcopying the inputs prevents the Pipeline run logic from being altered unexpectedly
         # when the same input reference is passed to multiple components.
-        for component_name, component_inputs in data.items():
-            data[component_name] = {k: _deepcopy_with_exceptions(v) for k, v in component_inputs.items()}
-
-        return data
+        # Build a new dictionary so the caller's data is left unmodified.
+        return {
+            component_name: {k: _deepcopy_with_exceptions(v) for k, v in component_inputs.items()}
+            for component_name, component_inputs in data.items()
+        }
 
     def _find_receivers_from(
         self, component_name: str
@@ -1348,6 +1370,8 @@ class PipelineBase:  # noqa: PLW1641
         greedy_inputs_to_remove = set()
         for socket_name, socket in component["input_sockets"].items():
             socket_inputs = component_inputs.get(socket_name, [])
+            if socket.is_lazy_variadic:
+                socket_inputs = _sort_by_connection_order(socket=socket, socket_inputs=socket_inputs)
             socket_inputs_values = [
                 sock["value"] for sock in socket_inputs if not isinstance(sock["value"], _NoOutputProduced)
             ]
@@ -1496,7 +1520,8 @@ class PipelineBase:  # noqa: PLW1641
                 # However, when the component is executed directly by calling run(), the default is not wrapped and
                 # is treated as an iterable.
                 # For strings, this would produce ["d", "e", "f", ...] instead of ["default"].
-                if socket.is_variadic:
+                # Auto-variadic list sockets (wrap_input_in_list=False): the default already matches the list type.
+                if socket.is_variadic and socket.wrap_input_in_list:
                     component_inputs[name] = [socket.default_value]
                 else:
                     component_inputs[name] = socket.default_value
@@ -1570,31 +1595,32 @@ class PipelineBase:  # noqa: PLW1641
         return component_name, topological_sort
 
     def _find_components_blocking_pipeline(
-        self, priority_queue: FIFOPriorityQueue, component_visits: dict[str, int], inputs: InputsType
+        self, component_visits: dict[str, int], inputs: InputsType
     ) -> tuple[list[str], list[str]]:
         """
         Finds the components that are most likely blocking the pipeline execution.
+
+        Assumes every component in the pipeline is blocked.
 
         :returns:
             The list of component names that are most likely blocking the pipeline execution and their corresponding
             component types.
         """
-        # 1. Go through all components in priority queue (should all be blocked at this point)
-        comps_in_queue: list[str] = [comp_name for _, _, comp_name in priority_queue._queue]
+        # 1. Go through all components in the pipeline (all blocked at this point)
+        all_comps: list[str] = list(self.graph.nodes)
 
         # 2. Check which components have entries in inputs.
         comps_with_inputs = []
-        for comp_name in comps_in_queue:
+        for comp_name in all_comps:
             # If component has non-empty inputs and is blocked it means that the component is waiting for more inputs
             # to run, so it could be blocking the pipeline.
             if inputs.get(comp_name):
                 comps_with_inputs.append(comp_name)
 
-        # If there are no components with any inputs we fallback to checking all components in the queue.
-        # This isn't always ideal since already executed components can also be in the queue at this point also
-        # with blocked priority.
+        # If there are no components with any inputs we fallback to checking all components.
+        # This isn't always ideal since already executed components are also blocked at this point.
         if not comps_with_inputs:
-            comps_with_inputs = comps_in_queue
+            comps_with_inputs = all_comps
 
         # 3. Only keep components with the lowest number of visits. Mostly needed to handle the fallback case if no
         #    components with inputs are found.
@@ -1793,9 +1819,7 @@ class PipelineBase:  # noqa: PLW1641
 
         :returns:
             A tuple containing:
-            - A networkx.MultiDiGraph with the expanded structure of the main pipeline and all it's SuperComponents
-            - A dictionary mapping component names to boolean indicating that this component was part of a
-              SuperComponent
+            - A networkx.MultiDiGraph with the expanded structure of the main pipeline and all its SuperComponents
             - A dictionary mapping component names to their SuperComponent name
         """
         merged_graph = self.graph.copy()
@@ -1950,6 +1974,36 @@ def _validate_component_output_keys(
             component_type=component_type,
             extra_keys=extra_keys,
         )
+
+
+def _sort_by_connection_order(socket: InputSocket, socket_inputs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """
+    Sorts the inputs of a lazy variadic socket in the order their senders were connected to it.
+
+    Senders write to the socket in the order they finish, which varies between runs in `Pipeline.run_async()`.
+    Connection order is the same in both run modes. The sort is stable, so values from the same sender keep the order
+    they were written in.
+
+    :param socket: The lazy variadic input socket.
+    :param socket_inputs: The inputs written to the socket, as `{"sender": ..., "value": ...}` entries.
+    :returns: The inputs sorted by connection order.
+    """
+    return sorted(socket_inputs, key=lambda sock: _connection_index(socket=socket, sender=sock["sender"]))
+
+
+def _connection_index(socket: InputSocket, sender: str | None) -> int:
+    """
+    Returns the position of a sender in the order senders were connected to a socket.
+
+    User inputs (`sender` is None) sort before every sender.
+
+    :param socket: The input socket.
+    :param sender: The name of the sending component, or None for a user input.
+    :returns: The sender's position in `socket.senders`.
+    """
+    if sender is None:
+        return -1
+    return socket.senders.index(sender)
 
 
 def _write_to_lazy_variadic_socket(

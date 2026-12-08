@@ -83,6 +83,17 @@ def test_init_without_jq_schema_and_missing_dependency(jq_import):
     assert converter._meta_fields is None
 
 
+@pytest.mark.parametrize("extra_meta_fields", ["author", "**"])
+def test_init_rejects_non_star_string_extra_meta_fields(extra_meta_fields):
+    with pytest.raises(ValueError, match="Invalid extra_meta_fields value"):
+        JSONConverter(content_key="title", extra_meta_fields=extra_meta_fields)
+
+
+def test_init_accepts_star_literal_extra_meta_fields():
+    converter = JSONConverter(content_key="title", extra_meta_fields="*")
+    assert converter._meta_fields == "*"
+
+
 @patch("haystack.components.converters.json.jq_import")
 def test_init_with_jq_schema_and_missing_dependency(jq_import):
     jq_import.check.side_effect = ImportError
@@ -109,6 +120,7 @@ def test_to_dict():
             "jq_schema": ".laureates[]",
             "extra_meta_fields": {"firstname", "surname"},
             "store_full_path": False,
+            "encoding": "utf-8-sig",
         },
     }
 
@@ -121,6 +133,7 @@ def test_from_dict():
             "jq_schema": ".laureates[]",
             "extra_meta_fields": ["firstname", "surname"],
             "store_full_path": True,
+            "encoding": "latin-1",
         },
     }
     converter = JSONConverter.from_dict(data)
@@ -128,6 +141,16 @@ def test_from_dict():
     assert converter._jq_schema == ".laureates[]"
     assert converter._content_key == "motivation"
     assert converter._meta_fields == ["firstname", "surname"]
+    assert converter.encoding == "latin-1"
+
+
+def test_from_dict_rejects_non_star_string_extra_meta_fields():
+    data = {
+        "type": "haystack.components.converters.json.JSONConverter",
+        "init_parameters": {"content_key": "title", "extra_meta_fields": "author"},
+    }
+    with pytest.raises(ValueError, match="Invalid extra_meta_fields value 'author'"):
+        JSONConverter.from_dict(data)
 
 
 def test_run(tmpdir):
@@ -257,6 +280,46 @@ def test_run_with_bad_encoding(tmpdir, caplog):
         f"Failed to extract text from {test_file}. Skipping it. Error: 'utf-8' codec can't decode byte"
     )
     assert result == {"documents": []}
+
+
+def test_run_with_encoding_from_init(tmpdir):
+    test_file = Path(tmpdir / "test_file.json")
+    test_file.write_text(json.dumps({"text": "café"}), encoding="utf-16")
+
+    documents = JSONConverter(content_key="text", encoding="utf-16").run(sources=[test_file])["documents"]
+
+    assert len(documents) == 1
+    assert documents[0].content == "café"
+
+
+def test_run_with_encoding_from_bytestream_meta():
+    bytestream = ByteStream(data='{"text": "café"}'.encode("utf-16"), meta={"encoding": "utf-16"})
+
+    documents = JSONConverter(content_key="text").run(sources=[bytestream])["documents"]
+
+    assert len(documents) == 1
+    assert documents[0].content == "café"
+
+
+def test_run_bytestream_meta_encoding_overrides_init():
+    bytestream = ByteStream(data='{"text": "café"}'.encode("latin-1"), meta={"encoding": "latin-1"})
+    converter = JSONConverter(content_key="text", encoding="utf-16")
+
+    documents = converter.run(sources=[bytestream])["documents"]
+
+    assert len(documents) == 1
+    assert documents[0].content == "café"
+
+
+def test_run_skips_source_with_unknown_encoding(caplog):
+    bad = ByteStream(data=b'{"text": "skipped"}', meta={"encoding": "no-such-codec"})
+    good = ByteStream(data=b'{"text": "kept"}')
+
+    with caplog.at_level(logging.WARNING):
+        documents = JSONConverter(content_key="text").run(sources=[bad, good])["documents"]
+
+    assert [doc.content for doc in documents] == ["kept"]
+    assert "unknown encoding: no-such-codec" in caplog.text
 
 
 def test_run_with_malformed_json_and_content_key(tmpdir, caplog):

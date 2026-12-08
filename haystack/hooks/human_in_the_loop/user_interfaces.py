@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import json
+import unicodedata
 from threading import Lock
 from typing import Any
 
@@ -13,10 +14,21 @@ from haystack.lazy_imports import LazyImport
 
 with LazyImport(message="Run 'pip install rich'") as rich_import:
     from rich.console import Console
+    from rich.markup import escape
     from rich.panel import Panel
     from rich.prompt import Prompt
 
 _ui_lock = Lock()
+
+
+def _strip_control_characters(value: Any) -> str:
+    """
+    Convert a value to a string and remove terminal control characters, keeping newlines and tabs.
+
+    :param value: The value to convert.
+    :returns: The string form of `value` without control characters such as ANSI escape codes.
+    """
+    return "".join(ch for ch in str(value) if ch in "\n\t" or unicodedata.category(ch) != "Cc")
 
 
 class RichConsoleUI(ConfirmationUI):
@@ -60,7 +72,10 @@ class RichConsoleUI(ConfirmationUI):
 
         if tool_params:
             for k, v in tool_params.items():
-                lines.append(f"[cyan]{k}:[/cyan] {v}")
+                # Tool params come from the LLM, so render them as plain text rather than Rich markup
+                key = escape(_strip_control_characters(k))
+                value = escape(_strip_control_characters(v))
+                lines.append(f"[cyan]{key}:[/cyan] {value}")
         else:
             lines.append("  (No arguments)")
 
@@ -158,7 +173,8 @@ class SimpleConsoleUI(ConfirmationUI):
         print("Arguments:")
         if tool_params:
             for k, v in tool_params.items():
-                print(f"  {k}: {v}")
+                # Tool params come from the LLM, so drop escape codes that could hide or rewrite terminal output
+                print(f"  {_strip_control_characters(k)}: {_strip_control_characters(v)}")
         else:
             print("  (No arguments)")
         print("-" * 30)

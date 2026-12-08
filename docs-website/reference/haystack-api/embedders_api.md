@@ -37,7 +37,7 @@ print(result['documents'][0].embedding)
 __init__(
     azure_endpoint: str | None = None,
     api_version: str | None = "2023-05-15",
-    azure_deployment: str = "text-embedding-ada-002",
+    azure_deployment: str = "text-embedding-3-small",
     dimensions: int | None = None,
     api_key: Secret | None = Secret.from_env_var(
         "AZURE_OPENAI_API_KEY", strict=False
@@ -68,7 +68,7 @@ Creates an AzureOpenAIDocumentEmbedder component.
 
 - **azure_endpoint** (<code>str | None</code>) – The endpoint of the model deployed on Azure.
 - **api_version** (<code>str | None</code>) – The version of the API to use.
-- **azure_deployment** (<code>str</code>) – The name of the model deployed on Azure. The default model is text-embedding-ada-002.
+- **azure_deployment** (<code>str</code>) – The name of the model deployed on Azure. The default is `text-embedding-3-small`.
 - **dimensions** (<code>int | None</code>) – The number of dimensions of the resulting embeddings. Only supported in text-embedding-3
   and later models.
 - **api_key** (<code>Secret | None</code>) – The Azure OpenAI API key.
@@ -84,15 +84,17 @@ Creates an AzureOpenAIDocumentEmbedder component.
   for more information.
 - **prefix** (<code>str</code>) – A string to add at the beginning of each text.
 - **suffix** (<code>str</code>) – A string to add at the end of each text.
-- **batch_size** (<code>int</code>) – Number of documents to embed at once.
+- **batch_size** (<code>int</code>) – Number of documents to embed at once. Must be a positive integer.
 - **progress_bar** (<code>bool</code>) – If `True`, shows a progress bar when running.
 - **meta_fields_to_embed** (<code>list\[str\] | None</code>) – List of metadata fields to embed along with the document text.
 - **embedding_separator** (<code>str</code>) – Separator used to concatenate the metadata fields to the document text.
 - **timeout** (<code>float | None</code>) – The timeout for `AzureOpenAI` client calls, in seconds.
   If not set, defaults to either the
   `OPENAI_TIMEOUT` environment variable, or 30 seconds.
+  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
 - **max_retries** (<code>int | None</code>) – Maximum number of retries to contact AzureOpenAI after an internal error.
   If not set, defaults to either the `OPENAI_MAX_RETRIES` environment variable or to 5 retries.
+  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
 - **default_headers** (<code>dict\[str, str\] | None</code>) – Default headers to send to the AzureOpenAI client.
 - **azure_ad_token_provider** (<code>AzureADTokenProvider | None</code>) – A function that returns an Azure Active Directory token, will be invoked on
   every request.
@@ -100,6 +102,11 @@ Creates an AzureOpenAIDocumentEmbedder component.
   For more information, see the [HTTPX documentation](https://www.python-httpx.org/api/#client).
 - **raise_on_failure** (<code>bool</code>) – Whether to raise an exception if the embedding request fails. If `False`, the component will log the error
   and continue processing the remaining documents. If `True`, it will raise an exception on failure.
+
+**Raises:**
+
+- <code>ValueError</code> – If `batch_size` is not a positive integer, if no Azure endpoint is provided, or if neither
+  `api_key` nor `azure_ad_token` is provided.
 
 #### warm_up
 
@@ -182,7 +189,7 @@ text_embedder = AzureOpenAITextEmbedder()
 print(text_embedder.run(text_to_embed))
 
 # {'embedding': [0.017020374536514282, -0.023255806416273117, ...],
-# 'meta': {'model': 'text-embedding-ada-002-v2',
+# 'meta': {'model': 'text-embedding-3-small',
 #          'usage': {'prompt_tokens': 4, 'total_tokens': 4}}}
 ```
 
@@ -192,7 +199,7 @@ print(text_embedder.run(text_to_embed))
 __init__(
     azure_endpoint: str | None = None,
     api_version: str | None = "2023-05-15",
-    azure_deployment: str = "text-embedding-ada-002",
+    azure_deployment: str = "text-embedding-3-small",
     dimensions: int | None = None,
     api_key: Secret | None = Secret.from_env_var(
         "AZURE_OPENAI_API_KEY", strict=False
@@ -218,7 +225,7 @@ Creates an AzureOpenAITextEmbedder component.
 
 - **azure_endpoint** (<code>str | None</code>) – The endpoint of the model deployed on Azure.
 - **api_version** (<code>str | None</code>) – The version of the API to use.
-- **azure_deployment** (<code>str</code>) – The name of the model deployed on Azure. The default model is text-embedding-ada-002.
+- **azure_deployment** (<code>str</code>) – The name of the model deployed on Azure. The default is `text-embedding-3-small`.
 - **dimensions** (<code>int | None</code>) – The number of dimensions the resulting output embeddings should have. Only supported in text-embedding-3
   and later models.
 - **api_key** (<code>Secret | None</code>) – The Azure OpenAI API key.
@@ -235,8 +242,10 @@ Creates an AzureOpenAITextEmbedder component.
 - **timeout** (<code>float | None</code>) – The timeout for `AzureOpenAI` client calls, in seconds.
   If not set, defaults to either the
   `OPENAI_TIMEOUT` environment variable, or 30 seconds.
+  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
 - **max_retries** (<code>int | None</code>) – Maximum number of retries to contact AzureOpenAI after an internal error.
   If not set, defaults to either the `OPENAI_MAX_RETRIES` environment variable, or to 5 retries.
+  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
 - **prefix** (<code>str</code>) – A string to add at the beginning of each text.
 - **suffix** (<code>str</code>) – A string to add at the end of each text.
 - **default_headers** (<code>dict\[str, str\] | None</code>) – Default headers to send to the AzureOpenAI client.
@@ -611,7 +620,7 @@ print(result['documents'][0].embedding)
 ```python
 __init__(
     api_key: Secret = Secret.from_env_var("OPENAI_API_KEY"),
-    model: str = "text-embedding-ada-002",
+    model: str = "text-embedding-3-small",
     dimensions: int | None = None,
     api_base_url: str | None = None,
     organization: str | None = None,
@@ -631,17 +640,13 @@ __init__(
 
 Creates an OpenAIDocumentEmbedder component.
 
-Before initializing the component, you can set the 'OPENAI_TIMEOUT' and 'OPENAI_MAX_RETRIES'
-environment variables to override the `timeout` and `max_retries` parameters respectively
-in the OpenAI client.
-
 **Parameters:**
 
 - **api_key** (<code>Secret</code>) – The OpenAI API key.
   You can set it with an environment variable `OPENAI_API_KEY`, or pass with this parameter
   during initialization.
 - **model** (<code>str</code>) – The name of the model to use for calculating embeddings.
-  The default model is `text-embedding-ada-002`.
+  The default model is `text-embedding-3-small`.
 - **dimensions** (<code>int | None</code>) – The number of dimensions of the resulting embeddings. Only `text-embedding-3` and
   later models support this parameter.
 - **api_base_url** (<code>str | None</code>) – Overrides the default base URL for all HTTP requests.
@@ -650,18 +655,24 @@ in the OpenAI client.
   for more information.
 - **prefix** (<code>str</code>) – A string to add at the beginning of each text.
 - **suffix** (<code>str</code>) – A string to add at the end of each text.
-- **batch_size** (<code>int</code>) – Number of documents to embed at once.
+- **batch_size** (<code>int</code>) – Number of documents to embed at once. Must be a positive integer.
 - **progress_bar** (<code>bool</code>) – If `True`, shows a progress bar when running.
 - **meta_fields_to_embed** (<code>list\[str\] | None</code>) – List of metadata fields to embed along with the document text.
 - **embedding_separator** (<code>str</code>) – Separator used to concatenate the metadata fields to the document text.
 - **timeout** (<code>float | None</code>) – Timeout for OpenAI client calls. If not set, it defaults to either the
   `OPENAI_TIMEOUT` environment variable, or 30 seconds.
+  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
 - **max_retries** (<code>int | None</code>) – Maximum number of retries to contact OpenAI after an internal error.
   If not set, it defaults to either the `OPENAI_MAX_RETRIES` environment variable, or 5 retries.
+  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
 - **http_client_kwargs** (<code>dict\[str, Any\] | None</code>) – A dictionary of keyword arguments to configure a custom `httpx.Client`or `httpx.AsyncClient`.
   For more information, see the [HTTPX documentation](https://www.python-httpx.org/api/#client).
 - **raise_on_failure** (<code>bool</code>) – Whether to raise an exception if the embedding request fails. If `False`, the component will log the error
   and continue processing the remaining documents. If `True`, it will raise an exception on failure.
+
+**Raises:**
+
+- <code>ValueError</code> – If `batch_size` is not a positive integer.
 
 #### warm_up
 
@@ -780,7 +791,7 @@ text_embedder = OpenAITextEmbedder()
 print(text_embedder.run(text_to_embed))
 
 # {'embedding': [0.017020374536514282, -0.023255806416273117, ...],
-# 'meta': {'model': 'text-embedding-ada-002-v2',
+# 'meta': {'model': 'text-embedding-3-small',
 #          'usage': {'prompt_tokens': 4, 'total_tokens': 4}}}
 ```
 
@@ -789,7 +800,7 @@ print(text_embedder.run(text_to_embed))
 ```python
 __init__(
     api_key: Secret = Secret.from_env_var("OPENAI_API_KEY"),
-    model: str = "text-embedding-ada-002",
+    model: str = "text-embedding-3-small",
     dimensions: int | None = None,
     api_base_url: str | None = None,
     organization: str | None = None,
@@ -803,17 +814,13 @@ __init__(
 
 Creates an OpenAITextEmbedder component.
 
-Before initializing the component, you can set the 'OPENAI_TIMEOUT' and 'OPENAI_MAX_RETRIES'
-environment variables to override the `timeout` and `max_retries` parameters respectively
-in the OpenAI client.
-
 **Parameters:**
 
 - **api_key** (<code>Secret</code>) – The OpenAI API key.
   You can set it with an environment variable `OPENAI_API_KEY`, or pass with this parameter
   during initialization.
 - **model** (<code>str</code>) – The name of the model to use for calculating embeddings.
-  The default model is `text-embedding-ada-002`.
+  The default model is `text-embedding-3-small`.
 - **dimensions** (<code>int | None</code>) – The number of dimensions of the resulting embeddings. Only `text-embedding-3` and
   later models support this parameter.
 - **api_base_url** (<code>str | None</code>) – Overrides default base URL for all HTTP requests.
@@ -824,8 +831,10 @@ in the OpenAI client.
 - **suffix** (<code>str</code>) – A string to add at the end of each text to embed.
 - **timeout** (<code>float | None</code>) – Timeout for OpenAI client calls. If not set, it defaults to either the
   `OPENAI_TIMEOUT` environment variable, or 30 seconds.
+  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
 - **max_retries** (<code>int | None</code>) – Maximum number of retries to contact OpenAI after an internal error.
   If not set, it defaults to either the `OPENAI_MAX_RETRIES` environment variable, or set to 5.
+  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
 - **http_client_kwargs** (<code>dict\[str, Any\] | None</code>) – A dictionary of keyword arguments to configure a custom `httpx.Client`or `httpx.AsyncClient`.
   For more information, see the [HTTPX documentation](https://www.python-httpx.org/api/#client).
 

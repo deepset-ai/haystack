@@ -6,6 +6,7 @@ from typing import Any
 
 from haystack import Document, component, default_from_dict, default_to_dict, logging
 from haystack.document_stores.types import DocumentStore
+from haystack.utils.async_utils import _call_with_async_fallback
 
 logger = logging.getLogger(__name__)
 
@@ -137,16 +138,13 @@ class SentenceWindowRetriever:
             if doc.content is None:
                 continue
 
-            start = doc.meta.get("split_idx_start", 0)  # start of the current content
+            split_idx_start = int(doc.meta["split_idx_start"])
 
-            # if the start of the current content is before the end of the last appended content, adjust it
-            start = max(start, last_idx_end)
+            # append only the part of the current content that is not already in the merged text
+            merged_text += doc.content[max(0, last_idx_end - split_idx_start) :]
 
-            # append the non-overlapping part to the merged text
-            merged_text += doc.content[start - int(doc.meta["split_idx_start"]) :]
-
-            # update the last end index
-            last_idx_end = int(doc.meta["split_idx_start"]) + len(doc.content)
+            # a document can lie entirely within an earlier one, so the end index must never move backwards
+            last_idx_end = max(last_idx_end, split_idx_start + len(doc.content))
 
         return merged_text
 
@@ -192,9 +190,11 @@ class SentenceWindowRetriever:
             A dictionary with the following keys:
                 - `context_windows`: A list of strings, where each string represents the concatenated text from the
                                      context window of the corresponding document in `retrieved_documents`.
-                - `context_documents`: A list `Document` objects, containing the retrieved documents plus the context
-                                      document surrounding them. The documents are sorted by the `split_idx_start`
-                                      meta field.
+                - `context_documents`: A list of `Document` objects, containing the retrieved documents plus the
+                                      context documents surrounding them, grouped by window in the order of
+                                      `retrieved_documents`. Within each window, the documents are sorted by the
+                                      meta field set in `split_id_meta_field`. Documents shared by overlapping
+                                      windows appear once per window.
 
         """
         window_size = self.window_size if window_size is None else window_size
@@ -223,9 +223,11 @@ class SentenceWindowRetriever:
             A dictionary with the following keys:
                 - `context_windows`: A list of strings, where each string represents the concatenated text from the
                                      context window of the corresponding document in `retrieved_documents`.
-                - `context_documents`: A list `Document` objects, containing the retrieved documents plus the context
-                                      document surrounding them. The documents are sorted by the `split_idx_start`
-                                      meta field.
+                - `context_documents`: A list of `Document` objects, containing the retrieved documents plus the
+                                      context documents surrounding them, grouped by window in the order of
+                                      `retrieved_documents`. Within each window, the documents are sorted by the
+                                      meta field set in `split_id_meta_field`. Documents shared by overlapping
+                                      windows appear once per window.
 
         """
         window_size = self.window_size if window_size is None else window_size
@@ -234,11 +236,9 @@ class SentenceWindowRetriever:
 
         windows = self._get_windows(retrieved_documents)
         filters = self._build_filters(windows, window_size)
-        # Ignoring type error because DocumentStore protocol doesn't define filter_documents_async
+        # The Protocol does not declare the async methods; the helper runs the sync one in a thread.
         fetched_documents = (
-            await self.document_store.filter_documents_async(filters)  # type: ignore[attr-defined]
-            if filters
-            else []
+            await _call_with_async_fallback(self.document_store, "filter_documents", filters=filters) if filters else []
         )
 
         return self._assemble_context(retrieved_documents, windows, window_size, fetched_documents)
@@ -322,8 +322,9 @@ class SentenceWindowRetriever:
                 for fetched in fetched_documents
                 if self._is_in_window(fetched, source_ids, split_id - window_size, split_id + window_size)
             ]
-            context_text.append(self.merge_documents_text(context_docs))
-            context_documents.extend(sorted(context_docs, key=lambda d: d.meta[self.split_id_meta_field]))
+            context_docs_sorted = sorted(context_docs, key=lambda d: d.meta[self.split_id_meta_field])
+            context_text.append(self.merge_documents_text(context_docs_sorted))
+            context_documents.extend(context_docs_sorted)
 
         return {"context_windows": context_text, "context_documents": context_documents}
 

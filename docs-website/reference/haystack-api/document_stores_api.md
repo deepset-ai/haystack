@@ -21,6 +21,8 @@ A dataclass for managing document statistics for BM25 retrieval.
 
 Stores data in-memory. It's ephemeral and cannot be saved to disk.
 
+Reading, writing and deleting documents is thread-safe per index, including across instances that share an index.
+
 #### __init__
 
 ```python
@@ -46,7 +48,8 @@ Initializes the DocumentStore.
 
 - **bm25_tokenization_regex** (<code>str</code>) – The regular expression used to tokenize the text for BM25 retrieval. The default groups word
   characters into word tokens and splits Chinese, Japanese and Korean text into one token per character.
-  Text is lowercased and NFC-normalized before tokenization.
+  Text is lowercased and NFC-normalized before tokenization. Combining marks (such as the vowel signs of
+  Sinhala, Tamil or Devanagari) stay part of the word.
 - **bm25_algorithm** (<code>Literal['BM25Okapi', 'BM25L', 'BM25Plus']</code>) – The BM25 algorithm to use. One of "BM25Okapi", "BM25L", or "BM25Plus".
 - **bm25_parameters** (<code>dict | None</code>) – Parameters for BM25 implementation in a dictionary format.
   For example: `{'k1':1.5, 'b':0.75, 'epsilon':0.25}`
@@ -66,6 +69,10 @@ Initializes the DocumentStore.
 - **strict_datetime_comparison** (<code>bool</code>) – If `True`, timezone-naive and timezone-aware datetimes never match each other in filters.
   If `False` (the default), the timezone from the aware datetime is copied to the naive one before
   comparing.
+
+**Raises:**
+
+- <code>ValueError</code> – If `bm25_algorithm` or `embedding_similarity_function` is not supported.
 
 #### shutdown
 
@@ -130,6 +137,9 @@ load_from_disk(path: str) -> InMemoryDocumentStore
 ```
 
 Load the database and its data from disk as a JSON file.
+
+With `shared=True`, the saved documents replace all documents in the index, including for other
+instances sharing it.
 
 **Parameters:**
 
@@ -366,6 +376,10 @@ Retrieves documents that are most relevant to the query using BM25 algorithm.
 
 - <code>list\[Document\]</code> – A list of the top_k documents most relevant to the query.
 
+**Raises:**
+
+- <code>ValueError</code> – if top_k is negative.
+
 #### embedding_retrieval
 
 ```python
@@ -396,7 +410,7 @@ Retrieves documents that are most similar to the query embedding using a vector 
 
 **Raises:**
 
-- <code>ValueError</code> – if filters have invalid syntax.
+- <code>ValueError</code> – if top_k is negative or filters have invalid syntax.
 
 #### count_documents_async
 
@@ -446,6 +460,27 @@ Deletes all documents with matching document_ids from the DocumentStore.
 **Parameters:**
 
 - **document_ids** (<code>list\[str\]</code>) – The document_ids to delete.
+
+#### delete_by_filter_async
+
+```python
+delete_by_filter_async(filters: dict[str, Any]) -> int
+```
+
+Deletes all documents that match the provided filters.
+
+**Parameters:**
+
+- **filters** (<code>dict\[str, Any\]</code>) – The filters to apply to select documents for deletion.
+  For filter syntax, see filter_documents.
+
+**Returns:**
+
+- <code>int</code> – The number of documents deleted.
+
+**Raises:**
+
+- <code>ValueError</code> – if filters have invalid syntax.
 
 #### update_by_filter_async
 
