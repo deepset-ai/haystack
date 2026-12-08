@@ -2,6 +2,8 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+from typing import Any
+
 import pytest
 
 from haystack.hooks.human_in_the_loop import AlwaysAskPolicy, AskOncePolicy, ConfirmationUIResult, NeverAskPolicy
@@ -79,7 +81,7 @@ class TestAskOncePolicy:
 
     def test_should_ask_after_confirmed_params_are_mutated(self, addition_tool):
         policy = AskOncePolicy()
-        params = {"x": 1, "y": [2, 3]}
+        params: dict[str, Any] = {"x": 1, "y": [2, 3]}
         policy.update_after_confirmation(
             addition_tool.name, addition_tool.description, params, ConfirmationUIResult(action="confirm", feedback=None)
         )
