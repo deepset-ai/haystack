@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from haystack import component
+from haystack import Document, component
 from haystack.components.joiners import BranchJoiner, ListJoiner
 from haystack.components.routers import ConditionalRouter
 from haystack.components.routers.conditional_router import Route
@@ -194,6 +194,37 @@ class _AppendingComponent:
 
 
 @component
+class _QueryRetriever:
+    @component.output_types(documents=list[Document])
+    def run(self, query: str) -> dict[str, list[Document]]:
+        return {"documents": [Document(content=f"retrieved for: {query}")]}
+
+
+@component
+class _DocumentRanker:
+    @component.output_types(documents=list[Document])
+    def run(self, documents: list[Document]) -> dict[str, list[Document]]:
+        return {"documents": documents}
+
+
+def _retriever_ranker_pipeline() -> Pipeline:
+    """A list socket that receives both a user value and the output of a connected retriever."""
+    pipeline = Pipeline()
+    pipeline.add_component("retriever", _QueryRetriever())
+    pipeline.add_component("ranker", _DocumentRanker())
+    pipeline.connect("retriever.documents", "ranker.documents")
+    return pipeline
+
+
+def _retriever_ranker_data() -> dict[str, Any]:
+    return {"retriever": {"query": "capital of France"}, "ranker": {"documents": [Document(content="user document")]}}
+
+
+def _ranked_contents(result: dict[str, Any]) -> list[str]:
+    return [document.content for document in result["ranker"]["documents"]]
+
+
+@component
 class _CountUpTo:
     def __init__(self, limit: int) -> None:
         self.limit = limit
@@ -222,6 +253,44 @@ def _looping_pipeline() -> Pipeline:
     pipeline.connect("joiner.value", "counter.value")
     pipeline.connect("counter.retry", "joiner.value")
     return pipeline
+
+
+class TestResumeListInputWithAConnection:
+    @pytest.mark.parametrize("breakpoint_component", ["retriever", "ranker"])
+    def test_resume_keeps_the_external_value_and_the_connected_value(self, breakpoint_component):
+        expected = ["user document", "retrieved for: capital of France"]
+        assert _ranked_contents(_retriever_ranker_pipeline().run(data=_retriever_ranker_data())) == expected
+
+        with pytest.raises(BreakpointException) as exc_info:
+            _retriever_ranker_pipeline().run(
+                data=_retriever_ranker_data(), break_point=Breakpoint(component_name=breakpoint_component)
+            )
+        snapshot = exc_info.value.pipeline_snapshot
+        assert snapshot is not None
+        snapshot = PipelineSnapshot.from_dict(snapshot.to_dict())
+
+        # A new Pipeline starts with a plain list socket: it has not run `validate_input` yet, and only one sender.
+        resumed_pipeline = _retriever_ranker_pipeline()
+        assert not resumed_pipeline.graph.nodes["ranker"]["input_sockets"]["documents"].is_lazy_variadic
+
+        result = resumed_pipeline.run(data={}, pipeline_snapshot=snapshot)
+        assert _ranked_contents(result) == expected
+        assert resumed_pipeline.graph.nodes["ranker"]["input_sockets"]["documents"].is_lazy_variadic
+
+    def test_resume_from_a_snapshot_file_keeps_both_values(self, tmp_path, monkeypatch):
+        monkeypatch.setenv(HAYSTACK_PIPELINE_SNAPSHOT_SAVE_ENABLED, "true")
+        expected = ["user document", "retrieved for: capital of France"]
+
+        with pytest.raises(BreakpointException):
+            _retriever_ranker_pipeline().run(
+                data=_retriever_ranker_data(),
+                break_point=Breakpoint(component_name="retriever", snapshot_file_path=str(tmp_path)),
+            )
+
+        snapshot_files = list(tmp_path.glob("retriever_*.json"))
+        assert len(snapshot_files) == 1
+        result = _retriever_ranker_pipeline().run(data={}, pipeline_snapshot=load_pipeline_snapshot(snapshot_files[0]))
+        assert _ranked_contents(result) == expected
 
 
 class TestResumeFromPipelineSnapshot:

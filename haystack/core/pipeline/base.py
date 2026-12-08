@@ -1170,6 +1170,9 @@ class PipelineBase:  # noqa: PLW1641
                 if input_name not in instance.__haystack_input__._sockets_dict:
                     raise ValueError(f"Input '{input_name}' not found in component '{component_name}'.")
 
+        # A list socket that receives both a connection and a value from `data` must collect both.
+        self._make_connected_list_sockets_auto_variadic(data)
+
         for component_name in self.graph.nodes:
             instance = self.graph.nodes[component_name]["instance"]
             for socket_name, socket in instance.__haystack_input__._sockets_dict.items():
@@ -1178,7 +1181,21 @@ class PipelineBase:  # noqa: PLW1641
                 if socket.senders == [] and socket.is_mandatory and socket_name not in component_inputs:
                     raise ValueError(f"Missing mandatory input '{socket_name}' for component '{component_name}'.")
 
-                # Check if an input is provided more than once for non-variadic sockets
+    def _make_connected_list_sockets_auto_variadic(self, data: dict[str, Any]) -> None:
+        """
+        Promotes list sockets that receive both a connection and an external input to lazy variadic.
+
+        This is normally done by `validate_input`, but resuming from a snapshot skips that call. The snapshot stores
+        the inputs after `validate_input` ran, so a fresh Pipeline must apply the same socket change before using
+        them. Otherwise the restored external value and the value produced by the connected sender overwrite each
+        other instead of being collected together.
+
+        :param data:
+            Pipeline input data in the internal component-keyed format.
+        """
+        for component_name, component_inputs in data.items():
+            instance = self.graph.nodes[component_name]["instance"]
+            for socket_name, socket in instance.__haystack_input__._sockets_dict.items():
                 if socket.senders and socket_name in component_inputs:
                     self._make_socket_auto_variadic(
                         component_name=component_name, receiver_socket=socket, error_type=ValueError
