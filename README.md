@@ -22,7 +22,7 @@
 | haystack/components/classifiers/\_\_init\_\_.py                            |        5 |        0 |    100% |           |
 | haystack/components/classifiers/openai\_decisions\_document\_classifier.py |      124 |        0 |    100% |           |
 | haystack/components/converters/\_\_init\_\_.py                             |        5 |        0 |    100% |           |
-| haystack/components/converters/csv.py                                      |       89 |        4 |     96% |168-169, 196-197 |
+| haystack/components/converters/csv.py                                      |       89 |        4 |     96% |168-169, 204-205 |
 | haystack/components/converters/docx.py                                     |      193 |        1 |     99% |       267 |
 | haystack/components/converters/file\_to\_file\_content.py                  |       39 |        0 |    100% |           |
 | haystack/components/converters/html.py                                     |       68 |        0 |    100% |           |
