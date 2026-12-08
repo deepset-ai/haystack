@@ -77,6 +77,38 @@ server_info = StreamableHttpServerInfo(url="http://localhost:8000/mcp")
 toolset = MCPToolset(server_info=server_info, tool_names=["get_current_time"])
 ```
 
+### With a Remote MCP Server (Floo)
+
+Remote Streamable HTTP servers work the same way. [Floo](https://getfloo.com/docs/guides/mcp), for example, is a platform that runs agents' web apps in production (hosting, Postgres, sign-in for people and agents, scheduled jobs, file storage, secrets, and logs) and exposes it all through a remote MCP server at `https://api.getfloo.com/mcp`. Authenticate with a Floo API key passed as a Bearer token (OAuth is also supported), and use `tool_names` to load only the tools your Agent needs, since the server offers about 40:
+
+```python
+from haystack.components.agents import Agent
+from haystack.components.generators.chat import OpenAIChatGenerator
+from haystack.dataclasses import ChatMessage
+from haystack.utils import Secret
+from haystack_integrations.tools.mcp import MCPToolset, StreamableHttpServerInfo
+
+server_info = StreamableHttpServerInfo(
+    url="https://api.getfloo.com/mcp",
+    token=Secret.from_env_var("FLOO_KEY"),  # Sent as an "Authorization: Bearer" header
+)
+toolset = MCPToolset(
+    server_info=server_info,
+    tool_names=["list_orgs", "list_apps", "create_app", "plan_deploy", "get_logs"],
+)
+
+agent = Agent(
+    chat_generator=OpenAIChatGenerator(),
+    tools=toolset,
+    exit_conditions=["text"],
+)
+
+response = agent.run(messages=[ChatMessage.from_user("List my Floo apps and show the latest deploy logs.")])
+print(response["messages"][-1].text)
+```
+
+Set `FLOO_KEY` in your environment before running the Agent.
+
 ### With SSE Transport (deprecated)
 
 ```python
