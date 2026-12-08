@@ -60,7 +60,7 @@
 | haystack/components/evaluators/document\_mrr.py                            |       57 |        4 |     93% |83, 86-90, 150 |
 | haystack/components/evaluators/document\_ndcg.py                           |       75 |        0 |    100% |           |
 | haystack/components/evaluators/document\_recall.py                         |       83 |        2 |     98% |   125-129 |
-| haystack/components/evaluators/faithfulness.py                             |       56 |        0 |    100% |           |
+| haystack/components/evaluators/faithfulness.py                             |       62 |        0 |    100% |           |
 | haystack/components/evaluators/llm\_evaluator.py                           |      170 |        0 |    100% |           |
 | haystack/components/evaluators/sas\_evaluator.py                           |       64 |        4 |     94% |   190-200 |
 | haystack/components/extractors/\_\_init\_\_.py                             |        5 |        0 |    100% |           |
@@ -279,7 +279,7 @@
 | haystack/utils/type\_serialization.py                                      |      144 |        6 |     96% |106, 108, 260-261, 269, 285 |
 | haystack/utils/url\_validation.py                                          |        4 |        0 |    100% |           |
 | haystack/version.py                                                        |        5 |        2 |     60% |      9-10 |
-| **TOTAL**                                                                  | **19267** |  **593** | **97%** |           |
+| **TOTAL**                                                                  | **19273** |  **593** | **97%** |           |
 
 
 ## Setup coverage badge
