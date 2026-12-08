@@ -293,10 +293,7 @@ def test_run_with_encoding_from_init(tmpdir):
 
 
 def test_run_with_encoding_from_bytestream_meta():
-    bytestream = ByteStream(
-        data='{"text": "café"}'.encode("utf-16"),
-        meta={"encoding": "utf-16"},
-    )
+    bytestream = ByteStream(data='{"text": "café"}'.encode("utf-16"), meta={"encoding": "utf-16"})
 
     documents = JSONConverter(content_key="text").run(sources=[bytestream])["documents"]
 
@@ -305,10 +302,7 @@ def test_run_with_encoding_from_bytestream_meta():
 
 
 def test_run_bytestream_meta_encoding_overrides_init():
-    bytestream = ByteStream(
-        data='{"text": "café"}'.encode("latin-1"),
-        meta={"encoding": "latin-1"},
-    )
+    bytestream = ByteStream(data='{"text": "café"}'.encode("latin-1"), meta={"encoding": "latin-1"})
     converter = JSONConverter(content_key="text", encoding="utf-16")
 
     documents = converter.run(sources=[bytestream])["documents"]
