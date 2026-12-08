@@ -211,7 +211,7 @@ class JSONConverter:
         try:
             encoding = source.meta.get("encoding", self.encoding)
             file_content = source.data.decode(encoding)
-        except UnicodeError as exc:
+        except (UnicodeError, LookupError) as exc:
             logger.warning(
                 "Failed to extract text from {source}. Skipping it. Error: {error}",
                 source=source.meta.get("file_path", "unknown"),

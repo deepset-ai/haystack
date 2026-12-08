@@ -311,6 +311,17 @@ def test_run_bytestream_meta_encoding_overrides_init():
     assert documents[0].content == "café"
 
 
+def test_run_skips_source_with_unknown_encoding(caplog):
+    bad = ByteStream(data=b'{"text": "skipped"}', meta={"encoding": "no-such-codec"})
+    good = ByteStream(data=b'{"text": "kept"}')
+
+    with caplog.at_level(logging.WARNING):
+        documents = JSONConverter(content_key="text").run(sources=[bad, good])["documents"]
+
+    assert [doc.content for doc in documents] == ["kept"]
+    assert "unknown encoding: no-such-codec" in caplog.text
+
+
 def test_run_with_malformed_json_and_content_key(tmpdir, caplog):
     test_file = Path(tmpdir / "test_file.json")
     test_file.write_text("This is not valid JSON.", "utf-8")
