@@ -262,7 +262,7 @@
 | haystack/utils/auth.py                                                     |      105 |        6 |     94% |22, 116, 124, 128, 133, 161 |
 | haystack/utils/azure.py                                                    |        6 |        2 |     67% |     15-16 |
 | haystack/utils/base\_serialization.py                                      |      155 |        9 |     94% |209-212, 236, 247, 377-381 |
-| haystack/utils/callable\_serialization.py                                  |       66 |       10 |     85% |37-38, 56, 60, 117-119, 129, 140, 171 |
+| haystack/utils/callable\_serialization.py                                  |       69 |       10 |     86% |38-39, 60, 64, 121-123, 133, 144, 175 |
 | haystack/utils/dataclasses.py                                              |       22 |        0 |    100% |           |
 | haystack/utils/deserialization.py                                          |       18 |        1 |     94% |        54 |
 | haystack/utils/device.py                                                   |      216 |       17 |     92% |237-239, 325-327, 364, 403, 456, 477, 493, 521-524, 548-549 |
@@ -279,7 +279,7 @@
 | haystack/utils/type\_serialization.py                                      |      144 |        6 |     96% |106, 108, 260-261, 269, 285 |
 | haystack/utils/url\_validation.py                                          |        4 |        0 |    100% |           |
 | haystack/version.py                                                        |        5 |        2 |     60% |      9-10 |
-| **TOTAL**                                                                  | **19276** |  **593** | **97%** |           |
+| **TOTAL**                                                                  | **19279** |  **593** | **97%** |           |
 
 
 ## Setup coverage badge
