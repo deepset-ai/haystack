@@ -14,6 +14,7 @@ from openai.types.decision_create_params import Question
 
 from haystack import Document, component, logging
 from haystack.utils import Secret
+from haystack.utils.misc import _warn_if_using_openai_env_vars
 
 logger = logging.getLogger(__name__)
 
@@ -117,9 +118,11 @@ class OpenAIDecisionsDocumentClassifier:
         :param timeout:
             Timeout for OpenAI client calls. If not set, it defaults to either the
             `OPENAI_TIMEOUT` environment variable, or 30 seconds.
+            Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
         :param max_retries:
             Maximum number of retries to contact OpenAI after an internal error.
             If not set, it defaults to either the `OPENAI_MAX_RETRIES` environment variable, or set to 5.
+            Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
         :param max_workers:
             Maximum number of worker threads in `run` and of concurrent requests in `run_async`. Must be at least 1.
         :param raise_on_failure:
@@ -171,6 +174,7 @@ class OpenAIDecisionsDocumentClassifier:
         max_retries = (
             self.max_retries if self.max_retries is not None else int(os.environ.get("OPENAI_MAX_RETRIES", "5"))
         )
+        _warn_if_using_openai_env_vars(timeout=self.timeout, max_retries=self.max_retries)
         return {
             "api_key": self.api_key.resolve_value(),
             "base_url": self.api_base_url,
@@ -208,6 +212,13 @@ class OpenAIDecisionsDocumentClassifier:
             await self._async_client.close()
             self._async_client = None
 
+    def _text_to_classify(self, document: Document) -> str | None:
+        """
+        Returns `content`, or `meta[classification_field]` if set; `None` if missing, empty, or not a string.
+        """
+        text = document.content if self.classification_field is None else document.meta.get(self.classification_field)
+        return text if isinstance(text, str) and text else None
+
     def _succeed(self, document: Document, response: Decision) -> tuple[Document, bool]:
         """
         Adds the answers from an OpenAI response to a copy of the document.
@@ -239,8 +250,8 @@ class OpenAIDecisionsDocumentClassifier:
         :raises APIError:
             If the request fails and `raise_on_failure` is `True`.
         """
-        text = document.content if self.classification_field is None else document.meta.get(self.classification_field)
-        if not isinstance(text, str) or not text:
+        text = self._text_to_classify(document)
+        if text is None:
             return replace(document, meta={**document.meta, _ERROR_FIELD: "Document has no text to classify."}), False
         try:
             response = client.decisions.create(model=self.model, input=text, questions=self.questions)
@@ -269,8 +280,8 @@ class OpenAIDecisionsDocumentClassifier:
         :raises APIError:
             If the request fails and `raise_on_failure` is `True`.
         """
-        text = document.content if self.classification_field is None else document.meta.get(self.classification_field)
-        if not isinstance(text, str) or not text:
+        text = self._text_to_classify(document)
+        if text is None:
             return replace(document, meta={**document.meta, _ERROR_FIELD: "Document has no text to classify."}), False
         try:
             async with semaphore:

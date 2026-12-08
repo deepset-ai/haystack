@@ -109,6 +109,8 @@ class ContextRelevanceEvaluator(LLMEvaluator):
         progress_bar: bool = True,
         raise_on_failure: bool = True,
         chat_generator: ChatGenerator | None = None,
+        *,
+        max_workers: int = 1,
     ) -> None:
         """
         Creates an instance of ContextRelevanceEvaluator.
@@ -142,6 +144,9 @@ class ContextRelevanceEvaluator(LLMEvaluator):
             In order for the component to work, the LLM should be configured to return a JSON object. For example,
             when using the OpenAIChatGenerator, you should pass `{"response_format": {"type": "json_object"}}` in the
             `generation_kwargs`.
+        :param max_workers:
+            Maximum number of concurrent chat generator calls in `run` and `run_async`. Must be at least 1.
+            Defaults to 1, which evaluates inputs sequentially.
         """
 
         self.instructions = (
@@ -161,10 +166,11 @@ class ContextRelevanceEvaluator(LLMEvaluator):
             chat_generator=chat_generator,
             raise_on_failure=raise_on_failure,
             progress_bar=progress_bar,
+            max_workers=max_workers,
         )
 
     @component.output_types(
-        score=float, individual_scores=list[float], results=list[dict[str, Any]], meta=list[dict[str, Any]] | None
+        score=float, individual_scores=list[float], results=list[dict[str, Any]], meta=list[dict[str, Any]]
     )
     def run(self, **inputs: Any) -> dict[str, Any]:
         """
@@ -178,6 +184,8 @@ class ContextRelevanceEvaluator(LLMEvaluator):
             A dictionary with the following outputs:
                 - `score`: Mean context relevance score over all the provided input questions.
                 - `individual_scores`: A list of context relevance scores for each input question.
+                - `meta`: Reply metadata in the same order as `results`, with an empty dictionary for each input
+                  without reply metadata.
                 - `results`: A list of dictionaries with `relevant_statements`, `score`, and `status` for each input
                   context. `status` is `evaluated` for valid results and `error` for failed evaluations.
         """
@@ -186,7 +194,7 @@ class ContextRelevanceEvaluator(LLMEvaluator):
         return self._postprocess_results(result)
 
     @component.output_types(
-        score=float, individual_scores=list[float], results=list[dict[str, Any]], meta=list[dict[str, Any]] | None
+        score=float, individual_scores=list[float], results=list[dict[str, Any]], meta=list[dict[str, Any]]
     )
     async def run_async(self, **inputs: Any) -> dict[str, Any]:
         """
@@ -200,6 +208,8 @@ class ContextRelevanceEvaluator(LLMEvaluator):
             A dictionary with the following outputs:
                 - `score`: Mean context relevance score over all the provided input questions.
                 - `individual_scores`: A list of context relevance scores for each input question.
+                - `meta`: Reply metadata in the same order as `results`, with an empty dictionary for each input
+                  without reply metadata.
                 - `results`: A list of dictionaries with `relevant_statements`, `score`, and `status` for each input
                   context. `status` is `evaluated` for valid results and `error` for failed evaluations.
         """
@@ -220,14 +230,24 @@ class ContextRelevanceEvaluator(LLMEvaluator):
             The updated dictionary containing final scores and tracking metrics.
         """
         for idx, res in enumerate(result["results"]):
-            if res is None:
-                result["results"][idx] = {"relevant_statements": [], "score": float("nan"), "status": "error"}
-                continue
-            res["status"] = "evaluated"
-            if len(res["relevant_statements"]) > 0:
-                res["score"] = 1
-            else:
-                res["score"] = 0
+            if res is not None:
+                statements = res["relevant_statements"]
+                if isinstance(statements, list):
+                    res["score"] = 1 if statements else 0
+                    res["status"] = "evaluated"
+                    continue
+
+                value_type = type(statements).__name__
+                if self.raise_on_failure:
+                    msg = f"Input {idx}: expected `relevant_statements` to be a list, got {value_type}."
+                    raise ValueError(msg)
+                logger.warning(
+                    "Input {idx}: expected `relevant_statements` to be a list, got {value_type}.",
+                    idx=idx,
+                    value_type=value_type,
+                )
+
+            result["results"][idx] = {"relevant_statements": [], "score": float("nan"), "status": "error"}
 
         # calculate average context relevance score over all queries
         scores = [res["score"] for res in result["results"]]
@@ -253,6 +273,7 @@ class ContextRelevanceEvaluator(LLMEvaluator):
             examples=self.examples,
             progress_bar=self.progress_bar,
             raise_on_failure=self.raise_on_failure,
+            max_workers=self.max_workers,
         )
 
     @classmethod

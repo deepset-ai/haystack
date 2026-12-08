@@ -11,6 +11,7 @@ from haystack import component, default_from_dict, default_to_dict, logging
 from haystack.components.embedders import OpenAIDocumentEmbedder
 from haystack.utils import Secret, deserialize_callable, serialize_callable
 from haystack.utils.http_client import init_http_client
+from haystack.utils.misc import _warn_if_using_openai_env_vars
 
 logger = logging.getLogger(__name__)
 
@@ -90,7 +91,7 @@ class AzureOpenAIDocumentEmbedder(OpenAIDocumentEmbedder):
         :param suffix:
             A string to add at the end of each text.
         :param batch_size:
-            Number of documents to embed at once.
+            Number of documents to embed at once. Must be a positive integer.
         :param progress_bar:
             If `True`, shows a progress bar when running.
         :param meta_fields_to_embed:
@@ -100,8 +101,10 @@ class AzureOpenAIDocumentEmbedder(OpenAIDocumentEmbedder):
         :param timeout: The timeout for `AzureOpenAI` client calls, in seconds.
             If not set, defaults to either the
             `OPENAI_TIMEOUT` environment variable, or 30 seconds.
+            Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
         :param max_retries: Maximum number of retries to contact AzureOpenAI after an internal error.
             If not set, defaults to either the `OPENAI_MAX_RETRIES` environment variable or to 5 retries.
+            Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
         :param default_headers: Default headers to send to the AzureOpenAI client.
         :param azure_ad_token_provider: A function that returns an Azure Active Directory token, will be invoked on
             every request.
@@ -111,7 +114,12 @@ class AzureOpenAIDocumentEmbedder(OpenAIDocumentEmbedder):
         :param raise_on_failure:
             Whether to raise an exception if the embedding request fails. If `False`, the component will log the error
             and continue processing the remaining documents. If `True`, it will raise an exception on failure.
+        :raises ValueError:
+            If `batch_size` is not a positive integer, if no Azure endpoint is provided, or if neither
+            `api_key` nor `azure_ad_token` is provided.
         """
+        if not isinstance(batch_size, int) or batch_size < 1:
+            raise ValueError(f"batch_size must be a positive integer, but got {batch_size!r}")
         # We intentionally do not call super().__init__ here because we only need to instantiate the client to interact
         # with the API.
 
@@ -152,6 +160,7 @@ class AzureOpenAIDocumentEmbedder(OpenAIDocumentEmbedder):
         max_retries = (
             self.max_retries if self.max_retries is not None else int(os.environ.get("OPENAI_MAX_RETRIES", "5"))
         )
+        _warn_if_using_openai_env_vars(timeout=self.timeout, max_retries=self.max_retries)
         return {
             "api_version": self.api_version,
             "azure_endpoint": self.azure_endpoint,

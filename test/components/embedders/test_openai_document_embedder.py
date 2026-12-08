@@ -4,6 +4,7 @@
 
 import contextlib
 import os
+import re
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import pytest
@@ -62,6 +63,20 @@ class TestOpenAIDocumentEmbedder:
         assert embedder.max_retries == 1
         assert embedder.client is None
         assert embedder.async_client is None
+
+    @pytest.mark.parametrize("batch_size", [0, -1, 0.5, 32.0, "32", None])
+    def test_init_invalid_batch_size(self, batch_size):
+        with pytest.raises(
+            ValueError, match=re.escape(f"batch_size must be a positive integer, but got {batch_size!r}")
+        ):
+            OpenAIDocumentEmbedder(api_key=Secret.from_token("fake-api-key"), batch_size=batch_size)
+
+    def test_from_dict_invalid_batch_size(self, monkeypatch):
+        monkeypatch.setenv("OPENAI_API_KEY", "fake-api-key")
+        data = OpenAIDocumentEmbedder().to_dict()
+        data["init_parameters"]["batch_size"] = 0
+        with pytest.raises(ValueError, match="batch_size must be a positive integer, but got 0"):
+            OpenAIDocumentEmbedder.from_dict(data)
 
     def test_init_with_parameters_and_env_vars(self, monkeypatch):
         monkeypatch.setenv("OPENAI_TIMEOUT", "100")
@@ -222,7 +237,7 @@ class TestOpenAIDocumentEmbedder:
         with patch.object(
             embedder.client.embeddings,
             "create",
-            side_effect=APIError(message="Mocked error", request=Mock(), body=None),
+            side_effect=APIError(message="Mocked error", request=Mock(headers={}), body=None),
         ):
             embedder._embed_batch(texts_to_embed=fake_texts_to_embed, batch_size=2)
 
@@ -250,7 +265,7 @@ class TestOpenAIDocumentEmbedder:
             embedder.client.embeddings,
             "create",
             side_effect=[
-                APIError(message="Mocked error", request=Mock(), body=None),  # First call fails
+                APIError(message="Mocked error", request=Mock(headers={}), body=None),  # First call fails
                 successful_response,  # Second call succeeds
             ],
         ):
@@ -267,7 +282,7 @@ class TestOpenAIDocumentEmbedder:
         with patch.object(
             embedder.client.embeddings,
             "create",
-            side_effect=APIError(message="Mocked error", request=Mock(), body=None),
+            side_effect=APIError(message="Mocked error", request=Mock(headers={}), body=None),
         ):
             with pytest.raises(APIError, match="Mocked error"):
                 embedder._embed_batch(texts_to_embed=fake_texts_to_embed, batch_size=2)

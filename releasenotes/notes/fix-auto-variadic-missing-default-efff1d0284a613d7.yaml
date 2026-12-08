@@ -1,0 +1,8 @@
+---
+fixes:
+  - |
+    Fixed the default value of a ``list`` input that has several components connected to it (implicit list
+    joining). When none of those components sent a value, for example because a router skipped every branch,
+    the receiving component got its default wrapped in an extra list: ``[None]`` instead of ``None``, or ``[[]]``
+    instead of ``[]``. Components such as ``AnswerBuilder`` failed on ``[None]``, and others silently processed a
+    phantom element. The input now gets its declared default, the same as when only one component is connected.
