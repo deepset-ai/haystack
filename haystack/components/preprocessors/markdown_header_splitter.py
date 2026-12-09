@@ -50,8 +50,8 @@ class MarkdownHeaderSplitter:
         :param keep_headers: If True, headers are kept in the content. If False, headers are moved to metadata.
             Defaults to True.
         :param header_split_levels: List of header levels (1–6) to split on. For example, `[1, 2]` splits only
-            on `#` and `##` headers, merging content under deeper headers into the preceding chunk. Defaults to
-            all levels `[1, 2, 3, 4, 5, 6]`.
+            on `#` and `##` headers, merging content under deeper headers into the preceding chunk. Ancestor metadata
+            includes headings at every level. Defaults to all levels `[1, 2, 3, 4, 5, 6]`.
         :param secondary_split: Optional secondary split condition after header splitting.
             Options are None, "word", "passage", "period", "line", "token". Defaults to None.
             `token` splits by token count using tiktoken (requires `pip install tiktoken`), so that each chunk fits
@@ -154,13 +154,21 @@ class MarkdownHeaderSplitter:
         blocks = self._non_heading_block_pattern.finditer(text)
         block = next(blocks, None)
         matches = []
+        header_stack: list[str | None] = [None] * 6
         for match in self._header_pattern.finditer(text):
-            if len(match.group(1)) not in self._header_split_levels_set:
-                continue
             while block is not None and block.end() <= match.start():
                 block = next(blocks, None)
-            if block is None or match.start() < block.start():
-                matches.append(match)
+            if block is not None and block.start() <= match.start():
+                continue
+
+            level = len(match.group(1))
+            header_text = self._closing_sequence_pattern.sub("", match.group(2)).strip()
+            header_stack[level - 1] = header_text
+            for index in range(level, len(header_stack)):
+                header_stack[index] = None
+            if level in self._header_split_levels_set:
+                parent_headers = [header for header in header_stack[: level - 1] if header is not None]
+                matches.append((match, header_text, parent_headers))
 
         # return unsplit if no headers found
         if not matches:
@@ -171,10 +179,9 @@ class MarkdownHeaderSplitter:
 
         # process headers and build chunks
         chunks: list[dict] = []
-        header_stack: list[str | None] = [None] * 6
         pending_start: int | None = None  # start offset in text of the first buffered empty header
         pending_header_text: str | None = None  # text of the last buffered empty header
-        pending_level = 0  # level of the last buffered empty header
+        pending_parent_headers: list[str] = []
         has_content = False  # flag to track if any header has content
 
         # Text before the first header belongs to no section, but it is document content in its own
@@ -182,7 +189,7 @@ class MarkdownHeaderSplitter:
         # empty header metadata, which counts as content for the headers-only check below. When it holds
         # only whitespace it is buffered onto the first chunk that keeps its header line, so the chunks
         # stay a byte-exact partition of the input without an empty chunk appearing in them.
-        preamble = text[: matches[0].start()]
+        preamble = text[: matches[0][0].start()]
         if preamble.strip():
             chunks.append(
                 {
@@ -199,22 +206,10 @@ class MarkdownHeaderSplitter:
             # content starts after the header line anyway, so there is nothing to carry into.
             pending_start = 0
 
-        for i, match in enumerate(matches):
-            # extract header info
-            header_prefix = match.group(1)
-            # keep surrounding whitespace and the optional closing "#"s out of the metadata
-            header_text = self._closing_sequence_pattern.sub("", match.group(2)).strip()
-            level = len(header_prefix)
-
-            # get content
+        for i, (match, header_text, parent_headers) in enumerate(matches):
             start = match.end()
-            end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
+            end = matches[i + 1][0].start() if i + 1 < len(matches) else len(text)
             content = text[start:end]
-
-            # update header stack to track nesting
-            header_stack[level - 1] = header_text
-            for j in range(level, 6):
-                header_stack[j] = None
 
             # skip splits w/o content
             if not content.strip():  # this strip is needed to avoid counting whitespace as content
@@ -224,16 +219,14 @@ class MarkdownHeaderSplitter:
                     if pending_start is None:
                         pending_start = match.start()
                     pending_header_text = header_text
-                    pending_level = level
+                    pending_parent_headers = parent_headers
                 continue
 
             has_content = True  # at least one header has content
-            # Build parent metadata from the current header stack so the first child of a
-            # contentful section still inherits its full ancestor chain.
-            parent_headers = [h for h in header_stack[: level - 1] if h is not None]
-
             logger.debug(
-                "Creating chunk for header '{header_text}' at level {level}", header_text=header_text, level=level
+                "Creating chunk for header '{header_text}' at level {level}",
+                header_text=header_text,
+                level=len(match.group(1)),
             )
 
             if self.keep_headers:
@@ -271,11 +264,10 @@ class MarkdownHeaderSplitter:
         # document (or a run of such headers) never gets a following content chunk to be prepended to, so
         # without this it would be silently dropped. Slicing the original text keeps reconstruction exact.
         if pending_start is not None:
-            parent_headers = [h for h in header_stack[: pending_level - 1] if h is not None]
             chunks.append(
                 {
                     "content": text[pending_start:],
-                    "meta": {"header": pending_header_text, "parent_headers": parent_headers},
+                    "meta": {"header": pending_header_text, "parent_headers": pending_parent_headers},
                     "source_start_idx": pending_start,
                     "from_header_split": True,
                 }
