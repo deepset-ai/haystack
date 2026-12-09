@@ -791,6 +791,37 @@ class TestComponentTool:
         result = tool._convert_param([{"role": "user", "content": "Hello"}], list[ChatMessage] | str)  # type: ignore[arg-type]
         assert result == [ChatMessage.from_user("Hello")]
 
+    def test_from_component_with_basemodel_reserved_parameter_names(self, recwarn):
+        @component
+        class Trainer:
+            @component.output_types(result=str)
+            def run(
+                self, model_config: dict[str, Any], model_validate: str = "default_val", schema: str = "v1"
+            ) -> dict[str, str]:
+                return {"result": f"{model_config}:{model_validate}:{schema}"}
+
+        tool = ComponentTool(component=Trainer(), name="trainer", description="Train a model")
+
+        assert [w for w in recwarn if issubclass(w.category, UserWarning)] == []
+        assert tool.parameters == {
+            "type": "object",
+            "properties": {
+                "model_config": {
+                    "type": "object",
+                    "additionalProperties": True,
+                    "description": "Input 'model_config' for the component.",
+                },
+                "model_validate": {
+                    "type": "string",
+                    "default": "default_val",
+                    "description": "Input 'model_validate' for the component.",
+                },
+                "schema": {"type": "string", "default": "v1", "description": "Input 'schema' for the component."},
+            },
+            "required": ["model_config"],
+        }
+        assert tool.invoke(model_config={"lr": 0.01}) == {"result": "{'lr': 0.01}:default_val:v1"}
+
 
 def _agent_tool_messages(result: dict[str, Any]) -> list[ChatMessage]:
     return [message for message in result["agent"]["messages"] if message.is_from(ChatRole.TOOL)]

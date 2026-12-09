@@ -5,7 +5,7 @@
 from collections.abc import Callable
 from typing import Any, get_args, get_origin
 
-from pydantic import Field, TypeAdapter, create_model
+from pydantic import TypeAdapter, create_model
 
 from haystack import logging
 from haystack.core.component import Component
@@ -18,6 +18,7 @@ from haystack.tools.parameters_schema_utils import (
     _get_component_param_descriptions,
     _is_state_annotation,
     _resolve_type,
+    _safe_pydantic_field,
     _unwrap_optional,
 )
 from haystack.tools.tool import (
@@ -399,7 +400,10 @@ class ComponentTool(Tool):
             # to explicitly indicate that the parameter is required
             default = ... if socket.is_mandatory else socket.default_value
             resolved_type = _resolve_type(input_type)
-            fields[input_name] = (resolved_type, Field(default=default, description=description))
+            field_name, field_def = _safe_pydantic_field(
+                input_name, resolved_type, default, fields, description=description
+            )
+            fields[field_name] = field_def
 
         parameters_schema: dict[str, Any] = {}
         try:

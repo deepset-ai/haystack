@@ -282,3 +282,30 @@ def _resolve_type(_type: Any, *, converting: frozenset[type] = frozenset()) -> A
         return dict[args[0] if args else Any, value_type]  # type: ignore[misc]
 
     return _type
+
+
+def _safe_pydantic_field(
+    param_name: str, annotation: Any, default: Any, existing_fields: dict[str, Any], description: str | None = None
+) -> tuple[str, tuple[Any, Any]]:
+    """
+    Build a `(field_name, (annotation, field_value))` entry for `pydantic.create_model`.
+
+    When `param_name` clashes with a `pydantic.BaseModel` attribute (such as `model_config`,
+    `model_dump`, or `schema`), a non-clashing internal field name is chosen and `alias=param_name`
+    is set so the generated JSON schema still uses `param_name` without errors or warnings.
+    """
+    if hasattr(BaseModel, param_name):
+        field_name = f"haystack_param_{param_name}"
+        suffix = 1
+        while field_name in existing_fields or hasattr(BaseModel, field_name):
+            field_name = f"haystack_param_{suffix}_{param_name}"
+            suffix += 1
+        field_value: Any = (
+            Field(default=default, alias=param_name, description=description)
+            if description is not None
+            else Field(default=default, alias=param_name)
+        )
+        return field_name, (annotation, field_value)
+
+    field_value = Field(default=default, description=description) if description is not None else default
+    return param_name, (annotation, field_value)

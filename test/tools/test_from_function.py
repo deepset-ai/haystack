@@ -737,3 +737,25 @@ class TestToolDecoratorExport:
         env = {**os.environ, "PYTHON_LAZY_IMPORTS": lazy_imports_mode}
         result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False, env=env)
         assert result.returncode == 0, result.stderr
+
+
+def test_from_function_with_basemodel_reserved_parameter_names(recwarn):
+    @tool
+    def train(
+        model_config: Annotated[dict[str, Any], "Model configuration"],
+        model_dump: str = "default_dump",
+        schema: str = "v1",
+    ) -> str:
+        return f"{model_config}:{model_dump}:{schema}"
+
+    assert [w for w in recwarn if issubclass(w.category, UserWarning)] == []
+    assert train.parameters == {
+        "type": "object",
+        "properties": {
+            "model_config": {"type": "object", "additionalProperties": True, "description": "Model configuration"},
+            "model_dump": {"type": "string", "default": "default_dump"},
+            "schema": {"type": "string", "default": "v1"},
+        },
+        "required": ["model_config"],
+    }
+    assert train.invoke(model_config={"lr": 0.01}) == "{'lr': 0.01}:default_dump:v1"
