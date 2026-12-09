@@ -40,6 +40,12 @@ class ModelWithNonJsonFields(pydantic.BaseModel):
     amount: Decimal
 
 
+class _StrictDatetimeModel(pydantic.BaseModel):
+    model_config = pydantic.ConfigDict(strict=True)
+
+    happened_at: datetime
+
+
 class _JsonModel(pydantic.BaseModel):
     value: pydantic.Json[list[int]]
 
@@ -326,6 +332,16 @@ def test_serialize_pydantic_model_with_non_json_fields_is_json_safe():
     # `json.dumps` raises TypeError if a datetime, date, UUID or Decimal is left in the payload
     restored = _deserialize_value_with_schema(json.loads(json.dumps(serialized)))
     assert restored == model
+
+
+def test_serialize_and_deserialize_strict_pydantic_model_with_datetime_field():
+    # JSON-mode dump turns datetime into text. A strict model rejects that string unless validation is lax.
+    model = _StrictDatetimeModel(happened_at=datetime(2024, 1, 2, 3, 4, 5))
+    serialized = _serialize_value_with_schema(model)
+    restored = _deserialize_value_with_schema(json.loads(json.dumps(serialized)))
+
+    assert restored == model
+    assert type(restored) is _StrictDatetimeModel
 
 
 @pytest.mark.parametrize(
