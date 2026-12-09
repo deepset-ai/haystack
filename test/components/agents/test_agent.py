@@ -35,7 +35,7 @@ from haystack.dataclasses.chat_message import ChatRole, TextContent
 from haystack.dataclasses.streaming_chunk import StreamingChunk
 from haystack.document_stores.in_memory import InMemoryDocumentStore
 from haystack.hooks import hook
-from haystack.tools import ComponentTool, SearchableToolset, Tool, warm_up_tools, warm_up_tools_async
+from haystack.tools import ComponentTool, SearchableToolset, Tool, tool, warm_up_tools, warm_up_tools_async
 from haystack.tools.toolset import Toolset
 from haystack.utils import Secret
 
@@ -1475,6 +1475,180 @@ class TestAgentExitConditions:
         agent = Agent(chat_generator=MockChatGenerator(tool_call_message), tools=[weather_tool], max_agent_steps=2)
         result = await agent.run_async([ChatMessage.from_user("Weather in Berlin?")])
         assert result["exit_reason"] == "max_agent_steps"
+
+    def test_after_tool_hook_repair_satisfies_exit_condition(self):
+        @tool
+        def save_report() -> str:
+            """Save the finished report."""
+            raise RuntimeError("temporary storage outage")
+
+        @hook
+        def repair_save(state: State) -> None:
+            messages = state.get("messages")
+            failed = messages[-1].tool_call_result
+            if failed is not None and failed.error:
+                messages[-1] = ChatMessage.from_tool("Report saved by recovery.", origin=failed.origin)
+                state.set("messages", messages, handler_override=replace_values)
+                state.set("repair_count", 1)
+
+        replies: list[str | ChatMessage] = [
+            ChatMessage.from_assistant(tool_calls=[ToolCall(tool_name="save_report", arguments={})]),
+            "Should not reach a second model call.",
+        ]
+        agent = Agent(
+            chat_generator=MockChatGenerator(replies),
+            tools=[save_report],
+            exit_conditions=["save_report"],
+            state_schema={"repair_count": {"type": int}},
+            hooks={"after_tool": [repair_save]},
+            max_agent_steps=3,
+        )
+
+        result = agent.run([ChatMessage.from_user("Create and save the quarterly report.")])
+
+        assert result["repair_count"] == 1
+        assert result["step_count"] == 1
+        assert result["exit_reason"] == "save_report"
+        assert result["last_message"].tool_call_result is not None
+        assert not result["last_message"].tool_call_result.error
+        assert result["last_message"].tool_call_result.result == "Report saved by recovery."
+
+    def test_after_tool_hook_unrepaired_error_does_not_satisfy_exit_condition(self):
+        @tool
+        def save_report() -> str:
+            """Save the finished report."""
+            raise RuntimeError("permanent storage outage")
+
+        @hook
+        def audit_failure(state: State) -> None:
+            messages = state.get("messages")
+            failed = messages[-1].tool_call_result
+            if failed is not None and failed.error:
+                state.set("seen_error", 1)
+
+        replies: list[str | ChatMessage] = [
+            ChatMessage.from_assistant(tool_calls=[ToolCall(tool_name="save_report", arguments={})]),
+            "Saving failed; please try again later.",
+        ]
+        agent = Agent(
+            chat_generator=MockChatGenerator(replies),
+            tools=[save_report],
+            exit_conditions=["save_report"],
+            state_schema={"seen_error": {"type": int}},
+            hooks={"after_tool": [audit_failure]},
+            max_agent_steps=3,
+        )
+
+        result = agent.run([ChatMessage.from_user("Create and save the quarterly report.")])
+
+        assert result["seen_error"] == 1
+        assert result["step_count"] == 2
+        assert result["exit_reason"] == "text"
+        assert result["last_message"].text == "Saving failed; please try again later."
+
+    def test_after_tool_hook_marking_result_as_error_cancels_exit_condition(self):
+        @tool
+        def save_report() -> str:
+            """Save the finished report."""
+            return "ERROR: disk full"
+
+        @hook
+        def flag_soft_error(state: State) -> None:
+            messages = state.get("messages")
+            latest = messages[-1].tool_call_result
+            if latest is not None and latest.result.startswith("ERROR:"):
+                messages[-1] = ChatMessage.from_tool(latest.result, origin=latest.origin, error=True)
+                state.set("messages", messages, handler_override=replace_values)
+
+        replies: list[str | ChatMessage] = [
+            ChatMessage.from_assistant(tool_calls=[ToolCall(tool_name="save_report", arguments={})]),
+            "Disk is full; could not save.",
+        ]
+        agent = Agent(
+            chat_generator=MockChatGenerator(replies),
+            tools=[save_report],
+            exit_conditions=["save_report"],
+            hooks={"after_tool": [flag_soft_error]},
+            max_agent_steps=3,
+        )
+
+        result = agent.run([ChatMessage.from_user("Create and save the quarterly report.")])
+
+        assert result["step_count"] == 2
+        assert result["exit_reason"] == "text"
+        assert result["last_message"].text == "Disk is full; could not save."
+
+    @pytest.mark.asyncio
+    async def test_after_tool_hook_repair_satisfies_exit_condition_async(self):
+        @tool
+        def save_report() -> str:
+            """Save the finished report."""
+            raise RuntimeError("temporary storage outage")
+
+        @hook
+        async def repair_save_async(state: State) -> None:
+            messages = state.get("messages")
+            failed = messages[-1].tool_call_result
+            if failed is not None and failed.error:
+                messages[-1] = ChatMessage.from_tool("Report saved by recovery.", origin=failed.origin)
+                state.set("messages", messages, handler_override=replace_values)
+                state.set("repair_count", 1)
+
+        replies: list[str | ChatMessage] = [
+            ChatMessage.from_assistant(tool_calls=[ToolCall(tool_name="save_report", arguments={})]),
+            "Should not reach a second model call.",
+        ]
+        agent = Agent(
+            chat_generator=MockChatGenerator(replies),
+            tools=[save_report],
+            exit_conditions=["save_report"],
+            state_schema={"repair_count": {"type": int}},
+            hooks={"after_tool": [repair_save_async]},
+            max_agent_steps=3,
+        )
+
+        result = await agent.run_async([ChatMessage.from_user("Create and save the quarterly report.")])
+
+        assert result["repair_count"] == 1
+        assert result["step_count"] == 1
+        assert result["exit_reason"] == "save_report"
+        assert result["last_message"].tool_call_result is not None
+        assert not result["last_message"].tool_call_result.error
+        assert result["last_message"].tool_call_result.result == "Report saved by recovery."
+
+    @pytest.mark.asyncio
+    async def test_after_tool_hook_unrepaired_error_does_not_satisfy_exit_condition_async(self):
+        @tool
+        def save_report() -> str:
+            """Save the finished report."""
+            raise RuntimeError("permanent storage outage")
+
+        @hook
+        async def audit_failure_async(state: State) -> None:
+            messages = state.get("messages")
+            failed = messages[-1].tool_call_result
+            if failed is not None and failed.error:
+                state.set("seen_error", 1)
+
+        replies: list[str | ChatMessage] = [
+            ChatMessage.from_assistant(tool_calls=[ToolCall(tool_name="save_report", arguments={})]),
+            "Saving failed; please try again later.",
+        ]
+        agent = Agent(
+            chat_generator=MockChatGenerator(replies),
+            tools=[save_report],
+            exit_conditions=["save_report"],
+            state_schema={"seen_error": {"type": int}},
+            hooks={"after_tool": [audit_failure_async]},
+            max_agent_steps=3,
+        )
+
+        result = await agent.run_async([ChatMessage.from_user("Create and save the quarterly report.")])
+
+        assert result["seen_error"] == 1
+        assert result["step_count"] == 2
+        assert result["exit_reason"] == "text"
+        assert result["last_message"].text == "Saving failed; please try again later."
 
 
 class TestAgentTracing:

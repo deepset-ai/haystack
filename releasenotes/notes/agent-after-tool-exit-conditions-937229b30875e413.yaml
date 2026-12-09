@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    ``Agent`` now evaluates tool ``exit_conditions`` against the tool-result messages in ``State`` after ``after_tool``
+    hooks run, so a hook that repairs a failed tool result can satisfy an exit condition immediately.
