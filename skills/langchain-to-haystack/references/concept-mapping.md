@@ -1,0 +1,346 @@
+# Concept mapping: LangChain and LangGraph to Haystack
+
+For agents built with `create_agent` or `create_react_agent`. Checked against Haystack 3.5, LangChain 1.5 and
+LangGraph 1.3. APIs change, so look up each one in the installed version before you use it.
+
+Each part says two things: what the old code does, which you write into the spec, and how to build it in Haystack.
+
+## At a glance
+
+| LangChain or LangGraph | Haystack | See |
+|---|---|---|
+| `create_agent(model, tools, system_prompt=...)`, `create_react_agent(...)` | `Agent(chat_generator=..., tools=[...], system_prompt=...)` | The agent |
+| `agent.invoke({"messages": [...]})` | `agent.run(messages=[...])` | The agent |
+| `HumanMessage(...)`, `{"role": "user", "content": ...}` | `ChatMessage.from_user(...)` | The agent |
+| `@tool`, or a plain function in `tools=[...]` | `@tool` from `haystack.tools` | Tools |
+| `ChatOpenAI(...)`, `"openai:gpt-..."`, `init_chat_model(...)` | a ChatGenerator | `chat-models.md` |
+| `response_format=Model`, `result["structured_response"]` | `StructuredOutputHook`, `result["structured_output"]` | Structured output |
+| `HumanInTheLoopMiddleware`, `Command(resume=...)` | `ConfirmationHook` | Human approval |
+| `recursion_limit`, `GraphRecursionError` | `max_agent_steps`, `result["exit_reason"]` | Limits |
+| `ModelCallLimitMiddleware` | `max_agent_steps` | Limits |
+| `ToolCallLimitMiddleware` | `ToolBudgetHook` from `haystack.hooks.budget`, in Haystack 3.6 and later | look it up |
+| `SummarizationMiddleware` | `CompactionHook` with `SummarizationCompactor` from `haystack.hooks.compaction` | look it up |
+| `ModelFallbackMiddleware` | `FallbackChatGenerator` from `haystack.components.generators.chat` | look it up |
+| `MultiServerMCPClient`, `load_mcp_tools` | `MCPToolset` | MCP |
+| A tool that calls another agent | `AgentTool` | Sub-agents |
+| `checkpointer=...` with a `thread_id`, to remember a conversation | no direct match | Not covered |
+| `agent.stream(...)` | `streaming_callback=...` gives the text as it is written; the stream modes have no match | Not covered |
+| Any other middleware, `context_schema`, a custom `state_schema`, `interrupt()`, `Command` | no entry here | Not covered |
+
+## The agent
+
+```python
+# before
+from langchain.agents import create_agent
+
+agent = create_agent(model="openai:gpt-5.4-mini", tools=[get_weather], system_prompt=SYSTEM_PROMPT)
+result = agent.invoke({"messages": [{"role": "user", "content": question}]})
+answer = result["messages"][-1].text
+```
+
+```python
+# after
+from haystack.components.agents import Agent
+from haystack.components.generators.chat import OpenAIChatGenerator
+from haystack.dataclasses import ChatMessage
+
+agent = Agent(
+    chat_generator=OpenAIChatGenerator(model="gpt-5.4-mini"), tools=[get_weather], system_prompt=SYSTEM_PROMPT
+)
+result = agent.run(messages=[ChatMessage.from_user(question)])
+answer = result["last_message"].text or ""
+```
+
+- `result` also has `messages`, `step_count`, `tool_call_counts`, `token_usage` and `exit_reason`.
+- `result["last_message"].text` is `None` when the last message is not a text answer.
+- The system prompt is a Jinja2 template in Haystack. Plain text and single braces such as `{"ok": true}` work as
+  they are. If the text has `{{`, `{%` or `{#` in it, put it between `{% raw %}` and `{% endraw %}`, or the run fails
+  with "Missing required input variables". A newline at the very end of the prompt is dropped.
+- The agent keeps nothing between two runs. Each run gets the messages you pass.
+- A reply with no text and no tool call ends a LangChain run with an empty answer. A Haystack agent that has tools
+  calls the model again, up to the limit.
+
+## Tools
+
+```python
+from haystack.tools import tool
+
+
+@tool
+def get_weather(city: str) -> str:
+    """Get the current weather for a city.
+
+    Args:
+        city: Name of the city, for example "Berlin".
+    """
+    return lookup(city)
+```
+
+To build it: put `@tool` on the function and change nothing else.
+
+- LangChain takes a plain function as a tool. Haystack doesn't: a plain function is accepted when the agent is built,
+  and the run then fails with "Items in the tools list must be Tool or Toolset instances".
+- The name of the tool is the name of the function, as in LangChain.
+- The docstring becomes the description that the model sees, as it is stored. LangChain strips it, so in Haystack
+  the description ends with one more newline. On Python 3.12 and older it also keeps the indentation of its later
+  lines. Leave these differences and name them in the report. If the text has to be exact, pass `description=...`
+  to `@tool`.
+- In tests, call a tool as `get_weather.invoke(city="Berlin")`. LangChain's `get_weather.invoke({"city": "Berlin"})`
+  doesn't work. `invoke` wraps an error of the function in `ToolInvocationError` from `haystack.tools.errors`, so a
+  copied test that expects the error of the function has to expect that one. `get_weather.function(...)` calls the
+  function directly.
+
+What to write into the spec, and what differs:
+
+| Case | LangChain | Haystack, by default | Haystack with `raise_on_tool_invocation_failure=True` |
+|---|---|---|---|
+| The tool raises while it runs | the run stops with that error | the model gets the error and goes on | the run stops with `ToolInvocationError` |
+| The model sends an argument that is missing or unknown | the model gets the error and goes on | the model gets the error and goes on | the run stops with `ToolInvocationError` |
+| The model sends an argument of the wrong type | the model gets the error and goes on | the tool runs with it | the tool runs with it |
+| The model names a tool that doesn't exist | the model gets the error and goes on | the model gets the error and goes on | the run stops with `ToolNotFoundException` |
+
+- **Tool errors:** Haystack has one switch where LangChain makes a difference, so you can't keep what LangChain
+  does. Write what the old code does as requirements, and add an open question that asks which of the two the user
+  wants.
+- **Tool arguments:** LangChain checks and converts the arguments before the tool runs: `"24.5"` becomes `24.5`, and
+  `42` becomes `42.0` for a `float`. Haystack passes on what the model sent, so a wrong value reaches the code of the
+  tool. A tool that writes something may then write it before it fails. Add an open question that asks whether the
+  tools should check their arguments themselves. The default is to leave the tools as they are.
+
+## Structured output
+
+```python
+from haystack.components.agents import Agent
+from haystack.components.generators.chat import OpenAIChatGenerator
+from haystack.hooks.structured_output import StructuredOutputHook
+
+agent = Agent(
+    chat_generator=OpenAIChatGenerator(
+        model="gpt-5.4-mini", generation_kwargs={"response_format": ExpenseDecision}, tools_strict=True
+    ),
+    tools=tools,
+    state_schema={"structured_output": {"type": dict}},
+    hooks={"on_exit": [StructuredOutputHook(schema=ExpenseDecision, max_retries=0)]},
+)
+result = agent.run(messages=messages)
+data = result.get("structured_output")
+if data is None:
+    raise ValueError("The final answer does not fit the format.")
+decision = ExpenseDecision(**data)
+```
+
+- The hook only reads the final answer. The model also has to be told the format, so pass the schema to the
+  ChatGenerator as well: `response_format` for `OpenAIChatGenerator`, `text_format` for
+  `OpenAIResponsesChatGenerator`. For another ChatGenerator, look it up.
+- With `response_format` and tools, `OpenAIChatGenerator` needs `tools_strict=True`. Without it the first model call
+  fails with "is not strict". Building the agent doesn't show this.
+- LangChain returns an instance of the model in `result["structured_response"]`. Haystack returns a `dict` in
+  `result["structured_output"]`. Build the instance yourself if the callers expect one.
+- The value is `None` when the answer doesn't fit the format. The key is missing when the run ended at the step
+  limit. So read it with `result.get(...)`.
+- If the answer doesn't fit, the hook asks the model again, twice by default, and a retry counts as a step. What
+  LangChain does depends on how it gets the answer. When the provider returns the format itself, as OpenAI does for
+  current models, it doesn't ask again: `max_retries=0` keeps that. When it gets the answer through a tool call, it
+  asks again. A scripted fake model always gets the second way, so check which one the real model gets.
+- `OpenAIChatGenerator` sends the format as strict. LangChain may not. Name this in the report.
+
+## Human approval
+
+```python
+from typing import Any
+
+from haystack.components.agents import Agent
+from haystack.hooks.human_in_the_loop import (
+    AlwaysAskPolicy,
+    BlockingConfirmationStrategy,
+    ConfirmationHook,
+    ConfirmationUIResult,
+)
+from haystack.hooks.human_in_the_loop.types import ConfirmationUI
+
+
+class FixedAnswer(ConfirmationUI):
+    """Answers every request the same way. Use a class like this where no person sits at a console."""
+
+    def __init__(self, action: str, feedback: str | None = None) -> None:
+        self.action = action
+        self.feedback = feedback
+
+    def get_user_confirmation(
+        self, tool_name: str, tool_description: str, tool_params: dict[str, Any]
+    ) -> ConfirmationUIResult:
+        print(f"Approval requested: {tool_name} with {tool_params}")
+        return ConfirmationUIResult(action=self.action, feedback=self.feedback)
+
+
+def build_agent(action: str, feedback: str | None = None) -> Agent:
+    approval = ConfirmationHook(
+        confirmation_strategies={
+            "submit_expense": BlockingConfirmationStrategy(
+                confirmation_policy=AlwaysAskPolicy(), confirmation_ui=FixedAnswer(action, feedback)
+            )
+        }
+    )
+    return Agent(chat_generator=chat_generator, tools=tools, hooks={"before_tool": [approval]})
+```
+
+- This is built differently, so say it in the report. LangChain stops the run, hands an interrupt to the caller and
+  goes on after `Command(resume=...)`. Haystack asks inside the run and waits there. There is no second call.
+- The loop in the old code that answers the interrupts goes away. What it printed moves into the class that answers.
+- The class gets its answer when it is made, not per run. If each run has its own answer, build the agent per run, as
+  above. An `agent` object at module level then becomes a function.
+- `SimpleConsoleUI()` and `RichConsoleUI()` from `haystack.hooks.human_in_the_loop` ask a person at the console.
+- A checkpointer and a `thread_id` that were only there for the approval are not needed.
+- The actions are `"confirm"`, `"reject"` and `"modify"`. LangChain calls them `approve`, `reject` and `edit`. The
+  reason that comes with a rejection goes into `feedback`.
+- After a rejection the model gets "Tool execution for '<tool>' was rejected by the user. With user feedback:
+  <feedback>" as the result of the tool. The wording in LangChain differs. Change it with `reject_template=...` and
+  `user_feedback_template=...` on the strategy.
+- `description_prefix` has no match.
+- For a server, where the answer comes in over a connection, look up "human in the loop" in the docs.
+
+## Limits
+
+What to write into the spec: the number of model calls that the old limit allows.
+
+- `recursion_limit` counts steps of the graph. A model call is one step, and a round of tool calls is one more. So
+  with two steps per round, a limit of 10 allows 5 model calls.
+- A middleware that adds a node adds a step per round. With `HumanInTheLoopMiddleware` a round has three steps.
+- After `Command(resume=...)` the count starts again, so each part of a run has its own limit. In Haystack an
+  approval doesn't split the run. Ask the user in the spec which limit the whole run should get.
+- If the old code sets no limit, `create_agent` allows 9,999 graph steps. The default of `max_agent_steps` is 100.
+- The exact number can be off by one at the edges. If it matters, or if you can't work it out, measure it: run the
+  old agent with a scripted fake model that always calls a tool, and count the model calls until it stops.
+
+How to build it: `max_agent_steps` counts rounds, one model call with its tool calls.
+
+```python
+class AgentStepLimitError(RuntimeError):
+    """The agent used all its model calls without a final answer."""
+
+
+result = agent.run(messages=messages)
+if result["exit_reason"] == "max_agent_steps":
+    raise AgentStepLimitError("The agent did not finish within its limit.")
+```
+
+- At the limit LangGraph raises `GraphRecursionError`. Haystack raises nothing. It logs a warning and returns, and
+  the last message is not a final answer. Raise an error of your own, as above. A caller that catches
+  `GraphRecursionError` has to catch the new one.
+- The tools of the last model call still run before the agent stops.
+- `on_exit` hooks don't run at the limit, so `structured_output` is missing from the result.
+
+## Trying the agent without a model
+
+`MockChatGenerator` answers with what you script. It costs nothing and needs no key.
+
+```python
+from haystack.components.agents import Agent
+from haystack.components.generators.chat import MockChatGenerator
+from haystack.dataclasses import ChatMessage, ToolCall
+
+scripted = MockChatGenerator(
+    responses=[
+        ChatMessage.from_assistant(tool_calls=[ToolCall(tool_name="get_weather", arguments={"city": "Berlin"})]),
+        ChatMessage.from_assistant("It is cloudy in Berlin."),
+    ]
+)
+agent = Agent(chat_generator=scripted, tools=[get_weather], system_prompt=SYSTEM_PROMPT, max_agent_steps=5)
+result = agent.run(messages=[ChatMessage.from_user("What is the weather in Berlin?")])
+tool_results = [message.tool_call_result.result for message in result["messages"] if message.tool_call_result]
+```
+
+- Build the agent the same way as the real one, only with this generator. A function that takes the generator as an
+  argument makes that easy.
+- To reach the limit, script more tool calls than the limit allows.
+- `get_weather.tool_spec` is what the model gets for a tool: its name, description and parameters.
+
+## Trying the old agent without a model
+
+Use this in step 1 to see what the old agent does in a case that the code doesn't show. LangChain's own fake models
+can't be used with tools, so write a small one:
+
+```python
+from typing import Any
+
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
+
+
+class ScriptedModel(BaseChatModel):
+    """Answers with the given replies in order, and repeats the last one."""
+
+    replies: list[AIMessage]
+    calls: int = 0
+
+    @property
+    def _llm_type(self) -> str:
+        return "scripted"
+
+    def bind_tools(self, tools: Any, **kwargs: Any) -> "ScriptedModel":
+        return self
+
+    def _generate(
+        self, messages: list[BaseMessage], stop: Any = None, run_manager: Any = None, **kwargs: Any
+    ) -> ChatResult:
+        reply = self.replies[min(self.calls, len(self.replies) - 1)]
+        self.calls += 1
+        return ChatResult(generations=[ChatGeneration(message=reply)])
+
+
+def tool_call(name: str, args: dict[str, Any], call_id: str) -> AIMessage:
+    return AIMessage(content="", tool_calls=[{"name": name, "args": args, "id": call_id}])
+
+
+model = ScriptedModel(replies=[tool_call("get_weather", {"city": "Berlin"}, "call_1"), AIMessage(content="Cloudy.")])
+```
+
+- Build the old agent again with this model and the same other arguments, in a throwaway script or with
+  `python -c`. Leave the old files as they are.
+- Give every scripted tool call its own `id`. With the same `id` twice the run fails with a `KeyError`.
+- `model.calls` is the number of model calls. To measure a limit, script more tool calls than the limit allows.
+
+## MCP
+
+```python
+# pip install mcp-haystack
+from haystack_integrations.tools.mcp import MCPToolset, StreamableHttpServerInfo
+
+toolset = MCPToolset(server_info=StreamableHttpServerInfo(url="https://example.com/mcp"), tool_names=["search"])
+agent = Agent(chat_generator=chat_generator, tools=[toolset])
+```
+
+Use `StdioServerInfo(command=..., args=[...])` for a server that is started as a local process.
+
+## Sub-agents
+
+```python
+from haystack.tools import AgentTool
+
+research = AgentTool(agent=researcher, name="research", description="Research one question on the web.")
+agent = Agent(chat_generator=chat_generator, tools=[research])
+```
+
+## Not covered
+
+When the old code uses one of these, don't build a replacement of your own. List it in the report under "Not built":
+
+- a checkpointer and a `thread_id` that keep a conversation between two calls
+- `agent.stream(...)` with a stream mode
+- middleware that is not in the table above, and functions with `@before_model`, `@after_model`, `@wrap_model_call`
+  or `@wrap_tool_call`
+- `context_schema`, a custom `state_schema`, `interrupt()` and `Command` inside a tool
+
+## Haystack APIs that are gone
+
+They are in older examples and in what you remember. Haystack 3 doesn't have them:
+
+| Gone | Use |
+|---|---|
+| `ToolInvoker` | `Agent(tools=...)`. The agent runs the tools itself. |
+| `OpenAIGenerator` and the other generators that are not chat generators | the ChatGenerators |
+| `AsyncPipeline` | `Pipeline.run_async` |
+| `Agent(confirmation_strategies=...)` | `ConfirmationHook`, see above |
+| `system_prompt` or `user_prompt` as arguments of `Agent.run` | set them when you build the `Agent` |
+| `break_point` and `snapshot` as arguments of `Agent.run` | no replacement on the agent |
