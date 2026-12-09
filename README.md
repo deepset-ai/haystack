@@ -261,7 +261,7 @@
 | haystack/utils/async\_utils.py                                             |       26 |        0 |    100% |           |
 | haystack/utils/auth.py                                                     |      105 |        6 |     94% |22, 116, 124, 128, 133, 161 |
 | haystack/utils/azure.py                                                    |        6 |        2 |     67% |     15-16 |
-| haystack/utils/base\_serialization.py                                      |      155 |        9 |     94% |209-212, 236, 247, 377-381 |
+| haystack/utils/base\_serialization.py                                      |      155 |        9 |     94% |213-216, 240, 251, 381-385 |
 | haystack/utils/callable\_serialization.py                                  |       69 |       10 |     86% |38-39, 60, 64, 121-123, 133, 144, 175 |
 | haystack/utils/dataclasses.py                                              |       22 |        0 |    100% |           |
 | haystack/utils/deserialization.py                                          |       18 |        1 |     94% |        54 |
