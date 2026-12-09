@@ -279,6 +279,7 @@ class TestAgentInit:
             "hook_context": {"type": dict[str, Any], "handler": replace_values},
             "context_tokens": {"type": int, "handler": replace_values},
             "max_agent_steps": {"type": int, "handler": replace_values},
+            "hook_point": {"type": str, "handler": replace_values},
         }
 
     def test_output_types(self, weather_tool, component_tool, monkeypatch):
@@ -1531,6 +1532,7 @@ class TestAgentTracing:
                     "type": "int",
                     "handler": "haystack.components.agents.state.state_utils.replace_values",
                 },
+                "hook_point": {"type": "str", "handler": "haystack.components.agents.state.state_utils.replace_values"},
             },
             "haystack.agent.input": {
                 "messages": [ChatMessage.from_user("What's the weather in Paris?")],

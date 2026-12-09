@@ -10,7 +10,7 @@ from haystack.hooks.compaction.utils import _COMPACTION_META_KEY
 from haystack.token_counters.utils import _rendered_conversation, _rendered_tools
 from haystack.tools import ToolsType
 
-# The keys of the Agent's State that compaction reads or writes.
+# The keys of the Agent's State that compaction and the hook runner read or write.
 _SCHEMA = {
     "messages": {"type": list[ChatMessage]},
     "step_count": {"type": int},
@@ -18,6 +18,7 @@ _SCHEMA = {
     "token_usage": {"type": dict},
     "tool_call_counts": {"type": dict},
     "tools": {"type": list},
+    "hook_point": {"type": str},
 }
 
 

@@ -667,6 +667,7 @@ run_async(documents: list[Document]) -> dict[str, list[Document]]
 Asynchronously split documents based on embedding similarity.
 
 This is the asynchronous version of the `run` method with the same parameters and return values.
+If splitting a document fails, pending document tasks are cancelled and awaited before the error is raised.
 
 **Parameters:**
 
@@ -852,6 +853,7 @@ Split documents at ATX-style Markdown headers (#), with optional secondary split
 
 Headers may be indented by up to three spaces, following CommonMark; lines indented further are content.
 Header prefixes may be followed by spaces or tabs before the header text.
+Heading-like lines inside fenced code blocks and HTML comment blocks stay in the surrounding content.
 
 This component processes text documents by:
 

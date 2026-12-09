@@ -1073,7 +1073,11 @@ OAuth 2.0 configuration for authenticating to an MCP server.
 
 Supports the Client Credentials grant (RFC 6749 §4.4), which is non-interactive and suited for
 machine-to-machine connections. The authorization server and its token endpoint are discovered from the
-MCP server, as described in the MCP authorization spec.
+MCP server, as described in the MCP authorization spec, and the client credentials are only sent to it if its
+metadata names the configured `issuer`. This stops an untrusted or compromised MCP server from redirecting
+the credentials to an authorization server of its choosing.
+
+Requires `mcp>=1.30.0` (v1) or `mcp>=2.2.0` (v2), the first versions that can pin the issuer.
 
 Usage example:
 
@@ -1097,10 +1101,10 @@ toolset = MCPToolset(server_info=server_info)
 
 - **client_id** (<code>str</code>) – OAuth client identifier.
 - **client_secret** (<code>Secret</code>) – OAuth client secret.
-- **issuer** (<code>str | None</code>) – Issuer identifier of the authorization server that issued the client credentials.
-  When set, tokens are only requested from an authorization server whose metadata names exactly this issuer.
-  Recommended, and required by future versions of the `mcp` SDK. Needs `mcp>=1.30.0` (v1) or `mcp>=2.2.0`
-  (v2).
+- **issuer** (<code>str</code>) – Issuer identifier of the authorization server that issued the client credentials, for example
+  `"https://auth.example.com"`. Tokens are only requested from an authorization server whose metadata names
+  exactly this issuer; any other authorization server advertised by the MCP server is rejected before the
+  client credentials are sent.
 - **scopes** (<code>list\[str\] | None</code>) – OAuth scopes to request.
 - **token_endpoint_auth_method** (<code>Literal['client_secret_basic', 'client_secret_post']</code>) – How the client authenticates to the token endpoint:
   `"client_secret_basic"` (HTTP Basic, the default) or `"client_secret_post"` (credentials in the request body).

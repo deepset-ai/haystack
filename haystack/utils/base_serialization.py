@@ -48,7 +48,11 @@ def _serialize_value_with_schema(payload: Any) -> dict[str, Any]:  # noqa: PLR09
     # Handle pydantic
     if isinstance(payload, pydantic.BaseModel):
         type_name = generate_qualified_class_name(type(payload))
-        return {"serialization_schema": {"type": type_name}, "serialized_data": payload.model_dump()}
+        # Preserve encoded JSON strings for Json[...] fields so they can be validated on deserialization.
+        return {
+            "serialization_schema": {"type": type_name},
+            "serialized_data": payload.model_dump(mode="json", round_trip=True),
+        }
 
     # Handle dictionary case - iterate through fields
     if isinstance(payload, dict):
@@ -360,7 +364,7 @@ def _deserialize_value(value: dict[str, Any]) -> Any:
     # handle pydantic models
     if issubclass(cls, pydantic.BaseModel):
         try:
-            return cls.model_validate(payload)
+            return cls.model_validate(payload, strict=False)
         except Exception as e:
             raise DeserializationError(
                 f"Failed to deserialize data '{payload}' into Pydantic model '{value_type}'"

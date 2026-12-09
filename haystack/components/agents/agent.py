@@ -103,6 +103,7 @@ _RUN_METADATA_STATE_KEYS: dict[str, dict[str, Any]] = {
 #   (e.g. a `before_llm` hook that triggers compaction once the context grows too large). Kept internal rather than
 #   exposed as an output because it is a best-effort snapshot; see `_record_context_tokens`.
 # - `max_agent_steps`: the Agent's step limit, for hooks to read alongside `step_count`.
+# - `hook_point`: the hook point whose hooks are running, so a hook registered at several points can tell them apart.
 _INTERNAL_STATE_KEYS: dict[str, dict[str, Any]] = {
     "continue_run": {"type": bool, "handler": replace_values},
     "stop_run": {"type": str, "handler": replace_values},
@@ -110,6 +111,7 @@ _INTERNAL_STATE_KEYS: dict[str, dict[str, Any]] = {
     "hook_context": {"type": dict[str, Any], "handler": replace_values},
     "context_tokens": {"type": int, "handler": replace_values},
     "max_agent_steps": {"type": int, "handler": replace_values},
+    "hook_point": {"type": str, "handler": replace_values},
 }
 
 
