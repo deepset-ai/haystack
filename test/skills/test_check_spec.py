@@ -450,6 +450,7 @@ class TestFromCode:
             ("[source: app/agent.py]", "label-form", "write path:line or path:first-last"),
             ("[source: ../app/agent.py:5]", "label-form", "has to be a path below the root of the repository"),
             ("[source: /app/agent.py:5]", "label-form", "has to be a path below the root of the repository"),
+            ("[source: ..\\app\\agent.py:5]", "label-form", "has to be a path below the root of the repository"),
         ],
     )
     def test_wrong_source_is_reported(self, tmp_path, label, code, message):

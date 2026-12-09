@@ -27,7 +27,7 @@ import json
 import re
 import sys
 from dataclasses import asdict, dataclass, field
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 _SPEC_VERSION = "0.1"
 _TYPES = ("agent", "workflow", "index")
@@ -554,7 +554,9 @@ def _check_source(source: str, *, line: int, root: Path, line_counts: dict[str, 
         report.error(line, "label-form", message)
         return
     path, first, last = match.group("path").strip(), int(match.group("first")), int(match.group("last") or 0)
-    if Path(path).is_absolute() or ".." in Path(path).parts:
+    # `Path("/app/agent.py").is_absolute()` is False on Windows, so the check doesn't rely on the current system.
+    as_windows = PureWindowsPath(path)
+    if path.startswith(("/", "\\")) or as_windows.is_absolute() or ".." in as_windows.parts:
         report.error(line, "label-form", f"the source '{path}' has to be a path below the root of the repository")
         return
     if path not in line_counts:
