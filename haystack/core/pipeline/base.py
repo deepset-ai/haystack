@@ -1185,13 +1185,8 @@ class PipelineBase:  # noqa: PLW1641
         """
         Promotes list sockets that receive both a connection and an external input to lazy variadic.
 
-        This is normally done by `validate_input`, but resuming from a snapshot skips that call. The snapshot stores
-        the inputs after `validate_input` ran, so a fresh Pipeline must apply the same socket change before using
-        them. Otherwise the restored external value and the value produced by the connected sender overwrite each
-        other instead of being collected together.
-
         :param data:
-            Pipeline input data in the internal component-keyed format.
+            A dictionary of inputs for the pipeline's components. Each key is a component name.
         """
         for component_name, component_inputs in data.items():
             instance = self.graph.nodes[component_name]["instance"]

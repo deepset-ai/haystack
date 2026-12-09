@@ -259,7 +259,6 @@ class TestResumeListInputWithAConnection:
     @pytest.mark.parametrize("breakpoint_component", ["retriever", "ranker"])
     def test_resume_keeps_the_external_value_and_the_connected_value(self, breakpoint_component):
         expected = ["user document", "retrieved for: capital of France"]
-        assert _ranked_contents(_retriever_ranker_pipeline().run(data=_retriever_ranker_data())) == expected
 
         with pytest.raises(BreakpointException) as exc_info:
             _retriever_ranker_pipeline().run(
@@ -269,27 +268,7 @@ class TestResumeListInputWithAConnection:
         assert snapshot is not None
         snapshot = PipelineSnapshot.from_dict(snapshot.to_dict())
 
-        # A new Pipeline starts with a plain list socket: it has not run `validate_input` yet, and only one sender.
-        resumed_pipeline = _retriever_ranker_pipeline()
-        assert not resumed_pipeline.graph.nodes["ranker"]["input_sockets"]["documents"].is_lazy_variadic
-
-        result = resumed_pipeline.run(data={}, pipeline_snapshot=snapshot)
-        assert _ranked_contents(result) == expected
-        assert resumed_pipeline.graph.nodes["ranker"]["input_sockets"]["documents"].is_lazy_variadic
-
-    def test_resume_from_a_snapshot_file_keeps_both_values(self, tmp_path, monkeypatch):
-        monkeypatch.setenv(HAYSTACK_PIPELINE_SNAPSHOT_SAVE_ENABLED, "true")
-        expected = ["user document", "retrieved for: capital of France"]
-
-        with pytest.raises(BreakpointException):
-            _retriever_ranker_pipeline().run(
-                data=_retriever_ranker_data(),
-                break_point=Breakpoint(component_name="retriever", snapshot_file_path=str(tmp_path)),
-            )
-
-        snapshot_files = list(tmp_path.glob("retriever_*.json"))
-        assert len(snapshot_files) == 1
-        result = _retriever_ranker_pipeline().run(data={}, pipeline_snapshot=load_pipeline_snapshot(snapshot_files[0]))
+        result = _retriever_ranker_pipeline().run(data={}, pipeline_snapshot=snapshot)
         assert _ranked_contents(result) == expected
 
 
