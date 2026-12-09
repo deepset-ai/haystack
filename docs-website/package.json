@@ -41,6 +41,9 @@
     "@docusaurus/module-type-aliases": "3.10.2",
     "@docusaurus/types": "3.10.2"
   },
+  "overrides": {
+    "websocket-driver": "^0.8.0"
+  },
   "browserslist": {
     "production": [
       ">0.5%",

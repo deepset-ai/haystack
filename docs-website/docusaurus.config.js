@@ -324,6 +324,14 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
           autoCollapseCategories: true,
         },
       },
+      announcementBar: {
+        id: 'haystack-wrapped',
+        content:
+          '<svg class="wrapped-banner__icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 0 1 0 5"/></svg> <strong>Haystack Wrapped is here.</strong> What kind of Haystack builder are you? <a class="wrapped-banner__link" href="https://haystack-wrapped.deepset.ai" target="_blank" rel="noopener noreferrer"><strong>Get your card <span class="wrapped-banner__arrow">&rarr;</span></strong></a>',
+        backgroundColor: '#2558FF',
+        textColor: '#FFFFFF',
+        isCloseable: false,
+      },
       navbar: {
         title: 'Haystack Documentation',
         logo: {
