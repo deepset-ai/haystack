@@ -123,6 +123,13 @@ class TestFlattenToolsOrToolsets:
         assert result[1].name == "multiply"
         assert result[2].name == "subtract"
 
+    def test_flatten_tuple_with_mixed_tools_and_toolsets(self, add_tool, multiply_tool):
+        """Test that a tuple is flattened like the equivalent list."""
+        toolset = Toolset([multiply_tool])
+        tools = [add_tool, toolset]
+
+        assert flatten_tools_or_toolsets(tuple(tools)) == flatten_tools_or_toolsets(tools)
+
     def test_flatten_empty_toolset(self):
         """Test that an empty Toolset returns an empty list."""
         toolset = Toolset([])

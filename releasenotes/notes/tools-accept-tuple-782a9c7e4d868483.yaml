@@ -1,0 +1,4 @@
+---
+fixes:
+  - |
+    Passing tools as a tuple, for example ``Agent(tools=(tool,))``, no longer fails during serialization or tool execution.
