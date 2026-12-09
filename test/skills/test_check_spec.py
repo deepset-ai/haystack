@@ -23,6 +23,8 @@ check_text = _module.check_text
 main = _module.main
 
 _SCHEMA = json.loads((_SKILL / "assets" / "spec-0.1.schema.json").read_text(encoding="utf-8"))
+_EXAMPLES = sorted((_SKILL / "references" / "spec-examples").glob("*.md"))
+assert _EXAMPLES
 
 _HEADER = """\
 ---
@@ -150,6 +152,22 @@ class TestValidSpecs:
         example = re.search(r"^````markdown\n(.*?)^````$", description, flags=re.DOTALL | re.MULTILINE)
         assert example is not None
         assert check_text(example.group(1)) == []
+
+    @pytest.mark.parametrize("path", _EXAMPLES, ids=lambda path: path.name)
+    def test_example_spec_has_no_findings(self, path):
+        assert check_text(path.read_text(encoding="utf-8"), path=str(path)) == []
+
+    def test_example_specs_are_listed_in_the_format_description(self):
+        description = (_SKILL / "references" / "spec-format.md").read_text(encoding="utf-8")
+        listed = sorted(re.findall(r"\]\(spec-examples/([a-z0-9-]+\.md)\)", description))
+        assert listed == [path.name for path in _EXAMPLES]
+
+    @pytest.mark.parametrize("name", ["deep-research-agent.md", "deep-research-researcher.md"])
+    def test_example_written_from_code_has_a_label_on_every_statement(self, name, tmp_path):
+        example = (_SKILL / "references" / "spec-examples" / name).read_text(encoding="utf-8")
+        # The code that the labels point to is in another repository, so only the missing files are reported.
+        findings = check_text(example, from_code=True, final=True, root=tmp_path)
+        assert {finding.code for finding in findings} == {"source-missing"}
 
     @pytest.mark.parametrize(
         "old, new",
