@@ -5,6 +5,7 @@
 import asyncio
 import contextlib
 from collections.abc import AsyncGenerator, AsyncIterator, Mapping
+from contextvars import ContextVar
 from typing import Any, ClassVar, cast
 
 from haystack import logging, tracing
@@ -34,8 +35,25 @@ from haystack.telemetry import pipeline_running
 from haystack.utils import _deserialize_value_with_schema
 from haystack.utils.async_utils import _execute_component_async
 from haystack.utils.misc import _get_output_dir
+from haystack.utils.progress import _PipelineProgressTracker, _resolve_progress_bar
 
 logger = logging.getLogger(__name__)
+
+# Active progress tracker for the current pipeline run (sync or async). Nested Agent/component
+# calls that do not install their own tracker leave this as ``None``.
+_pipeline_progress: ContextVar[_PipelineProgressTracker | None] = ContextVar("_pipeline_progress", default=None)
+
+
+def _progress_set_current(component_name: str) -> None:
+    tracker = _pipeline_progress.get()
+    if tracker is not None:
+        tracker.set_current(component_name)
+
+
+def _progress_advance() -> None:
+    tracker = _pipeline_progress.get()
+    if tracker is not None:
+        tracker.advance()
 
 
 class _EndOfStream:
@@ -164,6 +182,7 @@ class Pipeline(PipelineBase):
             inputs_copy = _deepcopy_with_exceptions(inputs)
             span.set_content_tag(_COMPONENT_INPUT, inputs)
             logger.info("Running component {component_name}", component_name=component_name)
+            _progress_set_current(component_name)
 
             try:
                 component_output = instance.run(**inputs_copy)
@@ -193,6 +212,7 @@ class Pipeline(PipelineBase):
 
             span.set_tag(_COMPONENT_VISITS, component_visits[component_name])
             span.set_content_tag(_COMPONENT_OUTPUT, component_output)
+            _progress_advance()
 
             return component_output
 
@@ -205,6 +225,7 @@ class Pipeline(PipelineBase):
         break_point: Breakpoint | None = None,
         pipeline_snapshot: PipelineSnapshot | None = None,
         snapshot_callback: SnapshotCallback | None = None,
+        progress_bar: bool | None = None,
     ) -> dict[str, Any]:
         """
         Runs the Pipeline with given input data.
@@ -308,6 +329,14 @@ class Pipeline(PipelineBase):
             allowing custom handling of snapshots (e.g., saving to a database, sending to a remote service).
             If not provided, the default behavior saves snapshots to a JSON file.
 
+        :param progress_bar:
+            Whether to show a tqdm progress bar while components run. Defaults to `False`.
+            Pass `True`/`False` to force enable/disable, or `None` to honor the
+            `HAYSTACK_PROGRESS_BARS` environment variable (`1`/`true`/`yes`/`on` enable;
+            `0`/`false`/`no`/`off` disable). The bar shows the current component name,
+            step count, percentage, and an ETA. Extra visits from pipeline loops extend
+            the total so the bar never exceeds 100%.
+
         :returns:
             A dictionary where each entry corresponds to a component name
             and its output. If `include_outputs_from` is `None`, this dictionary
@@ -403,139 +432,145 @@ class Pipeline(PipelineBase):
         # We store them here for easy access.
         cached_receivers = {name: self._find_receivers_from(name) for name in ordered_component_names}
 
-        with tracing.tracer.trace(
-            "haystack.pipeline.run",
-            tags={
-                "haystack.pipeline.input_data": data,
-                "haystack.pipeline.metadata": self.metadata,
-                "haystack.pipeline.max_runs_per_component": self._max_runs_per_component,
-                "haystack.pipeline.execution_mode": "sync",
-            },
-        ) as span:
-            priority_queue = self._fill_queue(ordered_component_names, inputs, component_visits)
+        show_progress = _resolve_progress_bar(progress_bar, default=False)
+        tracker = _PipelineProgressTracker(total_steps=len(ordered_component_names), enabled=show_progress)
+        progress_token = _pipeline_progress.set(tracker)
+        try:
+            with tracker, tracing.tracer.trace(
+                "haystack.pipeline.run",
+                tags={
+                    "haystack.pipeline.input_data": data,
+                    "haystack.pipeline.metadata": self.metadata,
+                    "haystack.pipeline.max_runs_per_component": self._max_runs_per_component,
+                    "haystack.pipeline.execution_mode": "sync",
+                },
+            ) as span:
+                priority_queue = self._fill_queue(ordered_component_names, inputs, component_visits)
 
-            # check if pipeline is blocked before execution
-            self.validate_pipeline(priority_queue)
+                # check if pipeline is blocked before execution
+                self.validate_pipeline(priority_queue)
 
-            while True:
-                candidate = self._get_next_runnable_component(priority_queue, component_visits)
+                while True:
+                    candidate = self._get_next_runnable_component(priority_queue, component_visits)
 
-                # If there are no runnable components left, we can exit the loop.
-                # In practice this rarely happens because the queue is constantly refilled even with components that
-                # have already run. They just get a BLOCKED priority since their inputs have already been consumed.
-                if candidate is None:
-                    break
+                    # If there are no runnable components left, we can exit the loop.
+                    # In practice this rarely happens because the queue is constantly refilled even with components that
+                    # have already run. They just get a BLOCKED priority since their inputs have already been consumed.
+                    if candidate is None:
+                        break
 
-                priority, component_name, component = candidate
+                    priority, component_name, component = candidate
 
-                # If the next component is blocked, we do a check to see if the pipeline is possibly blocked and raise
-                # a warning if it is.
-                if priority == ComponentPriority.BLOCKED:
-                    if self._is_pipeline_possibly_blocked(current_pipeline_outputs=pipeline_outputs):
-                        # Pipeline is most likely blocked (most likely a configuration issue) so we raise a warning.
-                        self._find_components_blocking_pipeline(component_visits=component_visits, inputs=inputs)
-                    # We always exit the loop since we cannot run the next component.
-                    break
+                    # If the next component is blocked, we do a check to see if the pipeline is possibly blocked and raise
+                    # a warning if it is.
+                    if priority == ComponentPriority.BLOCKED:
+                        if self._is_pipeline_possibly_blocked(current_pipeline_outputs=pipeline_outputs):
+                            # Pipeline is most likely blocked (most likely a configuration issue) so we raise a warning.
+                            self._find_components_blocking_pipeline(component_visits=component_visits, inputs=inputs)
+                        # We always exit the loop since we cannot run the next component.
+                        break
 
-                if len(priority_queue) > 0 and priority == ComponentPriority.DEFER:
-                    component_name, topological_sort = self._tiebreak_waiting_components(
-                        component_name=component_name,
-                        priority=priority,
-                        priority_queue=priority_queue,
-                        topological_sort=cached_topological_sort,
+                    if len(priority_queue) > 0 and priority == ComponentPriority.DEFER:
+                        component_name, topological_sort = self._tiebreak_waiting_components(
+                            component_name=component_name,
+                            priority=priority,
+                            priority_queue=priority_queue,
+                            topological_sort=cached_topological_sort,
+                        )
+                        cached_topological_sort = topological_sort
+                        component = self._get_component_with_graph_metadata_and_visits(
+                            component_name, component_visits[component_name]
+                        )
+
+                    is_resume = legacy_resume_component == component_name
+                    if is_resume:
+                        # Only the first execution of the paused component needs the legacy handling. Later visits of the
+                        # same component inside a loop receive regular inputs and must consume them normally.
+                        legacy_resume_component = None
+
+                    # A snapshot has to store the component's inputs as they were before the component consumed them, so
+                    # that resuming re-triggers the component the same way this run did.
+                    component_inputs_before_consume = inputs.get(component_name, {})
+                    component_inputs = self._consume_component_inputs(
+                        component_name=component_name, component=component, inputs=inputs, is_resume=is_resume
                     )
-                    cached_topological_sort = topological_sort
-                    component = self._get_component_with_graph_metadata_and_visits(
-                        component_name, component_visits[component_name]
+
+                    # We need to add missing defaults using default values from input sockets because the run signature
+                    # might not provide these defaults for components with inputs defined dynamically upon component
+                    # initialization
+                    component_inputs = self._add_missing_input_defaults(component_inputs, component["input_sockets"])
+
+                    try:
+                        component_outputs = self._run_component(
+                            component_name=component_name,
+                            component=component,
+                            inputs=component_inputs,  # the inputs to the current component
+                            component_visits=component_visits,
+                            parent_span=span,
+                            break_point=break_point,
+                        )
+                    except (BreakpointException, PipelineRuntimeError) as error:
+                        saved_break_point: Breakpoint
+                        if isinstance(error, PipelineRuntimeError):
+                            saved_break_point = Breakpoint(
+                                component_name=component_name,
+                                visit_count=component_visits[component_name],
+                                snapshot_file_path=_get_output_dir("pipeline_snapshot"),
+                            )
+                        else:
+                            saved_break_point = error.break_point
+
+                        # Create a snapshot of the state of the pipeline before the error occurred.
+                        pipeline_snapshot = _create_pipeline_snapshot(
+                            inputs=_deepcopy_with_exceptions(inputs),
+                            component_inputs=_deepcopy_with_exceptions(component_inputs_before_consume),
+                            break_point=saved_break_point,
+                            component_visits=component_visits,
+                            original_input_data=data,
+                            ordered_component_names=ordered_component_names,
+                            include_outputs_from=include_outputs_from,
+                            pipeline_outputs=pipeline_outputs,
+                        )
+
+                        # Attach the pipeline snapshot to the error before re-raising
+                        error.pipeline_snapshot = pipeline_snapshot
+                        full_file_path = _save_pipeline_snapshot(
+                            pipeline_snapshot=pipeline_snapshot,
+                            raise_on_failure=isinstance(error, BreakpointException),
+                            snapshot_callback=snapshot_callback,
+                        )
+                        error.pipeline_snapshot_file_path = full_file_path
+                        raise error
+
+                    # Updates global input state with component outputs and returns outputs that should go to
+                    # pipeline outputs.
+                    component_pipeline_outputs = self._write_component_outputs(
+                        component_name=component_name,
+                        component_outputs=component_outputs,
+                        inputs=inputs,
+                        receivers=cached_receivers[component_name],
+                        include_outputs_from=include_outputs_from,
                     )
 
-                is_resume = legacy_resume_component == component_name
-                if is_resume:
-                    # Only the first execution of the paused component needs the legacy handling. Later visits of the
-                    # same component inside a loop receive regular inputs and must consume them normally.
-                    legacy_resume_component = None
+                    if component_pipeline_outputs or component_name in include_outputs_from:
+                        pipeline_outputs[component_name] = component_pipeline_outputs
+                    if self._is_queue_stale(priority_queue):
+                        priority_queue = self._fill_queue(ordered_component_names, inputs, component_visits)
 
-                # A snapshot has to store the component's inputs as they were before the component consumed them, so
-                # that resuming re-triggers the component the same way this run did.
-                component_inputs_before_consume = inputs.get(component_name, {})
-                component_inputs = self._consume_component_inputs(
-                    component_name=component_name, component=component, inputs=inputs, is_resume=is_resume
-                )
-
-                # We need to add missing defaults using default values from input sockets because the run signature
-                # might not provide these defaults for components with inputs defined dynamically upon component
-                # initialization
-                component_inputs = self._add_missing_input_defaults(component_inputs, component["input_sockets"])
-
-                try:
-                    component_outputs = self._run_component(
-                        component_name=component_name,
-                        component=component,
-                        inputs=component_inputs,  # the inputs to the current component
-                        component_visits=component_visits,
-                        parent_span=span,
+                if isinstance(break_point, Breakpoint):
+                    logger.warning(
+                        "The given breakpoint {break_point} was never triggered. This is because:\n"
+                        "1. The provided component is not a part of the pipeline execution path.\n"
+                        "2. The component did not reach the visit count specified in the pipeline_breakpoint",
                         break_point=break_point,
                     )
-                except (BreakpointException, PipelineRuntimeError) as error:
-                    saved_break_point: Breakpoint
-                    if isinstance(error, PipelineRuntimeError):
-                        saved_break_point = Breakpoint(
-                            component_name=component_name,
-                            visit_count=component_visits[component_name],
-                            snapshot_file_path=_get_output_dir("pipeline_snapshot"),
-                        )
-                    else:
-                        saved_break_point = error.break_point
 
-                    # Create a snapshot of the state of the pipeline before the error occurred.
-                    pipeline_snapshot = _create_pipeline_snapshot(
-                        inputs=_deepcopy_with_exceptions(inputs),
-                        component_inputs=_deepcopy_with_exceptions(component_inputs_before_consume),
-                        break_point=saved_break_point,
-                        component_visits=component_visits,
-                        original_input_data=data,
-                        ordered_component_names=ordered_component_names,
-                        include_outputs_from=include_outputs_from,
-                        pipeline_outputs=pipeline_outputs,
-                    )
+                # Set here so the tag reflects the final outputs.
+                span.set_content_tag("haystack.pipeline.output_data", pipeline_outputs)
 
-                    # Attach the pipeline snapshot to the error before re-raising
-                    error.pipeline_snapshot = pipeline_snapshot
-                    full_file_path = _save_pipeline_snapshot(
-                        pipeline_snapshot=pipeline_snapshot,
-                        raise_on_failure=isinstance(error, BreakpointException),
-                        snapshot_callback=snapshot_callback,
-                    )
-                    error.pipeline_snapshot_file_path = full_file_path
-                    raise error
-
-                # Updates global input state with component outputs and returns outputs that should go to
-                # pipeline outputs.
-                component_pipeline_outputs = self._write_component_outputs(
-                    component_name=component_name,
-                    component_outputs=component_outputs,
-                    inputs=inputs,
-                    receivers=cached_receivers[component_name],
-                    include_outputs_from=include_outputs_from,
-                )
-
-                if component_pipeline_outputs or component_name in include_outputs_from:
-                    pipeline_outputs[component_name] = component_pipeline_outputs
-                if self._is_queue_stale(priority_queue):
-                    priority_queue = self._fill_queue(ordered_component_names, inputs, component_visits)
-
-            if isinstance(break_point, Breakpoint):
-                logger.warning(
-                    "The given breakpoint {break_point} was never triggered. This is because:\n"
-                    "1. The provided component is not a part of the pipeline execution path.\n"
-                    "2. The component did not reach the visit count specified in the pipeline_breakpoint",
-                    break_point=break_point,
-                )
-
-            # Set here so the tag reflects the final outputs.
-            span.set_content_tag("haystack.pipeline.output_data", pipeline_outputs)
-
-            return pipeline_outputs
+                return pipeline_outputs
+        finally:
+            _pipeline_progress.reset(progress_token)
 
     @staticmethod
     async def _run_component_async(
@@ -577,6 +612,7 @@ class Pipeline(PipelineBase):
             component_inputs_copy = _deepcopy_with_exceptions(component_inputs)
             span.set_content_tag(_COMPONENT_INPUT, component_inputs)
             logger.info("Running component {component_name}", component_name=component_name)
+            _progress_set_current(component_name)
 
             try:
                 # For sync-only components, _run_component_async dispatches to a thread via asyncio.to_thread,
@@ -606,6 +642,7 @@ class Pipeline(PipelineBase):
 
             span.set_tag(_COMPONENT_VISITS, component_visits[component_name])
             span.set_content_tag(_COMPONENT_OUTPUT, outputs)
+            _progress_advance()
 
             return outputs
 
@@ -804,7 +841,12 @@ class Pipeline(PipelineBase):
 
     @mark_deserialization_internal
     async def run_async_generator(  # noqa: PLR0915,C901
-        self, data: dict[str, Any], include_outputs_from: set[str] | None = None, concurrency_limit: int = 4
+        self,
+        data: dict[str, Any],
+        include_outputs_from: set[str] | None = None,
+        concurrency_limit: int = 4,
+        *,
+        progress_bar: bool | None = None,
     ) -> AsyncGenerator[dict[str, Any], None]:
         """
         Executes the pipeline step by step asynchronously, yielding partial outputs when any component finishes.
@@ -886,6 +928,10 @@ class Pipeline(PipelineBase):
             included in the pipeline's output. For components that are
             invoked multiple times (in a loop), only the last-produced
             output is included.
+        :param progress_bar:
+            Whether to show a tqdm progress bar while components run. Defaults to `False`.
+            Pass `True`/`False` to force enable/disable, or `None` to honor the
+            `HAYSTACK_PROGRESS_BARS` environment variable. See `run()` for details.
         :return: An async iterator containing partial (and final) outputs.
 
         :raises ValueError:
@@ -935,103 +981,85 @@ class Pipeline(PipelineBase):
         # A set of component names that have been scheduled but not finished.
         scheduled_components: set[str] = set()
 
-        with tracing.tracer.trace(
-            "haystack.pipeline.run",
-            tags={
-                "haystack.pipeline.input_data": data,
-                "haystack.pipeline.metadata": self.metadata,
-                "haystack.pipeline.max_runs_per_component": self._max_runs_per_component,
-                "haystack.pipeline.execution_mode": "async",
-            },
-        ) as parent_span:
-            inputs = self._convert_to_internal_format(pipeline_inputs=data)
+        show_progress = _resolve_progress_bar(progress_bar, default=False)
+        tracker = _PipelineProgressTracker(total_steps=len(ordered_component_names), enabled=show_progress)
+        progress_token = _pipeline_progress.set(tracker)
+        try:
+            with tracker, tracing.tracer.trace(
+                "haystack.pipeline.run",
+                tags={
+                    "haystack.pipeline.input_data": data,
+                    "haystack.pipeline.metadata": self.metadata,
+                    "haystack.pipeline.max_runs_per_component": self._max_runs_per_component,
+                    "haystack.pipeline.execution_mode": "async",
+                },
+            ) as parent_span:
+                inputs = self._convert_to_internal_format(pipeline_inputs=data)
 
-            # check if pipeline is blocked before execution
-            self.validate_pipeline(self._fill_queue(ordered_component_names, inputs, component_visits))
+                # check if pipeline is blocked before execution
+                self.validate_pipeline(self._fill_queue(ordered_component_names, inputs, component_visits))
 
-            try:
-                while True:
-                    # We rebuild the priority queue every iteration: each iteration waits for one or more concurrent
-                    # tasks to finish, which mutates `inputs` and can change many components' priorities at once, so
-                    # we rebuild to give every scheduling decision an up-to-date view.
-                    priority_queue = self._fill_queue(ordered_component_names, inputs, component_visits)
-                    candidate = self._get_next_runnable_component(priority_queue, component_visits)
+                try:
+                    while True:
+                        # We rebuild the priority queue every iteration: each iteration waits for one or more concurrent
+                        # tasks to finish, which mutates `inputs` and can change many components' priorities at once, so
+                        # we rebuild to give every scheduling decision an up-to-date view.
+                        priority_queue = self._fill_queue(ordered_component_names, inputs, component_visits)
+                        candidate = self._get_next_runnable_component(priority_queue, component_visits)
 
-                    # If we can't make progress with the queue but tasks are running, we wait for one to finish and
-                    # retry to potentially unblock the priority queue.
-                    if (candidate is None or candidate[0] == ComponentPriority.BLOCKED) and running_tasks:
-                        async for partial_outputs in self._wait_for_tasks(
-                            running_tasks, scheduled_components, return_when=asyncio.FIRST_COMPLETED
-                        ):
-                            yield partial_outputs
-                        continue
+                        # If we can't make progress with the queue but tasks are running, we wait for one to finish and
+                        # retry to potentially unblock the priority queue.
+                        if (candidate is None or candidate[0] == ComponentPriority.BLOCKED) and running_tasks:
+                            async for partial_outputs in self._wait_for_tasks(
+                                running_tasks, scheduled_components, return_when=asyncio.FIRST_COMPLETED
+                            ):
+                                yield partial_outputs
+                            continue
 
-                    # If there are no runnable components left and nothing is running, we can exit the loop.
-                    if candidate is None and not running_tasks:
-                        break
+                        # If there are no runnable components left and nothing is running, we can exit the loop.
+                        if candidate is None and not running_tasks:
+                            break
 
-                    priority, component_name, component = candidate  # type: ignore
+                        priority, component_name, component = candidate  # type: ignore
 
-                    # If the next component is blocked, we do a check to see if the pipeline is possibly blocked and
-                    # raise a warning if it is.
-                    if priority == ComponentPriority.BLOCKED and not running_tasks:
-                        if self._is_pipeline_possibly_blocked(current_pipeline_outputs=pipeline_outputs):
-                            # Pipeline is most likely blocked (most likely a configuration issue) so we raise a warning.
-                            self._find_components_blocking_pipeline(component_visits=component_visits, inputs=inputs)
-                        # We always exit the loop since we cannot run the next component.
-                        break
+                        # If the next component is blocked, we do a check to see if the pipeline is possibly blocked and
+                        # raise a warning if it is.
+                        if priority == ComponentPriority.BLOCKED and not running_tasks:
+                            if self._is_pipeline_possibly_blocked(current_pipeline_outputs=pipeline_outputs):
+                                # Pipeline is most likely blocked (most likely a configuration issue) so we raise a warning.
+                                self._find_components_blocking_pipeline(component_visits=component_visits, inputs=inputs)
+                            # We always exit the loop since we cannot run the next component.
+                            break
 
-                    # If the next component is already scheduled, we wait for a task to finish to make progress.
-                    if component_name in scheduled_components:
-                        async for partial_outputs in self._wait_for_tasks(
-                            running_tasks, scheduled_components, return_when=asyncio.FIRST_COMPLETED
-                        ):
-                            yield partial_outputs
-                        continue
+                        # If the next component is already scheduled, we wait for a task to finish to make progress.
+                        if component_name in scheduled_components:
+                            async for partial_outputs in self._wait_for_tasks(
+                                running_tasks, scheduled_components, return_when=asyncio.FIRST_COMPLETED
+                            ):
+                                yield partial_outputs
+                            continue
 
-                    if priority == ComponentPriority.HIGHEST:
-                        # A HIGHEST priority component must run alone, so we hand off to the isolation helper.
-                        async for partial_outputs in self._run_component_in_isolation(
-                            component_name=component_name,
-                            inputs=inputs,
-                            pipeline_outputs=pipeline_outputs,
-                            component_visits=component_visits,
-                            running_tasks=running_tasks,
-                            scheduled_components=scheduled_components,
-                            cached_receivers=cached_receivers,
-                            include_outputs_from=include_outputs_from,
-                            parent_span=parent_span,
-                        ):
-                            yield partial_outputs
-                        continue
+                        if priority == ComponentPriority.HIGHEST:
+                            # A HIGHEST priority component must run alone, so we hand off to the isolation helper.
+                            async for partial_outputs in self._run_component_in_isolation(
+                                component_name=component_name,
+                                inputs=inputs,
+                                pipeline_outputs=pipeline_outputs,
+                                component_visits=component_visits,
+                                running_tasks=running_tasks,
+                                scheduled_components=scheduled_components,
+                                cached_receivers=cached_receivers,
+                                include_outputs_from=include_outputs_from,
+                                parent_span=parent_span,
+                            ):
+                                yield partial_outputs
+                            continue
 
-                    if priority == ComponentPriority.READY:
-                        # Schedule this component, then schedule as many additional READY components as concurrency
-                        # allows.
-                        self._schedule_component(
-                            component_name=component_name,
-                            inputs=inputs,
-                            pipeline_outputs=pipeline_outputs,
-                            component_visits=component_visits,
-                            running_tasks=running_tasks,
-                            scheduled_components=scheduled_components,
-                            ready_sem=ready_sem,
-                            cached_receivers=cached_receivers,
-                            include_outputs_from=include_outputs_from,
-                            parent_span=parent_span,
-                        )
-
-                        # Possibly schedule more READY tasks if concurrency not fully used
-                        while len(priority_queue) > 0 and not ready_sem.locked():
-                            peek_priority, peek_name = priority_queue.peek()
-                            if peek_priority != ComponentPriority.READY:
-                                # We stop scheduling: the next component is BLOCKED (can't run), HIGHEST (must run
-                                # alone), or DEFER (waiting for more inputs - we only schedule it once it becomes
-                                # READY).
-                                break
-                            self._get_next_runnable_component(priority_queue, component_visits)
+                        if priority == ComponentPriority.READY:
+                            # Schedule this component, then schedule as many additional READY components as concurrency
+                            # allows.
                             self._schedule_component(
-                                component_name=peek_name,
+                                component_name=component_name,
                                 inputs=inputs,
                                 pipeline_outputs=pipeline_outputs,
                                 component_visits=component_visits,
@@ -1043,57 +1071,86 @@ class Pipeline(PipelineBase):
                                 parent_span=parent_span,
                             )
 
-                    # We only schedule components with priority DEFER when no other tasks are running.
-                    elif priority == ComponentPriority.DEFER and not running_tasks:
-                        if len(priority_queue) > 0:
-                            component_name, cached_topological_sort = self._tiebreak_waiting_components(
+                            # Possibly schedule more READY tasks if concurrency not fully used
+                            while len(priority_queue) > 0 and not ready_sem.locked():
+                                peek_priority, peek_name = priority_queue.peek()
+                                if peek_priority != ComponentPriority.READY:
+                                    # We stop scheduling: the next component is BLOCKED (can't run), HIGHEST (must run
+                                    # alone), or DEFER (waiting for more inputs - we only schedule it once it becomes
+                                    # READY).
+                                    break
+                                self._get_next_runnable_component(priority_queue, component_visits)
+                                self._schedule_component(
+                                    component_name=peek_name,
+                                    inputs=inputs,
+                                    pipeline_outputs=pipeline_outputs,
+                                    component_visits=component_visits,
+                                    running_tasks=running_tasks,
+                                    scheduled_components=scheduled_components,
+                                    ready_sem=ready_sem,
+                                    cached_receivers=cached_receivers,
+                                    include_outputs_from=include_outputs_from,
+                                    parent_span=parent_span,
+                                )
+
+                        # We only schedule components with priority DEFER when no other tasks are running.
+                        elif priority == ComponentPriority.DEFER and not running_tasks:
+                            if len(priority_queue) > 0:
+                                component_name, cached_topological_sort = self._tiebreak_waiting_components(
+                                    component_name=component_name,
+                                    priority=priority,
+                                    priority_queue=priority_queue,
+                                    topological_sort=cached_topological_sort,
+                                )
+
+                            self._schedule_component(
                                 component_name=component_name,
-                                priority=priority,
-                                priority_queue=priority_queue,
-                                topological_sort=cached_topological_sort,
+                                inputs=inputs,
+                                pipeline_outputs=pipeline_outputs,
+                                component_visits=component_visits,
+                                running_tasks=running_tasks,
+                                scheduled_components=scheduled_components,
+                                ready_sem=ready_sem,
+                                cached_receivers=cached_receivers,
+                                include_outputs_from=include_outputs_from,
+                                parent_span=parent_span,
                             )
 
-                        self._schedule_component(
-                            component_name=component_name,
-                            inputs=inputs,
-                            pipeline_outputs=pipeline_outputs,
-                            component_visits=component_visits,
-                            running_tasks=running_tasks,
-                            scheduled_components=scheduled_components,
-                            ready_sem=ready_sem,
-                            cached_receivers=cached_receivers,
-                            include_outputs_from=include_outputs_from,
-                            parent_span=parent_span,
-                        )
+                        # To make progress, we wait for one task to complete before restarting the loop.
+                        async for partial_outputs in self._wait_for_tasks(
+                            running_tasks, scheduled_components, return_when=asyncio.FIRST_COMPLETED
+                        ):
+                            yield partial_outputs
 
-                    # To make progress, we wait for one task to complete before restarting the loop.
+                    # Safety net: drain any leftover tasks once the scheduling loop has finished. With the current loop
+                    # both `break` paths require `running_tasks` to be empty, so this is a no-op. We keep it so that a
+                    # future change adding a `break` that leaves tasks in flight doesn't lose outputs.
                     async for partial_outputs in self._wait_for_tasks(
-                        running_tasks, scheduled_components, return_when=asyncio.FIRST_COMPLETED
+                        running_tasks, scheduled_components, return_when=asyncio.ALL_COMPLETED
                     ):
                         yield partial_outputs
 
-                # Safety net: drain any leftover tasks once the scheduling loop has finished. With the current loop
-                # both `break` paths require `running_tasks` to be empty, so this is a no-op. We keep it so that a
-                # future change adding a `break` that leaves tasks in flight doesn't lose outputs.
-                async for partial_outputs in self._wait_for_tasks(
-                    running_tasks, scheduled_components, return_when=asyncio.ALL_COMPLETED
-                ):
-                    yield partial_outputs
+                    # Set here so the tag reflects the final outputs.
+                    parent_span.set_content_tag("haystack.pipeline.output_data", pipeline_outputs)
 
-                # Set here so the tag reflects the final outputs.
-                parent_span.set_content_tag("haystack.pipeline.output_data", pipeline_outputs)
-
-                # Yield the final pipeline outputs.
-                yield pipeline_outputs
-            finally:
-                # If iteration is abandoned early (e.g. the consumer stops iterating the generator and closes it) or
-                # the run is cancelled, cancel any tasks still in flight so they don't leak.
-                # This is a no-op on normal completion and on a component error, since no tasks are left running by then
-                await self._cancel_in_flight_tasks(running_tasks, scheduled_components)
+                    # Yield the final pipeline outputs.
+                    yield pipeline_outputs
+                finally:
+                    # If iteration is abandoned early (e.g. the consumer stops iterating the generator and closes it) or
+                    # the run is cancelled, cancel any tasks still in flight so they don't leak.
+                    # This is a no-op on normal completion and on a component error, since no tasks are left running by then
+                    await self._cancel_in_flight_tasks(running_tasks, scheduled_components)
+        finally:
+            _pipeline_progress.reset(progress_token)
 
     @mark_deserialization_internal
     async def run_async(
-        self, data: dict[str, Any], include_outputs_from: set[str] | None = None, concurrency_limit: int = 4
+        self,
+        data: dict[str, Any],
+        include_outputs_from: set[str] | None = None,
+        concurrency_limit: int = 4,
+        *,
+        progress_bar: bool | None = None,
     ) -> dict[str, Any]:
         """
         Provides an asynchronous interface to run the pipeline with provided input data.
@@ -1182,6 +1239,10 @@ class Pipeline(PipelineBase):
             invoked multiple times (in a loop), only the last-produced
             output is included.
         :param concurrency_limit: The maximum number of components that should be allowed to run concurrently.
+        :param progress_bar:
+            Whether to show a tqdm progress bar while components run. Defaults to `False`.
+            Pass `True`/`False` to force enable/disable, or `None` to honor the
+            `HAYSTACK_PROGRESS_BARS` environment variable. See `run()` for details.
         :returns:
             A dictionary where each entry corresponds to a component name
             and its output. If `include_outputs_from` is `None`, this dictionary
@@ -1199,7 +1260,10 @@ class Pipeline(PipelineBase):
         """
         final: dict[str, Any] = {}
         async for partial in self.run_async_generator(
-            data=data, concurrency_limit=concurrency_limit, include_outputs_from=include_outputs_from
+            data=data,
+            concurrency_limit=concurrency_limit,
+            include_outputs_from=include_outputs_from,
+            progress_bar=progress_bar,
         ):
             final = partial
         return final or {}
@@ -1213,6 +1277,7 @@ class Pipeline(PipelineBase):
         include_outputs_from: set[str] | None = None,
         concurrency_limit: int = 4,
         cancel_on_abandon: bool = True,
+        progress_bar: bool | None = None,
     ) -> PipelineStreamHandle:
         """
         Run the pipeline and return a handle that streams `StreamingChunk`s as they arrive.
@@ -1279,6 +1344,10 @@ class Pipeline(PipelineBase):
         :param concurrency_limit: The maximum number of components that should be allowed to run concurrently.
         :param cancel_on_abandon: If `True` (default), the underlying pipeline task is cancelled when iteration is
             abandoned. If `False`, the pipeline runs to completion even when the consumer stops reading.
+        :param progress_bar:
+            Whether to show a tqdm progress bar while components run. Defaults to `False`.
+            Pass `True`/`False` to force enable/disable, or `None` to honor the
+            `HAYSTACK_PROGRESS_BARS` environment variable. See `run()` for details.
         :returns:
             A `PipelineStreamHandle` that is async-iterable over `StreamingChunk`s. After iteration ends,
             `handle.result` holds the final pipeline output dict (same shape as `run_async`).
@@ -1333,7 +1402,12 @@ class Pipeline(PipelineBase):
             comp_inputs["streaming_callback"] = make_forwarder(user_callback)
 
         task = asyncio.create_task(
-            self.run_async(new_data, include_outputs_from=include_outputs_from, concurrency_limit=concurrency_limit)
+            self.run_async(
+                new_data,
+                include_outputs_from=include_outputs_from,
+                concurrency_limit=concurrency_limit,
+                progress_bar=progress_bar,
+            )
         )
         # A done callback, unlike a `finally` in the task, also fires when the task is cancelled before it starts.
         task.add_done_callback(lambda _: queue.put_nowait(PipelineStreamHandle._END_OF_STREAM))
