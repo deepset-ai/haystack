@@ -55,6 +55,14 @@ embedder = OpenAIDocumentEmbedder(meta_fields_to_embed=["title"])
 docs_w_embeddings = embedder.run(documents=[doc])["documents"]
 ```
 
+### Concurrent Requests
+
+`run_async` sends one embedding request per batch of `batch_size` documents. By default, it sends them one after another. To send several at once, set `concurrency_limit`, which is the maximum number of requests in flight. `run` always sends them sequentially. Higher values can hit the provider's rate limits sooner. `timeout` and `max_retries` apply to each request.
+
+```python
+embedder = OpenAIDocumentEmbedder(concurrency_limit=4)
+```
+
 ## Usage
 
 ### On its own

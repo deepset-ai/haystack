@@ -2,17 +2,19 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import asyncio
 import os
 from dataclasses import replace
 from typing import Any
 
 from more_itertools import batched
 from openai import APIError, AsyncOpenAI, OpenAI
+from openai.types import CreateEmbeddingResponse
 from tqdm import tqdm
-from tqdm.asyncio import tqdm as async_tqdm
 
 from haystack import Document, component, default_from_dict, default_to_dict, logging
 from haystack.utils import Secret
+from haystack.utils.async_utils import _gather_tasks_with_cancel
 from haystack.utils.http_client import init_http_client
 from haystack.utils.misc import _warn_if_using_openai_env_vars
 
@@ -58,6 +60,7 @@ class OpenAIDocumentEmbedder:
         http_client_kwargs: dict[str, Any] | None = None,
         *,
         raise_on_failure: bool = False,
+        concurrency_limit: int = 1,
     ) -> None:
         """
         Creates an OpenAIDocumentEmbedder component.
@@ -104,11 +107,17 @@ class OpenAIDocumentEmbedder:
         :param raise_on_failure:
             Whether to raise an exception if the embedding request fails. If `False`, the component will log the error
             and continue processing the remaining documents. If `True`, it will raise an exception on failure.
+        :param concurrency_limit:
+            Maximum number of embedding requests that `run_async` sends concurrently. Must be a positive integer.
+            Defaults to 1, which sends the batches one after another. `run` always sends them sequentially.
+            Higher values can hit the provider's rate limits sooner. `timeout` and `max_retries` apply to each request.
         :raises ValueError:
-            If `batch_size` is not a positive integer.
+            If `batch_size` or `concurrency_limit` is not a positive integer.
         """
         if not isinstance(batch_size, int) or batch_size < 1:
             raise ValueError(f"batch_size must be a positive integer, but got {batch_size!r}")
+        if not isinstance(concurrency_limit, int) or concurrency_limit < 1:
+            raise ValueError(f"concurrency_limit must be a positive integer, but got {concurrency_limit!r}")
         self.api_key = api_key
         self.model = model
         self.dimensions = dimensions
@@ -124,6 +133,7 @@ class OpenAIDocumentEmbedder:
         self.max_retries = max_retries
         self.http_client_kwargs = http_client_kwargs
         self.raise_on_failure = raise_on_failure
+        self.concurrency_limit = concurrency_limit
 
         self.client: OpenAI | None = None
         self.async_client: AsyncOpenAI | None = None
@@ -214,6 +224,7 @@ class OpenAIDocumentEmbedder:
             max_retries=self.max_retries,
             http_client_kwargs=self.http_client_kwargs,
             raise_on_failure=self.raise_on_failure,
+            concurrency_limit=self.concurrency_limit,
         )
 
     @classmethod
@@ -290,32 +301,47 @@ class OpenAIDocumentEmbedder:
         self, texts_to_embed: dict[str, str], batch_size: int
     ) -> tuple[dict[str, list[float]], dict[str, Any]]:
         """
-        Embed a list of texts in batches asynchronously.
+        Embed a list of texts in batches asynchronously, sending up to `concurrency_limit` requests at a time.
         """
 
         doc_ids_to_embeddings: dict[str, list[float]] = {}
         meta: dict[str, Any] = {}
+        semaphore = asyncio.Semaphore(self.concurrency_limit)
+        # set when a request fails with raise_on_failure=True, so queued batches stop before sending requests
+        failed = asyncio.Event()
 
-        batches = list(batched(texts_to_embed.items(), batch_size))
-        if self.progress_bar:
-            batches = async_tqdm(batches, desc="Calculating embeddings")
-
-        for batch in batches:
+        async def _embed(batch: tuple[tuple[str, str], ...]) -> CreateEmbeddingResponse | None:
             args: dict[str, Any] = {"model": self.model, "input": [b[1] for b in batch], "encoding_format": "float"}
 
             if self.dimensions is not None:
                 args["dimensions"] = self.dimensions
 
-            try:
-                # this method is invoked after warm_up_async, so async_client is not None
-                assert self.async_client is not None
-                response = await self.async_client.embeddings.create(**args)
-            except APIError as exc:
-                ids = ", ".join(b[0] for b in batch)
-                msg = "Failed embedding of documents {ids} caused by {exc}"
-                logger.exception(msg, ids=ids, exc=exc)
-                if self.raise_on_failure:
-                    raise exc
+            async with semaphore:
+                if failed.is_set():
+                    return None
+                try:
+                    # this method is invoked after warm_up_async, so async_client is not None
+                    assert self.async_client is not None
+                    return await self.async_client.embeddings.create(**args)
+                except APIError as exc:
+                    ids = ", ".join(b[0] for b in batch)
+                    msg = "Failed embedding of documents {ids} caused by {exc}"
+                    logger.exception(msg, ids=ids, exc=exc)
+                    if self.raise_on_failure:
+                        failed.set()
+                        raise exc
+                    return None
+
+        batches = list(batched(texts_to_embed.items(), batch_size))
+        with tqdm(total=len(batches), disable=not self.progress_bar, desc="Calculating embeddings") as progress:
+            # with concurrency_limit=1 the semaphore keeps requests sequential and in batch order
+            tasks = [asyncio.create_task(_embed(batch)) for batch in batches]
+            for task in tasks:
+                task.add_done_callback(lambda _: progress.update())
+            responses = await _gather_tasks_with_cancel(tasks)
+
+        for batch, response in zip(batches, responses, strict=True):
+            if response is None:
                 continue
 
             embeddings = [el.embedding for el in response.data]

@@ -1,0 +1,8 @@
+---
+features:
+  - |
+    ``OpenAIDocumentEmbedder`` and ``AzureOpenAIDocumentEmbedder`` can now send several embedding requests at once
+    in ``run_async``. Use the new ``concurrency_limit`` parameter to set how many batches are in flight at the same
+    time. For example, ``OpenAIDocumentEmbedder(batch_size=32, concurrency_limit=4)`` embeds up to 128 documents
+    at a time when indexing with ``Pipeline.run_async()``. The default of 1 keeps sending batches one after another.
+    Embeddings and usage metadata are the same as with sequential requests, and ``run`` is unchanged.
