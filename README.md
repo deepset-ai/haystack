@@ -33,7 +33,7 @@
 | haystack/components/converters/image/image\_utils.py                       |      129 |        5 |     96% |76-80, 102, 107-108 |
 | haystack/components/converters/image/pdf\_to\_image.py                     |       46 |        3 |     93% |   137-141 |
 | haystack/components/converters/json.py                                     |       98 |       11 |     89% |251-252, 254-257, 261-262, 277-278, 309-311 |
-| haystack/components/converters/markdown.py                                 |       85 |        9 |     89% |146-148, 154-160, 178, 199-204 |
+| haystack/components/converters/markdown.py                                 |       86 |        9 |     90% |148-150, 156-162, 180, 201-206 |
 | haystack/components/converters/msg.py                                      |       88 |        5 |     94% |94, 115, 177-179 |
 | haystack/components/converters/multi\_file\_converter.py                   |       50 |        0 |    100% |           |
 | haystack/components/converters/output\_adapter.py                          |       71 |        1 |     99% |       133 |
@@ -44,12 +44,12 @@
 | haystack/components/converters/utils.py                                    |       37 |        0 |    100% |           |
 | haystack/components/converters/xlsx.py                                     |      149 |        4 |     97% |99, 179, 181, 204 |
 | haystack/components/embedders/\_\_init\_\_.py                              |        5 |        0 |    100% |           |
-| haystack/components/embedders/azure\_document\_embedder.py                 |       73 |        2 |     97% |  129, 132 |
+| haystack/components/embedders/azure\_document\_embedder.py                 |       73 |        2 |     97% |  130, 133 |
 | haystack/components/embedders/azure\_text\_embedder.py                     |       65 |        2 |     97% |  110, 113 |
 | haystack/components/embedders/mock\_document\_embedder.py                  |       58 |        0 |    100% |           |
 | haystack/components/embedders/mock\_text\_embedder.py                      |       50 |        0 |    100% |           |
 | haystack/components/embedders/mock\_utils.py                               |       25 |        0 |    100% |           |
-| haystack/components/embedders/openai\_document\_embedder.py                |      149 |       25 |     83% |191, 262, 284-285, 307, 313-319, 329-330, 381-402 |
+| haystack/components/embedders/openai\_document\_embedder.py                |      150 |       16 |     89% |193, 266, 288-289, 311, 317-323, 333-334, 386, 404 |
 | haystack/components/embedders/openai\_text\_embedder.py                    |       75 |        9 |     88% |162, 229-231, 249-253 |
 | haystack/components/embedders/types/\_\_init\_\_.py                        |        2 |        0 |    100% |           |
 | haystack/components/embedders/types/protocol.py                            |        6 |        0 |    100% |           |
@@ -61,7 +61,7 @@
 | haystack/components/evaluators/document\_ndcg.py                           |       75 |        0 |    100% |           |
 | haystack/components/evaluators/document\_recall.py                         |       83 |        2 |     98% |   125-129 |
 | haystack/components/evaluators/faithfulness.py                             |       62 |        0 |    100% |           |
-| haystack/components/evaluators/llm\_evaluator.py                           |      170 |        0 |    100% |           |
+| haystack/components/evaluators/llm\_evaluator.py                           |      173 |        0 |    100% |           |
 | haystack/components/evaluators/sas\_evaluator.py                           |       64 |        4 |     94% |   190-200 |
 | haystack/components/extractors/\_\_init\_\_.py                             |        5 |        0 |    100% |           |
 | haystack/components/extractors/image/\_\_init\_\_.py                       |        5 |        0 |    100% |           |
@@ -152,7 +152,7 @@
 | haystack/core/pipeline/component\_checks.py                                |       66 |        0 |    100% |           |
 | haystack/core/pipeline/descriptions.py                                     |        6 |        0 |    100% |           |
 | haystack/core/pipeline/draw.py                                             |      193 |       15 |     92% |148, 151, 154, 156, 164, 168-175, 302, 312 |
-| haystack/core/pipeline/pipeline.py                                         |      328 |        9 |     97% |174, 181, 427, 568, 603, 966, 971, 1005, 1081 |
+| haystack/core/pipeline/pipeline.py                                         |      328 |       11 |     97% |174, 181, 427, 568, 603, 963-967, 971, 1005, 1081 |
 | haystack/core/pipeline/utils.py                                            |       74 |        1 |     99% |       215 |
 | haystack/core/serialization.py                                             |      129 |        6 |     95% |76, 100, 247, 334, 350-351 |
 | haystack/core/serialization\_security.py                                   |      135 |        0 |    100% |           |
@@ -275,11 +275,12 @@
 | haystack/utils/jinja2\_sandbox.py                                          |       16 |        0 |    100% |           |
 | haystack/utils/jupyter.py                                                  |        9 |        3 |     67% |     15-17 |
 | haystack/utils/misc.py                                                     |      112 |        5 |     96% |73-74, 153-156 |
+| haystack/utils/progress.py                                                 |        8 |        0 |    100% |           |
 | haystack/utils/requests\_utils.py                                          |       33 |        0 |    100% |           |
 | haystack/utils/type\_serialization.py                                      |      144 |        6 |     96% |106, 108, 260-261, 269, 285 |
 | haystack/utils/url\_validation.py                                          |        4 |        0 |    100% |           |
 | haystack/version.py                                                        |        5 |        2 |     60% |      9-10 |
-| **TOTAL**                                                                  | **19280** |  **590** | **97%** |           |
+| **TOTAL**                                                                  | **19293** |  **583** | **97%** |           |
 
 
 ## Setup coverage badge
