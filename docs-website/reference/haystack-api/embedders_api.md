@@ -86,6 +86,7 @@ Creates an AzureOpenAIDocumentEmbedder component.
 - **suffix** (<code>str</code>) – A string to add at the end of each text.
 - **batch_size** (<code>int</code>) – Number of documents to embed at once. Must be a positive integer.
 - **progress_bar** (<code>bool</code>) – If `True`, shows a progress bar when running.
+  The `HAYSTACK_PROGRESS_BARS` environment variable can override this setting at run time.
 - **meta_fields_to_embed** (<code>list\[str\] | None</code>) – List of metadata fields to embed along with the document text.
 - **embedding_separator** (<code>str</code>) – Separator used to concatenate the metadata fields to the document text.
 - **timeout** (<code>float | None</code>) – The timeout for `AzureOpenAI` client calls, in seconds.
@@ -657,6 +658,7 @@ Creates an OpenAIDocumentEmbedder component.
 - **suffix** (<code>str</code>) – A string to add at the end of each text.
 - **batch_size** (<code>int</code>) – Number of documents to embed at once. Must be a positive integer.
 - **progress_bar** (<code>bool</code>) – If `True`, shows a progress bar when running.
+  The `HAYSTACK_PROGRESS_BARS` environment variable can override this setting at run time.
 - **meta_fields_to_embed** (<code>list\[str\] | None</code>) – List of metadata fields to embed along with the document text.
 - **embedding_separator** (<code>str</code>) – Separator used to concatenate the metadata fields to the document text.
 - **timeout** (<code>float | None</code>) – Timeout for OpenAI client calls. If not set, it defaults to either the

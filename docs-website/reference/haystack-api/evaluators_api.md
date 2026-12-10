@@ -162,6 +162,7 @@ If no LLM is specified using the `chat_generator` parameter, the component will 
 ```
 
 - **progress_bar** (<code>bool</code>) – Whether to show a progress bar during the evaluation.
+  The `HAYSTACK_PROGRESS_BARS` environment variable can override this setting at run time.
 - **raise_on_failure** (<code>bool</code>) – If True, the component raises an exception when the chat generator call fails or its response isn't valid
   JSON with the expected keys. If False, it logs a warning and sets the result for that input to `None`.
 - **chat_generator** (<code>ChatGenerator | None</code>) – a ChatGenerator instance which represents the LLM.
@@ -795,6 +796,7 @@ If no LLM is specified using the `chat_generator` parameter, the component will 
 ```
 
 - **progress_bar** (<code>bool</code>) – Whether to show a progress bar during the evaluation.
+  The `HAYSTACK_PROGRESS_BARS` environment variable can override this setting at run time.
 - **raise_on_failure** (<code>bool</code>) – If True, the component raises an exception when the chat generator call fails or its response isn't valid
   JSON with the expected keys, `statements` or `statement_scores` is not a list, or the numbers of
   statements and statement scores differ. If False, it logs a warning, marks the result for that input as
@@ -963,6 +965,7 @@ If no LLM is specified using the `chat_generator` parameter, the component will 
 - **raise_on_failure** (<code>bool</code>) – If True, the component raises an exception when the chat generator call fails or its response isn't valid
   JSON with the expected keys. If False, it logs a warning and sets the result for that input to `None`.
 - **progress_bar** (<code>bool</code>) – Whether to show a progress bar during the evaluation.
+  The `HAYSTACK_PROGRESS_BARS` environment variable can override this setting at run time.
 - **chat_generator** (<code>ChatGenerator | None</code>) – a ChatGenerator instance which represents the LLM.
   In order for the component to work, the LLM should be configured to return a JSON object. For example,
   when using the OpenAIChatGenerator, you should pass `{"response_format": {"type": "json_object"}}` in the
