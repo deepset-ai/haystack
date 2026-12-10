@@ -65,7 +65,7 @@ from haystack.dataclasses import ChatMessage
 
 chat_generator = HuggingFaceAPIChatGenerator(
     api_type="serverless_inference_api",
-    api_params={"model": "meta-llama/Llama-Guard-4-12B", "provider": "groq"},
+    api_params={"model": "meta-llama/Llama-Guard-4-12B"},
 )
 
 router = LLMMessagesRouter(
@@ -172,7 +172,7 @@ prompt_builder = ChatPromptBuilder(
 router = LLMMessagesRouter(
     chat_generator=HuggingFaceAPIChatGenerator(
         api_type="serverless_inference_api",
-        api_params={"model": "meta-llama/Llama-Guard-4-12B", "provider": "groq"},
+        api_params={"model": "meta-llama/Llama-Guard-4-12B"},
     ),
     output_names=["unsafe", "safe"],
     output_patterns=["unsafe", "safe"],
