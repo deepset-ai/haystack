@@ -16,7 +16,12 @@ from haystack.components.agents.state.state import State
 from haystack.core.component.sockets import Sockets
 from haystack.core.type_utils import _resolve_parameter_types
 from haystack.dataclasses import ChatMessage, ToolCall
-from haystack.dataclasses.streaming_chunk import StreamingCallbackT, StreamingChunk, _invoke_streaming_callback
+from haystack.dataclasses.streaming_chunk import (
+    StreamingCallbackT,
+    StreamingChunk,
+    _invoke_streaming_callback,
+    _is_callable_async_compatible,
+)
 from haystack.tools import ComponentTool, Tool, ToolsType, _check_duplicate_tool_names, flatten_tools_or_toolsets
 from haystack.tools.errors import ToolInvocationError
 from haystack.tools.parameters_schema_utils import _is_state_annotation
@@ -207,6 +212,68 @@ def _create_tool_span(tool: Tool, tool_call: ToolCall, parent_span: tracing.Span
     )
 
 
+class _ThreadSafeStreamingCallback:
+    """
+    Sync streaming callback that lets a tool running synchronously stream through an async callback.
+
+    A tool without an `async_function` runs its sync `function` in a worker thread (see `Tool.invoke_async`), where an
+    async callback can't be awaited: calling it only creates a coroutine that never runs, and Chat Generators reject it
+    in their sync `run`. Called from a worker thread, this callback runs the async one on the event loop and waits for
+    it, so chunks keep their order and errors reach the tool. Called from the event loop's own thread, where waiting
+    would deadlock, it buffers the chunks until `flush` sends them once the tool returns.
+    """
+
+    def __init__(self, callback: StreamingCallbackT, loop: asyncio.AbstractEventLoop) -> None:
+        self._callback = callback
+        self._loop = loop
+        self._pending_chunks: list[StreamingChunk] = []
+
+    def __call__(self, chunk: StreamingChunk) -> None:
+        try:
+            on_loop_thread = asyncio.get_running_loop() is self._loop
+        except RuntimeError:
+            on_loop_thread = False
+        if on_loop_thread:
+            self._pending_chunks.append(chunk)
+            return
+
+        if self._loop.is_closed() or not self._loop.is_running():
+            raise RuntimeError("Can't call the async streaming callback: its event loop is not running.")
+        coro = _invoke_streaming_callback(self._callback, chunk)
+        try:
+            future = asyncio.run_coroutine_threadsafe(coro, self._loop)
+        except BaseException:
+            coro.close()
+            raise
+        future.result()
+
+    async def flush(self) -> None:
+        """Send the chunks buffered while the tool ran on the event loop's thread, in order."""
+        while self._pending_chunks:
+            await _invoke_streaming_callback(self._callback, self._pending_chunks.pop(0))
+
+
+def _streaming_callback_for_tool(
+    tool: Tool, streaming_callback: StreamingCallbackT | None, loop: asyncio.AbstractEventLoop
+) -> StreamingCallbackT | None:
+    """
+    Return the streaming callback to pass through to `tool` when tools are invoked asynchronously.
+
+    Tools that run synchronously get a `_ThreadSafeStreamingCallback` in place of an async callback; any other
+    callback is returned unchanged.
+
+    :param tool: The tool the callback is passed to.
+    :param streaming_callback: The streaming callback of the Agent run.
+    :param loop: The event loop the tools are invoked from.
+    :returns: The callback to pass to the tool.
+    """
+    if streaming_callback is None or tool.async_function is not None:
+        return streaming_callback
+    if not _is_callable_async_compatible(streaming_callback):
+        return streaming_callback
+    return _ThreadSafeStreamingCallback(callback=streaming_callback, loop=loop)
+
+
 def _make_context_bound_invoke(
     tool: Tool, args: dict[str, Any], tool_call: ToolCall, parent_span: tracing.Span | None, *, raise_on_failure: bool
 ) -> Callable[[], ToolInvocationError | tuple[Any, ChatMessage]]:
@@ -250,6 +317,7 @@ def _make_bounded_invoke_async(
     parent_span: tracing.Span | None,
     *,
     raise_on_failure: bool,
+    buffered_callback: _ThreadSafeStreamingCallback | None = None,
 ) -> Callable[[], Any]:
     """
     Return a zero-arg async callable that awaits `tool.invoke_async(**args)` while holding `semaphore`.
@@ -261,6 +329,9 @@ def _make_bounded_invoke_async(
 
     The callable returns the raw result paired with its tool-result message, or the `ToolInvocationError` instead of
     raising so that gathered executions can collect failures without aborting the whole batch.
+
+    If `buffered_callback` is given, the chunks it buffered while the tool ran are sent once the tool returns, before
+    its result. A failure to send them is handled like a failure of the tool.
     """
 
     async def _runner() -> ToolInvocationError | tuple[Any, ChatMessage]:
@@ -269,6 +340,13 @@ def _make_bounded_invoke_async(
                 span.set_content_tag("haystack.agent.step.tool.input", tool_call.arguments)
                 try:
                     result = await tool.invoke_async(**args)
+                    if buffered_callback is not None:
+                        try:
+                            await buffered_callback.flush()
+                        except Exception as e:
+                            raise ToolInvocationError(
+                                f"Failed to stream the output of Tool `{tool.name}`. Error: {e}", tool_name=tool.name
+                            ) from e
                 except ToolInvocationError as e:
                     span.set_tag("haystack.tool.error", True)
                     span.set_content_tag("haystack.agent.step.tool.output", {"error": str(e)})
@@ -676,6 +754,7 @@ async def _run_tool_async(
     # `max_workers` + Semaphore bounds concurrency for both sync and async tool calls async tools are awaited directly,
     # and sync tools are dispatched to a worker thread inside `Tool.invoke_async`.
     semaphore = asyncio.Semaphore(max_workers)
+    loop = asyncio.get_running_loop()
 
     # Resolved once, before any tool runs, so all per-call spans of this step become siblings under the same parent.
     parent_span = tracing.tracer.current_span()
@@ -684,11 +763,16 @@ async def _run_tool_async(
         # Prepare args at the start of each batch so readers observe writes merged by earlier batches.
         tasks = {}
         for idx in batch:
+            tool_streaming_callback = (
+                _streaming_callback_for_tool(resolved_tools[idx], streaming_callback, loop)
+                if enable_streaming_callback_passthrough
+                else None
+            )
             args = _prepare_tool_args(
                 tool=resolved_tools[idx],
                 tool_call_arguments=tool_calls[idx].arguments,
                 state=state,
-                streaming_callback=streaming_callback,
+                streaming_callback=tool_streaming_callback,
                 enable_streaming_passthrough=enable_streaming_callback_passthrough,
             )
             tasks[idx] = _make_bounded_invoke_async(
@@ -698,6 +782,9 @@ async def _run_tool_async(
                 tool_call=tool_calls[idx],
                 parent_span=parent_span,
                 raise_on_failure=raise_on_failure,
+                buffered_callback=tool_streaming_callback
+                if isinstance(tool_streaming_callback, _ThreadSafeStreamingCallback)
+                else None,
             )()
         # Wait for every call of the batch even if one raises, so no tool keeps running after the step fails
         batch_results = await asyncio.gather(*tasks.values(), return_exceptions=True)
