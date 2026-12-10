@@ -6,6 +6,7 @@ import logging
 import warnings
 from collections import namedtuple
 from copy import deepcopy
+from functools import partial
 
 import pytest
 
@@ -249,6 +250,40 @@ class TestDeepcopyWithFallback:
         original = {"tools": tool}
         copy = _deepcopy_with_exceptions(original)
         assert copy["tools"] is original["tools"]
+
+    def test_deepcopy_with_fallback_bound_method_preserved(self):
+        # A bound-method callback must stay bound to the caller's instance: deepcopying
+        # rebinds it to a copy, so side effects (e.g. appending to a streaming sink) are lost.
+        class Sink:
+            def __init__(self):
+                self.seen = []
+
+            def cb(self, chunk):
+                self.seen.append(chunk)
+
+        sink = Sink()
+        copy = _deepcopy_with_exceptions({"cb": sink.cb})
+        assert copy["cb"].__self__ is sink
+        copy["cb"]("hello")
+        assert sink.seen == ["hello"]
+
+    def test_deepcopy_with_fallback_callable_instance_preserved(self):
+        class Sink:
+            def __init__(self):
+                self.seen = []
+
+            def __call__(self, chunk):
+                self.seen.append(chunk)
+
+        sink = Sink()
+        copy = _deepcopy_with_exceptions({"cb": sink})
+        assert copy["cb"] is sink
+
+    def test_deepcopy_with_fallback_partial_preserved(self):
+        seen: list[str] = []
+        cb = partial(seen.append)
+        copy = _deepcopy_with_exceptions({"cb": cb})
+        assert copy["cb"] is cb
 
     def test_deepcopy_with_fallback_component(self, monkeypatch):
         monkeypatch.setenv("OPENAI_API_KEY", "test")
