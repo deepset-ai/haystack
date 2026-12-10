@@ -1,0 +1,13 @@
+---
+features:
+  - |
+    ``Pipeline.run()``, ``Pipeline.run_async()``, ``Pipeline.run_async_generator()``, and
+    ``Pipeline.stream()`` accept an optional ``progress_bar`` argument that shows a tqdm progress
+    bar while components execute. The bar is off by default so existing scripts and CI stay quiet.
+    Pass ``progress_bar=True`` to enable it, or set the ``HAYSTACK_PROGRESS_BARS`` environment
+    variable to ``1``/``true``/``yes``/``on`` (disable with ``0``/``false``/``no``/``off``). An
+    explicit ``progress_bar`` value always overrides the environment variable.
+
+    Example::
+
+        pipe.run(data, progress_bar=True)

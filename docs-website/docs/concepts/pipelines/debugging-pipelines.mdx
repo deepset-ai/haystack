@@ -13,10 +13,19 @@ Learn how to debug and troubleshoot your Haystack pipelines.
 
 There are several options available to you to debug your pipelines:
 
+- [Show a run progress bar](#progress-bar)
 - [Inspect your components' outputs](#inspecting-component-outputs)
 - [Adjust logging](#logging)
 - [Set up tracing](#tracing)
 - [Try one of the monitoring tool integrations](#monitoring-tools)
+
+## Progress Bar
+
+For a lightweight view of which component is running, pass `progress_bar=True` to `Pipeline.run()` (also supported on `run_async()`, `run_async_generator()`, and `stream()`). The bar is off by default. You can also enable it globally with the `HAYSTACK_PROGRESS_BARS` environment variable (`1`/`true`/`yes`/`on`); set it to `0`/`false`/`no`/`off` to disable. An explicit `progress_bar` argument always wins over the environment variable.
+
+```python
+result = pipeline.run(data, progress_bar=True)
+```
 
 ## Inspecting Component Outputs
 
