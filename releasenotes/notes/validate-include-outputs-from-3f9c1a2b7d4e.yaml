@@ -1,0 +1,7 @@
+---
+fixes:
+  - |
+    ``Pipeline.run``, ``Pipeline.run_async`` and ``Pipeline.stream`` now raise a ``ValueError`` when
+    ``include_outputs_from`` contains a name that is not a component of the pipeline.
+    Previously such names were silently ignored, so a typo was indistinguishable from a component
+    that produced no output.

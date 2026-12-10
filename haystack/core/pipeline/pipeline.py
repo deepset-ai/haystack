@@ -196,6 +196,22 @@ class Pipeline(PipelineBase):
 
             return component_output
 
+    def _validate_include_outputs_from(self, include_outputs_from: set[str]) -> None:
+        """
+        Validates that every name in `include_outputs_from` is a component of this Pipeline.
+
+        An unknown name would otherwise be silently ignored, so a typo looks exactly like a component that
+        produced no output.
+
+        :param include_outputs_from:
+            Set of component names whose outputs should be included in the pipeline's output.
+        :raises ValueError:
+            If any of the names is not a component of the Pipeline.
+        """
+        for component_name in sorted(include_outputs_from):
+            if component_name not in self.graph.nodes:
+                raise ValueError(f"Component named '{component_name}' not found in the pipeline.")
+
     @mark_deserialization_internal
     def run(  # noqa: PLR0915, PLR0912, C901
         self,
@@ -315,7 +331,8 @@ class Pipeline(PipelineBase):
             without outgoing connections.
 
         :raises ValueError:
-            If invalid inputs are provided to the pipeline.
+            If invalid inputs are provided to the pipeline, or if `include_outputs_from` contains names that are
+            not components of the pipeline.
         :raises PipelineRuntimeError:
             If the Pipeline contains cycles with unsupported connections that would cause
             it to get stuck and fail running.
@@ -362,6 +379,8 @@ class Pipeline(PipelineBase):
 
             # Raise ValueError if input is malformed in some way
             self.validate_input(data)
+            # Raise ValueError if include_outputs_from references unknown components
+            self._validate_include_outputs_from(include_outputs_from)
 
             # We create a list of components in the pipeline sorted by name, so that the algorithm runs
             # deterministically and independent of insertion order into the pipeline.
@@ -889,7 +908,8 @@ class Pipeline(PipelineBase):
         :return: An async iterator containing partial (and final) outputs.
 
         :raises ValueError:
-            If invalid inputs are provided to the pipeline, or if `concurrency_limit` is less than 1.
+            If invalid inputs are provided to the pipeline, if `include_outputs_from` contains names that are not
+            components of the pipeline, or if `concurrency_limit` is less than 1.
         :raises PipelineMaxComponentRuns:
             If a component exceeds the maximum number of allowed executions within the pipeline.
         :raises PipelineRuntimeError:
@@ -916,6 +936,8 @@ class Pipeline(PipelineBase):
 
         # Raise ValueError if input is malformed in some way
         self.validate_input(data)
+        # Raise ValueError if include_outputs_from references unknown components
+        self._validate_include_outputs_from(include_outputs_from)
 
         # We create a list of components in the pipeline sorted by name, so that the algorithm runs
         # deterministically and independent of insertion order into the pipeline.
@@ -1189,7 +1211,8 @@ class Pipeline(PipelineBase):
             without outgoing connections.
 
         :raises ValueError:
-            If invalid inputs are provided to the pipeline, or if `concurrency_limit` is less than 1.
+            If invalid inputs are provided to the pipeline, if `include_outputs_from` contains names that are not
+            components of the pipeline, or if `concurrency_limit` is less than 1.
         :raises PipelineRuntimeError:
             If the Pipeline contains cycles with unsupported connections that would cause
             it to get stuck and fail running.
@@ -1285,6 +1308,7 @@ class Pipeline(PipelineBase):
 
         :raises ValueError:
             If `streaming_components` contains unknown component names or components that do not support streaming,
+            if `include_outputs_from` contains names that are not components of the pipeline,
             or if invalid inputs are provided to the pipeline, or if `concurrency_limit` is less than 1.
         :raises PipelineRuntimeError:
             Surfaced during iteration. If the Pipeline contains cycles with unsupported connections that would cause

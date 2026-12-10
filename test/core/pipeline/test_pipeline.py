@@ -313,6 +313,37 @@ class TestPipeline:
         assert "empty_processor" in result
         assert result["empty_processor"] == {}
 
+    def test_run_raises_on_unknown_name_in_include_outputs_from(self):
+        """Test that a name in include_outputs_from that is not a component of the pipeline is rejected"""
+
+        @component
+        class Producer:
+            @component.output_types(value=str)
+            def run(self, text: str) -> dict[str, str]:
+                return {"value": text}
+
+        pp = Pipeline()
+        pp.add_component("producer", Producer())
+
+        with pytest.raises(ValueError, match="Component named 'producr' not found in the pipeline."):
+            pp.run({"producer": {"text": "hello"}}, include_outputs_from={"producr"})
+
+    @pytest.mark.asyncio
+    async def test_run_async_raises_on_unknown_name_in_include_outputs_from(self):
+        """Test that a name in include_outputs_from that is not a component of the pipeline is rejected"""
+
+        @component
+        class Producer:
+            @component.output_types(value=str)
+            def run(self, text: str) -> dict[str, str]:
+                return {"value": text}
+
+        pp = Pipeline()
+        pp.add_component("producer", Producer())
+
+        with pytest.raises(ValueError, match="Component named 'producr' not found in the pipeline."):
+            await pp.run_async({"producer": {"text": "hello"}}, include_outputs_from={"producr"})
+
     def test__run_component_warns_on_extra_output_keys(self, caplog):
         """Test that a warning is raised when a component returns undeclared output keys."""
         caplog.set_level(logging.WARNING)
