@@ -16,21 +16,34 @@ source has to exist below ``--root``.
 
 ``--final`` is for a spec that is about to be built from. It must not have open questions.
 
-The script uses only the standard library and runs on Python 3.9 and later, so that a coding agent
-can run it in any project.
+The script needs PyYAML to read the header, and jsonschema to check it against
+``assets/spec-0.1.schema.json``. It runs on Python 3.9 and later.
 """
 
 from __future__ import annotations
 
 import argparse
+import datetime
+import functools
 import json
 import re
 import sys
 from dataclasses import asdict, dataclass, field
 from pathlib import Path, PureWindowsPath
+from typing import Any
 
-_SPEC_VERSION = "0.1"
-_TYPES = ("agent", "workflow", "index")
+try:
+    import jsonschema
+    import yaml
+except ImportError:
+    jsonschema = yaml = None
+
+_NEEDS_PACKAGES = (
+    "check_spec.py needs PyYAML and jsonschema. Both come with Haystack: run the script with the Python of a project "
+    "that has haystack-ai installed, or with: uv run --with pyyaml --with jsonschema python check_spec.py ..."
+)
+_SCHEMA_PATH = Path(__file__).resolve().parent.parent / "assets" / "spec-0.1.schema.json"
+
 _SECTIONS = (
     "Use case",
     "User scenarios",
@@ -44,14 +57,6 @@ _SECTIONS = (
 _REQUIRED_SECTIONS = _SECTIONS[:4]
 _OPTIONAL_LISTS = _SECTIONS[5:]
 _ENTRY_TYPES = ("tool", "mcp-server", "agent", "skill", "data-source", "system")
-_MAX_SUMMARY_LENGTH = 200
-
-_NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
-_HEADER_KEY = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*):(?:[ \t]+(.*))?$")
-_HEADER_LIST_ITEM = re.compile(r"^\s*-\s+(.*)$")
-_INLINE_LIST_ITEM = re.compile(r"\"[^\"]*\"|'[^']*'|[^,]+")
-# Values that YAML reads as a number, a truth value or nothing when they are not quoted.
-_YAML_NOT_TEXT = re.compile(r"^([-+]?(\d[\d_]*)?\.?\d+([eE][-+]?\d+)?|true|false|yes|no|on|off|null|~)$", re.IGNORECASE)
 
 _FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
 _HEADING = re.compile(r"^(#{1,3})\s+(.+?)\s*$")
@@ -98,15 +103,6 @@ class _Report:
 
 
 @dataclass
-class _HeaderField:
-    line: int
-    # A piece of text, a list of texts, or None for anything else, such as a nested block.
-    value: str | list[str] | None = None
-    # Why YAML would read the value differently from the way it is written, if it would.
-    problem: str | None = None
-
-
-@dataclass
 class _Item:
     line: int
     text: str
@@ -125,86 +121,88 @@ class _Section:
         return self.lines + [line for scenario in self.scenarios for line in scenario.lines]
 
 
-def _read_scalar(raw: str) -> tuple[str, str | None]:
+@functools.lru_cache(maxsize=1)
+def _schema() -> dict[str, Any]:
+    """Return the JSON Schema of the header. It holds every rule for the header."""
+    return json.loads(_SCHEMA_PATH.read_text(encoding="utf-8"))
+
+
+def _kind(value: Any) -> str:
+    """Say in plain words what YAML made of a header value that is not text."""
+    if isinstance(value, bool):
+        return "yes or no"
+    if isinstance(value, (int, float)):
+        return "a number"
+    if isinstance(value, datetime.date):
+        return "a date"
+    if isinstance(value, list):
+        return "a list"
+    return "a block of lines" if isinstance(value, dict) else type(value).__name__
+
+
+def _header_problem(key: str, error: Any) -> str:
+    """Turn one finding of the schema validator into a message that says what to change."""
+    value, rule, expected = error.instance, error.validator, error.validator_value
+    what = f"'{key}'" if len(error.absolute_path) == 1 else f"an entry of '{key}'"
+    if value is None or rule == "minLength":
+        message = f"{what} is empty: give it a value"
+    elif rule == "type" and expected == "array":
+        message = f"{what} has to be a list, such as [support, chat]"
+    elif rule == "type" and isinstance(value, (list, dict)):
+        message = f"{what} has to be one piece of text, not {_kind(value)}"
+    elif rule in ("type", "const", "enum") and not isinstance(value, str):
+        message = f"{what} has to be text, but YAML reads its value as {_kind(value)}: put the value in double quotes"
+    elif rule == "const":
+        message = f'{what} has to be "{expected}", found "{value}"'
+    elif rule == "enum":
+        message = f"{what} has to be one of {', '.join(expected)}, found '{value}'"
+    elif rule == "maxLength":
+        message = f"{what} has {len(value)} characters: shorten it to {expected} or fewer"
+    else:
+        description = _schema()["properties"].get(key, {}).get("description", "")
+        message = f"{what} is not valid, found '{value}'. Expected: {description}"
+    return message
+
+
+def _parse_header(lines: list[str], report: _Report) -> tuple[dict[str, Any] | None, dict[str, int], int] | None:
     """
-    Read one header value.
+    Read the YAML header between the two ``---`` lines. The first line has to be the opening ``---``.
 
-    The header is YAML, but this script has no YAML parser. So it accepts only values that YAML is sure to read as
-    the same text, and reports every other value with a reason.
-
-    :returns: The text of the value, and the reason why YAML would read it differently, if it would.
-    """
-    raw = raw.strip()
-    if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in "\"'":
-        inner = raw[1:-1]
-        if raw[0] == '"':
-            if re.search(r'(?<!\\)"', inner):
-                return inner, 'has a double quote inside the quotes: write it as \\"'
-            return inner.replace('\\"', '"').replace("\\\\", "\\"), None
-        if "'" in inner.replace("''", ""):
-            return inner, "has a single quote inside the quotes: put the value in double quotes"
-        return inner.replace("''", "'"), None
-    if (raw and raw[0] in "[]{}*&!|>'\"%@`,?-") or ": " in raw or " #" in raw or raw.endswith(":"):
-        return raw, "has to be in double quotes, because YAML reads some of its characters in a special way"
-    if _YAML_NOT_TEXT.match(raw):
-        return raw, "has to be in double quotes, because YAML reads it as a number or as yes/no without them"
-    return raw, None
-
-
-def _read_header_value(raw: str) -> _HeaderField:
-    if raw.startswith("[") and raw.endswith("]"):
-        scalars = [_read_scalar(item) for item in _INLINE_LIST_ITEM.findall(raw[1:-1]) if item.strip()]
-        problems = [problem for _, problem in scalars if problem]
-        return _HeaderField(line=0, value=[text for text, _ in scalars], problem=problems[0] if problems else None)
-    if raw[:1] in "|>":
-        return _HeaderField(line=0, value=None)
-    text, problem = _read_scalar(raw)
-    return _HeaderField(line=0, value=text, problem=problem)
-
-
-def _parse_header(lines: list[str], report: _Report) -> tuple[dict[str, _HeaderField], int] | None:
-    """
-    Read the header between the two ``---`` lines. The first line has to be the opening ``---``.
-
-    :returns: The header fields and the index of the first line of the body, or None if the header has no end.
+    :returns: The values of the header, the line of each key, and the index of the first line of the body. The
+        values are None if the header can't be read. The whole result is None if the header has no end.
     """
     end = next((index for index in range(1, len(lines)) if lines[index].strip() == "---"), None)
     if end is None:
         report.error(1, "header-missing", "the header has no closing '---' line")
         return None
+    text = "\n".join(lines[1:end])
+    try:
+        node = yaml.compose(text, Loader=yaml.SafeLoader)
+        values = yaml.safe_load(text)
+    except yaml.YAMLError as error:
+        mark = getattr(error, "problem_mark", None)
+        problem = getattr(error, "problem", None) or "it can't be read"
+        message = (
+            f"the header is not valid YAML: {problem}. If a value has ': ' or ' #' in it, put the value in double "
+            "quotes"
+        )
+        report.error(mark.line + 2 if mark else 2, "header-syntax", message)
+        return None, {}, end + 1
+    if values is None:
+        return {}, {}, end + 1
+    if not isinstance(values, dict) or not isinstance(node, yaml.MappingNode):
+        report.error(2, "header-syntax", "the header has to be lines of the form 'key: value'")
+        return None, {}, end + 1
 
-    fields: dict[str, _HeaderField] = {}
-    current: _HeaderField | None = None
-    for index in range(1, end):
-        raw, number = lines[index], index + 1
-        if not raw.strip() or raw.lstrip().startswith("#"):
+    key_lines: dict[str, int] = {}
+    for key_node, _ in node.value:
+        if not isinstance(key_node, yaml.ScalarNode):
             continue
-        if raw[0] in " \t-" and current is not None:
-            _continue_header_field(current, raw)
-            continue
-        match = _HEADER_KEY.match(raw)
-        if not match:
-            report.error(number, "header-syntax", "can't read this header line: write it as 'key: value'")
-            current = None
-            continue
-        key, value = match.group(1), (match.group(2) or "").strip()
-        if key in fields:
-            report.error(number, "header-duplicate", f"'{key}' is in the header twice: keep one")
-        current = _read_header_value(value) if value else _HeaderField(line=0, value="")
-        current.line = number
-        fields[key] = current
-    return fields, end + 1
-
-
-def _continue_header_field(current: _HeaderField, raw: str) -> None:
-    """Add a line below a header key to its value: an item of a block list, or something this script doesn't read."""
-    item = _HEADER_LIST_ITEM.match(raw)
-    if item and (current.value == "" or isinstance(current.value, list)):
-        text, problem = _read_scalar(item.group(1))
-        current.value = [*current.value, text] if isinstance(current.value, list) else [text]
-        current.problem = current.problem or problem
-    else:
-        current.value = None
+        line = key_node.start_mark.line + 2
+        if key_node.value in key_lines:
+            report.error(line, "header-duplicate", f"'{key_node.value}' is in the header twice: keep one")
+        key_lines[key_node.value] = line
+    return values, key_lines, end + 1
 
 
 def _parse_body(lines: list[str], start: int) -> tuple[int | None, list[_Section]]:
@@ -275,47 +273,33 @@ def _split_label(text: str) -> tuple[str, str | None]:
     return text[: match.start()].strip(), match.group(1)
 
 
-def _check_header(fields: dict[str, _HeaderField], file_stem: str | None, report: _Report) -> str | None:
+def _check_header(
+    values: dict[str, Any], key_lines: dict[str, int], file_stem: str | None, report: _Report
+) -> str | None:
     """
-    Check the header.
+    Check the header against the JSON Schema in ``assets/spec-0.1.schema.json``.
 
     :returns: The type of the spec, if the header has a valid one.
     """
-    texts: dict[str, str] = {}
-    for key in ("spec", "type", "name", "summary", "source"):
-        if key not in fields:
-            if key != "source":
-                report.error(1, "header-required", f"the header has no '{key}': add a line '{key}: ...'")
+    schema = _schema()
+    for key in schema["required"]:
+        if key not in values:
+            report.error(1, "header-required", f"the header has no '{key}': add a line '{key}: ...'")
+    errors = jsonschema.Draft202012Validator(schema).iter_errors(values)
+    invalid = set()
+    for error in sorted(errors, key=lambda error: [str(part) for part in error.absolute_path]):
+        if error.validator == "required" or not error.absolute_path:
             continue
-        entry = fields[key]
-        if not isinstance(entry.value, str) or not entry.value:
-            report.error(entry.line, "header-value", f"'{key}' has to be one line of text")
-        elif entry.problem:
-            report.error(entry.line, "header-quotes", f"the value of '{key}' {entry.problem}")
-        else:
-            texts[key] = entry.value
+        key = str(error.absolute_path[0])
+        invalid.add(key)
+        report.error(key_lines.get(key, 1), f"header-{key}", _header_problem(key, error))
 
-    if "spec" in texts and texts["spec"] != _SPEC_VERSION:
-        report.error(fields["spec"].line, "header-spec", f'spec has to be "{_SPEC_VERSION}", found "{texts["spec"]}"')
-    if "type" in texts and texts["type"] not in _TYPES:
-        choices = ", ".join(_TYPES)
-        report.error(fields["type"].line, "header-type", f"type has to be one of {choices}, found '{texts['type']}'")
-    if "name" in texts and not _NAME.match(texts["name"]):
-        message = f"name has to be lowercase with hyphens, such as 'support-assistant', found '{texts['name']}'"
-        report.error(fields["name"].line, "header-name", message)
-    elif "name" in texts and file_stem is not None and texts["name"] != file_stem:
-        message = f"name is also the file name: rename the file to '{texts['name']}.md' or change the name"
-        report.warning(fields["name"].line, "header-file-name", message)
-    if "summary" in texts and len(texts["summary"]) > _MAX_SUMMARY_LENGTH:
-        message = f"summary has {len(texts['summary'])} characters: shorten it to {_MAX_SUMMARY_LENGTH} or fewer"
-        report.error(fields["summary"].line, "header-summary", message)
-
-    tags = fields.get("tags")
-    if tags is not None and (not isinstance(tags.value, list) or not all(tags.value)):
-        report.error(tags.line, "header-tags", "tags has to be a list of words, such as [support, chat]")
-    elif tags is not None and tags.problem:
-        report.error(tags.line, "header-quotes", f"a value in 'tags' {tags.problem}")
-    return texts["type"] if texts.get("type") in _TYPES else None
+    name = values.get("name")
+    if isinstance(name, str) and "name" not in invalid and file_stem is not None and name != file_stem:
+        message = f"name is also the file name: rename the file to '{name}.md' or change the name"
+        report.warning(key_lines["name"], "header-file-name", message)
+    spec_type = values.get("type")
+    return spec_type if isinstance(spec_type, str) and "type" not in invalid else None
 
 
 def _check_sections(title_line: int | None, sections: list[_Section], report: _Report) -> None:
@@ -409,7 +393,7 @@ def _check_requirements(section: _Section, spec_type: str | None, report: _Repor
     items = _items(section.lines)
     if not items:
         report.error(section.line, "section-empty", "'## Requirements' is empty: add at least one requirement")
-    subject = spec_type or "(?:agent|workflow|index)"
+    subject = spec_type or "(?:" + "|".join(_schema()["properties"]["type"]["enum"]) + ")"
     pattern = re.compile(rf"^(?:the {subject} must\b|(?:when|if)\b.+?,\s*the {subject} must\b)", re.IGNORECASE)
     shown = spec_type or "agent"
     for item, _, text in _entries(items, "R", "a requirement", report):
@@ -585,7 +569,10 @@ def check_text(
     :param final: Whether the spec is about to be built from. If so, it must not have open questions.
     :param root: The folder that the paths in ``[source: ...]`` labels start from. Defaults to the current folder.
     :returns: The findings, ordered by line.
+    :raises RuntimeError: If PyYAML or jsonschema is not installed.
     """
+    if yaml is None or jsonschema is None:
+        raise RuntimeError(_NEEDS_PACKAGES)
     report = _Report(path=path)
     lines = text.splitlines()
     spec_type, body_start = None, 0
@@ -593,8 +580,10 @@ def check_text(
         header = _parse_header(lines, report)
         if header is None:
             return report.findings
-        fields, body_start = header
-        spec_type = _check_header(fields, Path(path).stem if path.endswith(".md") else None, report)
+        values, key_lines, body_start = header
+        if values is not None:
+            file_stem = Path(path).stem if path.endswith(".md") else None
+            spec_type = _check_header(values, key_lines, file_stem, report)
     else:
         report.error(1, "header-missing", "the file must start with a header between two '---' lines")
 
@@ -652,7 +641,7 @@ def main(argv: list[str] | None = None) -> int:
     Run the checker from the command line.
 
     :param argv: The arguments. Defaults to the arguments of the process.
-    :returns: 1 if at least one error was found, otherwise 0.
+    :returns: 1 if at least one error was found, 2 if PyYAML or jsonschema is not installed, otherwise 0.
     """
     parser = argparse.ArgumentParser(description="Check spec files against the spec format 0.1.")
     parser.add_argument("specs", nargs="+", type=Path, metavar="SPEC.md", help="a spec file")
@@ -670,6 +659,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--json", action="store_true", help="print the findings as JSON")
     arguments = parser.parse_args(argv)
+    if yaml is None or jsonschema is None:
+        print(_NEEDS_PACKAGES, file=sys.stderr)
+        return 2
 
     findings = [
         finding

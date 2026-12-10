@@ -175,6 +175,8 @@ class TestValidSpecs:
             pytest.param("tags: [support, chat]", "tags:\n  - support\n  - chat", id="tags as a block list"),
             pytest.param("name: order-helper", "name: 'order-helper'", id="value in single quotes"),
             pytest.param("tags: [support, chat]", "# a comment\ntags: []", id="comment and empty list"),
+            pytest.param("type: agent", "type: agent  # the kind of spec", id="comment after a value"),
+            pytest.param("summary: Answers", "summary: >\n  Answers", id="summary as a block"),
             pytest.param(
                 "tags: [support, chat]",
                 "category: agents\nindustries: [legal]\nowner:\n  team: support\n  mail: a@example.com",
@@ -213,23 +215,47 @@ class TestHeader:
         "old, new, code, message",
         [
             ("type: agent\n", "", "header-required", "the header has no 'type'"),
-            ('spec: "0.1"', 'spec: "0.2"', "header-spec", 'spec has to be "0.1", found "0.2"'),
-            ('spec: "0.1"', "spec: 0.1", "header-quotes", "the value of 'spec' has to be in double quotes"),
-            ("type: agent", "type: pipeline", "header-type", "type has to be one of agent, workflow, index"),
-            ("name: order-helper", "name: Order_Helper", "header-name", "name has to be lowercase with hyphens"),
+            ('spec: "0.1"', 'spec: "0.2"', "header-spec", '\'spec\' has to be "0.1", found "0.2"'),
+            ('spec: "0.1"', "spec: 0.1", "header-spec", "'spec' has to be text, but YAML reads its value as a number"),
+            ("type: agent", "type: pipeline", "header-type", "'type' has to be one of agent, workflow, index"),
+            ("type: agent", "type: yes", "header-type", "YAML reads its value as yes or no"),
+            (
+                "name: order-helper",
+                "name: Order_Helper",
+                "header-name",
+                "'name' is not valid, found 'Order_Helper'. Expected: A short name in lowercase with hyphens.",
+            ),
+            ("name: order-helper", "name: 2026-12-09", "header-name", "YAML reads its value as a date"),
             ("summary: Answers", "summary: " + "a" * 200 + " Answers", "header-summary", "shorten it to 200 or fewer"),
-            ("summary: Answers", "summary: Order helper: answers", "header-quotes", "the value of 'summary' has to be"),
             (
                 "summary: Answers questions about orders and opens tickets.",
                 "summary:",
-                "header-value",
-                "'summary' has to be one line of text",
+                "header-summary",
+                "'summary' is empty: give it a value",
             ),
-            ("summary: Answers", "summary: >\n  Answers", "header-value", "'summary' has to be one line of text"),
-            ("tags: [support, chat]", "tags: support", "header-tags", "tags has to be a list of words"),
-            ("tags: [support, chat]", "tags: [support, 2]", "header-quotes", "a value in 'tags' has to be"),
+            (
+                "summary: Answers questions about orders and opens tickets.",
+                "summary: [a, b]",
+                "header-summary",
+                "has to be one piece of text, not a list",
+            ),
+            (
+                "summary: Answers",
+                "summary: Order helper: answers",
+                "header-syntax",
+                "the header is not valid YAML: mapping values are not allowed here. If a value has ': ' or ' #'",
+            ),
+            ("tags: [support, chat]", "tags: support", "header-tags", "'tags' has to be a list, such as"),
+            (
+                "tags: [support, chat]",
+                "tags: [support, 2]",
+                "header-tags",
+                "an entry of 'tags' has to be text, but YAML reads its value as a number",
+            ),
+            ("tags: [support, chat]", "tags: [2026-12-09]", "header-tags", "YAML reads its value as a date"),
+            ("tags: [support, chat]", "source: 12", "header-source", "'source' has to be text"),
             ("type: agent\n", "type: agent\ntype: agent\n", "header-duplicate", "'type' is in the header twice"),
-            ("tags: [support, chat]", "just some words", "header-syntax", "write it as 'key: value'"),
+            ("tags: [support, chat]", "just some words", "header-syntax", "the header is not valid YAML"),
         ],
     )
     def test_invalid_header_is_reported(self, old, new, code, message):
@@ -245,6 +271,11 @@ class TestHeader:
         findings = check_text("---\n---\n" + _BODY)
         assert [finding.code for finding in findings] == ["header-required"] * 4
         assert [finding.message.split("'")[1] for finding in findings] == ["spec", "type", "name", "summary"]
+
+    def test_header_that_is_not_a_list_of_keys_is_reported(self):
+        findings = check_text("---\n- spec\n- type\n---\n" + _BODY)
+        assert [finding.code for finding in findings] == ["header-syntax"]
+        assert "lines of the form 'key: value'" in findings[0].message
 
     def test_header_without_closing_line_is_reported(self):
         assert _codes(_changed("tags: [support, chat]\n---\n", "tags: [support, chat]\n")) == ["header-missing"]
@@ -281,6 +312,30 @@ class TestHeaderSchema:
             pytest.param(_HEADER.replace("tags: [support, chat]", "tags: support"), id="tags as text"),
             pytest.param(_HEADER.replace("tags: [support, chat]", "tags: [support, 2]"), id="number in tags"),
             pytest.param(_HEADER.replace("tags: [support, chat]", "source: [a, b]"), id="source as a list"),
+            pytest.param(_HEADER.replace("type: agent", "type: agent # a comment"), id="comment after a value"),
+            pytest.param(_HEADER.replace("tags: [support, chat]", "tags: [a, b] # note"), id="comment after a list"),
+            pytest.param(
+                _HEADER.replace("summary: Answers questions about orders and opens tickets.", 'summary: "A." # note'),
+                id="comment after a quoted value",
+            ),
+            pytest.param(_HEADER.replace("tags: [support, chat]", "tags: [2026-12-09]"), id="date in tags"),
+            pytest.param(_HEADER.replace("tags: [support, chat]", "tags: [0x1F]"), id="hex number in tags"),
+            pytest.param(_HEADER.replace("tags: [support, chat]", "tags: [1:30]"), id="sexagesimal number in tags"),
+            pytest.param(_HEADER.replace("tags: [support, chat]", "tags: [.inf]"), id="infinity in tags"),
+            pytest.param(_HEADER.replace("tags: [support, chat]", "tags: [012]"), id="octal number in tags"),
+            pytest.param(_HEADER.replace("tags: [support, chat]", "tags: [y, n]"), id="y and n in tags"),
+            pytest.param(_HEADER.replace("tags: [support, chat]", "tags:"), id="tags without a value"),
+            pytest.param(_HEADER.replace("tags: [support, chat]", 'tags: ["", a]'), id="empty tag"),
+            pytest.param(_HEADER.replace("name: order-helper", "name: 2026-12-09"), id="name as a date"),
+            pytest.param(_HEADER.replace("summary: Answers", "summary: 2026-12-09 Answers"), id="summary with a date"),
+            pytest.param(_HEADER.replace("summary: Answers", "summary: >\n  Answers"), id="summary as a block"),
+            pytest.param(
+                _HEADER.replace("summary: Answers questions about orders and opens tickets.", 'summary: ""'),
+                id="empty summary",
+            ),
+            pytest.param(_HEADER.replace('spec: "0.1"', "spec: '0.1'"), id="spec in single quotes"),
+            pytest.param("---\n- spec\n- type\n---\n", id="header that is a list"),
+            pytest.param("---\n---\n", id="empty header"),
         ],
     )
     def test_checker_and_schema_accept_the_same_headers(self, header):
@@ -471,6 +526,21 @@ class TestFinal:
     def test_spec_without_open_questions_has_no_findings(self):
         spec = _SPEC[: _SPEC.index("## Open questions")]
         assert check_text(spec, final=True) == []
+
+
+class TestWithoutItsPackages:
+    @pytest.mark.parametrize("package", ["yaml", "jsonschema"])
+    def test_command_line_says_how_to_get_them_and_exits_with_two(self, tmp_path, capsys, monkeypatch, package):
+        monkeypatch.setattr(_module, package, None)
+        path = tmp_path / "order-helper.md"
+        path.write_text(_SPEC, encoding="utf-8")
+        assert main([str(path)]) == 2
+        assert "check_spec.py needs PyYAML and jsonschema" in capsys.readouterr().err
+
+    def test_check_text_raises(self, monkeypatch):
+        monkeypatch.setattr(_module, "jsonschema", None)
+        with pytest.raises(RuntimeError, match="check_spec.py needs PyYAML and jsonschema"):
+            check_text(_SPEC)
 
 
 class TestCommandLine:
