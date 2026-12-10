@@ -42,7 +42,7 @@ You can pass any chat completion parameters valid for the `openai.ChatCompletion
 
 ### Tools and Reasoning
 
-Over the Chat Completions API, `gpt-5.6` models, `gpt-6-sol`, and `gpt-6-luna` accept tools only with `reasoning_effort` set to `"none"`. When you pass tools to one of these models and don't set `reasoning_effort` in `generation_kwargs`, `OpenAIChatGenerator` sends `"none"`. If you set another value, OpenAI rejects the request. To combine reasoning with tools, use [`OpenAIResponsesChatGenerator`](openairesponseschatgenerator.mdx).
+Over the Chat Completions API, `gpt-5.6` models, `gpt-6-sol`, `gpt-6-luna`, and `gpt-6.1-terra` accept tools only with `reasoning_effort` set to `"none"`. When you pass tools to one of these models and don't set `reasoning_effort` in `generation_kwargs`, `OpenAIChatGenerator` sends `"none"`. If you set another value, OpenAI rejects the request. To combine reasoning with tools, use [`OpenAIResponsesChatGenerator`](openairesponseschatgenerator.mdx).
 
 ### Structured Output
 
@@ -65,7 +65,7 @@ class NobelPrizeInfo(BaseModel):
 
 
 client = OpenAIChatGenerator(
-    model="gpt-4o-2024-08-06",
+    model="gpt-6-luna",
     generation_kwargs={"response_format": NobelPrizeInfo},
 )
 

@@ -54,12 +54,13 @@ from haystack.tools import (
     serialize_tools_or_toolset,
 )
 from haystack.utils import Secret, deserialize_callable, serialize_callable
+from haystack.utils.misc import _warn_if_using_openai_env_vars
 
 logger = logging.getLogger(__name__)
 
 # These models reason by default, but Chat Completions accepts function tools for them only with
 # `reasoning_effort="none"` and returns HTTP 400 otherwise.
-_NO_REASONING_TOOL_CALL_MODEL_PREFIXES = ("gpt-5.6", "gpt-6-sol", "gpt-6-luna")
+_NO_REASONING_TOOL_CALL_MODEL_PREFIXES = ("gpt-5.6", "gpt-6-sol", "gpt-6-luna", "gpt-6.1-terra")
 
 
 @component
@@ -107,6 +108,7 @@ class OpenAIChatGenerator:
 
     SUPPORTED_MODELS: ClassVar[list[str]] = [
         "gpt-6.1-sol",
+        "gpt-6.1-terra",
         "gpt-6-astra",
         "gpt-6-sol",
         "gpt-6-luna",
@@ -148,10 +150,6 @@ class OpenAIChatGenerator:
         """
         Creates an instance of OpenAIChatGenerator. Unless specified otherwise in `model`, uses OpenAI's gpt-5.6-terra.
 
-        Before initializing the component, you can set the 'OPENAI_TIMEOUT' and 'OPENAI_MAX_RETRIES'
-        environment variables to override the `timeout` and `max_retries` parameters respectively
-        in the OpenAI client.
-
         :param api_key: The OpenAI API key.
             You can set it with an environment variable `OPENAI_API_KEY`, or pass with this parameter
             during initialization.
@@ -171,9 +169,10 @@ class OpenAIChatGenerator:
             - `max_completion_tokens`: An upper bound for the number of tokens that can be generated for a completion,
                 including visible output tokens and reasoning tokens.
             - `reasoning_effort`: How much effort a reasoning model spends on reasoning, for example `"none"`,
-                `"low"`, or `"high"`. Over Chat Completions, gpt-5.6, gpt-6-sol, and gpt-6-luna models accept tools
-                only with `"none"`, so when you pass tools to these models without setting `reasoning_effort`, the
-                component sends `"none"`. To combine reasoning with tools, use `OpenAIResponsesChatGenerator`.
+                `"low"`, or `"high"`. Over Chat Completions, gpt-5.6, gpt-6-sol, gpt-6-luna, and gpt-6.1-terra models
+                accept tools only with `"none"`, so when you pass tools to these models without setting
+                `reasoning_effort`, the component sends `"none"`. To combine reasoning with tools, use
+                `OpenAIResponsesChatGenerator`.
             - `temperature`: What sampling temperature to use. Higher values mean the model will take more risks.
                 Try 0.9 for more creative applications and 0 (argmax sampling) for ones with a well-defined answer.
             - `top_p`: An alternative to sampling with temperature, called nucleus sampling, where the model
@@ -201,9 +200,11 @@ class OpenAIChatGenerator:
         :param timeout:
             Timeout for OpenAI client calls. If not set, it defaults to either the
             `OPENAI_TIMEOUT` environment variable, or 30 seconds.
+            Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
         :param max_retries:
             Maximum number of retries to contact OpenAI after an internal error.
             If not set, it defaults to either the `OPENAI_MAX_RETRIES` environment variable, or set to 5.
+            Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
         :param tools:
             A list of Tool and/or Toolset objects, or a single Toolset for which the model can prepare calls.
         :param tools_strict:
@@ -242,6 +243,7 @@ class OpenAIChatGenerator:
         max_retries = (
             self.max_retries if self.max_retries is not None else int(os.environ.get("OPENAI_MAX_RETRIES", "5"))
         )
+        _warn_if_using_openai_env_vars(timeout=self.timeout, max_retries=self.max_retries)
         return {
             "api_key": self.api_key.resolve_value(),
             "organization": self.organization,
@@ -761,10 +763,12 @@ def _convert_chat_completion_to_chat_message(
                 )
 
     logprobs = _serialize_object(choice.logprobs) if choice.logprobs else None
+    # A refusal arrives with finish_reason "stop", so report it as "content_filter" like other providers' refusals
+    finish_reason = "content_filter" if message.refusal and choice.finish_reason == "stop" else choice.finish_reason
     meta = {
         "model": completion.model,
         "index": choice.index,
-        "finish_reason": choice.finish_reason,
+        "finish_reason": finish_reason,
         "usage": _serialize_object(completion.usage),
     }
     if logprobs:
@@ -879,6 +883,11 @@ def _convert_chat_completion_chunk_to_streaming_chunk(
     if choice.delta and choice.delta.content:
         content = choice.delta.content
 
+    finish_reason = finish_reason_mapping.get(choice.finish_reason) if choice.finish_reason else None
+    # A refusal streamed in earlier chunks ends with finish_reason "stop", so report it as "content_filter"
+    if finish_reason == "stop" and any(c.meta.get("refusal") for c in previous_chunks):
+        finish_reason = "content_filter"
+
     return StreamingChunk(
         content=content,
         component_info=component_info,
@@ -886,6 +895,6 @@ def _convert_chat_completion_chunk_to_streaming_chunk(
         # The first chunk is always a start message chunk that only contains role information, so if we reach here
         # and previous_chunks is length 1 then this is the start of text content.
         start=len(previous_chunks) == 1,
-        finish_reason=finish_reason_mapping.get(choice.finish_reason) if choice.finish_reason else None,
+        finish_reason=finish_reason,
         meta=meta,
     )

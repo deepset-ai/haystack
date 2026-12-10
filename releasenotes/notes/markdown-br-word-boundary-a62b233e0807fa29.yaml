@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    ``MarkdownToDocument`` now replaces inline ``<br>`` tags with a space. Previously, the tags were removed without
+    a separator, joining the words around them.

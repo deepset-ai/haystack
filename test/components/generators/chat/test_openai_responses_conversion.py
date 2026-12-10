@@ -404,7 +404,14 @@ class TestConversionToStreamingChunks:
 
     def test_convert_streaming_chunks_scans_for_final_response_and_finish_reason(self) -> None:
         chunks = [
-            StreamingChunk(content="Hello", meta={"received_at": ANY}),
+            StreamingChunk(content="", meta={"type": "response.created", "received_at": "2026-12-01T10:00:00.000000"}),
+            StreamingChunk(
+                content="",
+                index=0,
+                reasoning=ReasoningContent(reasoning_text="", extra={"type": "reasoning"}),
+                meta={"received_at": "2026-12-01T10:00:00.050000"},
+            ),
+            StreamingChunk(content="Hello", meta={"received_at": "2026-12-01T10:00:00.100000"}),
             StreamingChunk(
                 content="",
                 finish_reason="stop",
@@ -427,6 +434,7 @@ class TestConversionToStreamingChunks:
             "id": "resp_123",
             "usage": {"input_tokens": 1, "output_tokens": 2, "total_tokens": 3},
             "finish_reason": "stop",
+            "completion_start_time": "2026-12-01T10:00:00.100000",
         }
 
     @pytest.mark.parametrize(
@@ -596,20 +604,6 @@ class TestConversionToStreamingChunks:
                 "metadata": {},
                 "model": "gpt-5-mini-2025-08-07",
                 "object": "response",
-                "tools": [
-                    {
-                        "name": "weather",
-                        "parameters": {
-                            "type": "object",
-                            "properties": {"city": {"type": "string"}},
-                            "required": ["city"],
-                            "additionalProperties": False,
-                        },
-                        "strict": False,
-                        "type": "function",
-                        "description": "useful to determine the weather in a given location",
-                    }
-                ],
                 "top_p": 1.0,
                 "reasoning": {"effort": "medium", "generate_summary": None, "summary": None},
                 "usage": {
@@ -621,6 +615,7 @@ class TestConversionToStreamingChunks:
                 },
                 "store": True,
                 "finish_reason": "tool_calls",
+                "completion_start_time": ANY,
             },
         )
 
@@ -1311,6 +1306,7 @@ class TestConversionToStreamingChunks:
             "finish_reason": "stop",
             "annotations": [citation],
             "annotation_offsets": [len(intro)],
+            "completion_start_time": ANY,
         }
 
     def test_streaming_refusal_does_not_duplicate_done_events(self) -> None:
@@ -1368,6 +1364,7 @@ class TestConversionToStreamingChunks:
 
         assert message.text is None
         assert message.meta["refusal"] == "I cannot help."
+        assert message.meta["finish_reason"] == "content_filter"
 
     def test_convert_only_function_call(self) -> None:
 
@@ -1807,6 +1804,26 @@ class TestResponseToChatMessage:
             "annotation_offsets": [0],
         }
 
+    def test_convert_response_drops_echoed_tools_from_meta(self) -> None:
+        response = Response.model_construct(
+            id="resp_1",
+            status="completed",
+            output=[],
+            tools=[
+                FunctionTool(
+                    name="weather",
+                    parameters={"type": "object", "properties": {"city": {"type": "string"}}},
+                    strict=False,
+                    type="function",
+                    description="useful to determine the weather in a given location",
+                )
+            ],
+        )
+
+        message = _convert_response_to_chat_message(response)
+
+        assert message.meta == {"id": "resp_1", "status": "completed", "finish_reason": "stop"}
+
     @pytest.mark.parametrize(
         ("incomplete_reason", "finish_reason"), [("max_output_tokens", "length"), ("content_filter", "content_filter")]
     )
@@ -1891,6 +1908,7 @@ class TestResponseToChatMessage:
         message = _convert_response_to_chat_message(response)
         assert message.text is None
         assert message.meta["refusal"] == "I cannot help."
+        assert message.meta["finish_reason"] == "content_filter"
 
     def test_convert_system_message(self) -> None:
 

@@ -1,0 +1,7 @@
+---
+features:
+  - |
+    Added an ``extract_metadata`` option to ``HTMLToDocument``. When enabled, it stores available page metadata
+    in ``Document.meta`` under ``html_title``, ``html_author``, ``html_date``, ``html_description`` and
+    ``html_sitename``. You can use these fields to cite pages by title or filter documents by date.
+    Metadata extraction is disabled by default.

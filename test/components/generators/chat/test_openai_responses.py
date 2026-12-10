@@ -6,7 +6,7 @@ import json
 import os
 from pathlib import Path
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import ANY, AsyncMock, MagicMock
 
 import httpx
 import pytest
@@ -1357,7 +1357,7 @@ class TestRateLimitHeaders:
 
         assert all("rate_limit_headers" not in chunk.meta for chunk in streamed)
         assert result["replies"][0].text == "Paris"
-        assert result["replies"][0].meta == META_WITH_RATE_LIMIT_HEADERS
+        assert result["replies"][0].meta == {**META_WITH_RATE_LIMIT_HEADERS, "completion_start_time": ANY}
 
     async def test_included_in_meta_run_async(self) -> None:
         response = httpx.Response(200, json=RESPONSE_PAYLOAD, headers=RATE_LIMIT_HEADERS)

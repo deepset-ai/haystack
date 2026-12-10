@@ -60,6 +60,11 @@ Creates a CSVToDocument component.
 - **delimiter** (<code>str</code>) – CSV delimiter used when parsing in row mode (passed to `csv.DictReader`).
 - **quotechar** (<code>str</code>) – CSV quote character used when parsing in row mode (passed to `csv.DictReader`).
 
+**Raises:**
+
+- <code>ValueError</code> – If `conversion_mode` is neither `"file"` nor `"row"`, or if `delimiter` or `quotechar`
+  has a length other than one character.
+
 #### run
 
 ```python
@@ -307,6 +312,8 @@ __init__(
     extraction_kwargs: dict[str, Any] | None = None,
     store_full_path: bool = False,
     encoding: str | None = None,
+    *,
+    extract_metadata: bool = False
 ) -> None
 ```
 
@@ -322,6 +329,9 @@ Create an HTMLToDocument component.
 - **encoding** (<code>str | None</code>) – The encoding to use when decoding HTML files. If None (the default), Trafilatura detects the encoding.
   If detection produces incorrect characters, install `trafilatura[all]` for additional encoding detection
   support, or set this parameter if you know the encoding.
+- **extract_metadata** (<code>bool</code>) – If True, add available page metadata to `Document.meta` under `html_title`, `html_author`, `html_date`,
+  `html_description` and `html_sitename`. For these keys, values passed to `run(meta=...)` take precedence
+  over `ByteStream.meta`, and both take precedence over values extracted from the page.
 
 #### to_dict
 
@@ -735,6 +745,11 @@ Converts files to ImageContent objects.
 
 Converts one or more JSON files into a text document.
 
+By default, it uses UTF-8 encoding (`utf-8-sig`, which also strips a byte order mark if
+present) when converting files but you can also set a custom encoding.
+If the encoding is specified in the metadata of a source ByteStream, it overrides the
+component's encoding.
+
 ### Usage examples
 
 ```python
@@ -807,6 +822,7 @@ __init__(
     content_key: str | None = None,
     extra_meta_fields: set[str] | Literal["*"] | None = None,
     store_full_path: bool = False,
+    encoding: str = "utf-8-sig",
 ) -> None
 ```
 
@@ -845,6 +861,9 @@ Initialization will fail if neither `jq_schema` nor `content_key` are set.
   If `jq_schema` is specified, all keys will be extracted from that object.
 - **store_full_path** (<code>bool</code>) – If True, the full path of the file is stored in the metadata of the document.
   If False, only the file name is stored.
+- **encoding** (<code>str</code>) – The encoding of the JSON files to convert.
+  If the encoding is specified in the metadata of a source ByteStream,
+  it overrides this value.
 
 **Raises:**
 
@@ -1367,6 +1386,8 @@ print(documents[0].content)
 __init__(
     store_full_path: bool = False,
     link_format: Literal["markdown", "plain", "none"] = "none",
+    *,
+    include_speaker_notes: bool = False
 ) -> None
 ```
 
@@ -1380,6 +1401,9 @@ Create a PPTXToDocument component.
 - `"markdown"`: `[text](url)`
 - `"plain"`: `text (url)`
 - `"none"`: Only the text is extracted, link addresses are ignored.
+- **include_speaker_notes** (<code>bool</code>) – If True, the speaker notes of each slide are added after the text of that slide, on the same page.
+  Links in the notes are formatted according to `link_format`. Slides without notes are not affected.
+  If False, speaker notes are ignored.
 
 #### to_dict
 

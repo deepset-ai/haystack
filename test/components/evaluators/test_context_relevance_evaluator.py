@@ -101,6 +101,7 @@ class TestContextRelevanceEvaluator:
             chat_generator=chat_generator,
             examples=[{"inputs": {"questions": "What is football?"}, "outputs": {"score": 0}}],
             raise_on_failure=False,
+            max_workers=4,
             progress_bar=False,
         )
         data = component.to_dict()
@@ -111,6 +112,7 @@ class TestContextRelevanceEvaluator:
                 "examples": [{"inputs": {"questions": "What is football?"}, "outputs": {"score": 0}}],
                 "progress_bar": False,
                 "raise_on_failure": False,
+                "max_workers": 4,
             },
         }
 
@@ -175,7 +177,7 @@ class TestContextRelevanceEvaluator:
                 {"score": 0, "relevant_statements": [], "status": "evaluated"},
             ],
             "score": 0.5,
-            "meta": None,
+            "meta": [{}, {}],
             "individual_scores": [1, 0],
         }
 
@@ -207,7 +209,7 @@ class TestContextRelevanceEvaluator:
                 {"score": 0, "relevant_statements": [], "status": "evaluated"},
             ],
             "score": 0.5,
-            "meta": None,
+            "meta": [{}, {}],
             "individual_scores": [1, 0],
         }
 
@@ -345,7 +347,7 @@ class TestContextRelevanceEvaluatorAsync:
                 {"score": 0, "relevant_statements": [], "status": "evaluated"},
             ],
             "score": 0.5,
-            "meta": None,
+            "meta": [{}, {}],
             "individual_scores": [1, 0],
         }
 
