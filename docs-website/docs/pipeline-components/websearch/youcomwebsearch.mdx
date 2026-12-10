@@ -28,7 +28,7 @@ Search the web using the You.com Search API.
 
 When you give `YouComWebSearch` a query, it uses the [You.com Search API](https://you.com/docs/api-reference/search/v1-search) to search the web and return relevant content as Haystack `Document` objects. It also returns a list of the source URLs.
 
-Unlike most other websearch components, `YouComWebSearch` works with zero configuration: when no API key is available, it searches using You.com's [keyless free tier](https://you.com/docs/api-reference/search/v1-agents-search) (rate limited per IP), so getting-started pipelines can run without any setup. Set the `YOUDOTCOM_API_KEY` environment variable (or pass `api_key`) to use the keyed API instead, with higher limits.
+Unlike most other websearch components, `YouComWebSearch` works with zero configuration: when no API key is available, it searches using You.com's [keyless free tier](https://you.com/pricing) (rate limited per IP), so getting-started pipelines can run without any setup. Set the `YOUDOTCOM_API_KEY` environment variable (or pass `api_key`) to use the keyed API instead, with higher limits.
 
 Pass `keyless_fallback=False` to require a key and fail fast with a `YouComError` instead of silently degrading to the keyless tier — useful in production pipelines where a missing key should surface as an error.
 
