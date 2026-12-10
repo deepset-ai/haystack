@@ -58,7 +58,7 @@ hooks = {
 | Parameter | Default | Description |
 | --- | --- | --- |
 | `model` | `"ProtectAI/deberta-v3-base-prompt-injection-v2"` | The name or path of a Hugging Face text classification model. |
-| `injection_labels` | `None` | The model labels that indicate an injection. Their scores are summed into the injection score. If `None`, `["INJECTION"]`, the attack label of the default model. For example, `meta-llama/Llama-Prompt-Guard-2-86M` uses `["LABEL_1"]`. |
+| `injection_labels` | `None` | The model labels that indicate an injection, as listed in `id2label` in the model's `config.json`. Their scores are summed into the injection score. If `None`, `["INJECTION"]`, the attack label of the default model. |
 | `threshold` | `0.5` | The injection score, between 0 and 1, at or above which a message is treated as an injection. |
 | `action` | `"block"` | What to do with an injection: `"block"` replaces its text with `block_message` and a note for the model, and `"stop"` also stops the run. |
 | `on_error` | `"block"` | What to do with the checked messages when classification fails: `"block"` replaces them with `block_message` and a note for the model, `"stop"` also stops the run, and `"pass"` leaves them unchanged, which can let an injection through. |
@@ -138,12 +138,12 @@ print(result["exit_reason"])
 
 ### Using another model
 
-To use another prompt injection model, set `model` and set `injection_labels` to the labels that model uses for attacks. Check the model card for its labels. Gated models, such as Llama Prompt Guard, need a Hugging Face token with access to the model:
+To use another prompt injection model, set `model` and set `injection_labels` to the labels the model returns for attacks. These are the labels in the `id2label` field of the model's `config.json`, which can differ from the class names on the model card. Gated models need a Hugging Face token with access to the model:
 
 ```python
 injection_hook = TransformersPromptInjectionHook(
-    model="meta-llama/Llama-Prompt-Guard-2-86M",
-    injection_labels=["LABEL_1"],
+    model="<model-id>",
+    injection_labels=["<attack-label>"],
 )
 ```
 
