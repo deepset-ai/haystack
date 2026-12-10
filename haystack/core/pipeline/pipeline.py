@@ -315,7 +315,8 @@ class Pipeline(PipelineBase):
             without outgoing connections.
 
         :raises ValueError:
-            If invalid inputs are provided to the pipeline.
+            If invalid inputs are provided to the pipeline, or if `include_outputs_from` contains a name that is
+            not a component in the pipeline.
         :raises PipelineRuntimeError:
             If the Pipeline contains cycles with unsupported connections that would cause
             it to get stuck and fail running.
@@ -397,6 +398,8 @@ class Pipeline(PipelineBase):
 
             # also intermediate_outputs from the snapshot when resuming
             pipeline_outputs = _deserialize_value_with_schema(pipeline_snapshot.pipeline_state.pipeline_outputs)
+
+        self._validate_include_outputs_from(include_outputs_from)
 
         cached_topological_sort = None
         # We need to access a component's receivers multiple times during a pipeline run.
@@ -889,7 +892,8 @@ class Pipeline(PipelineBase):
         :return: An async iterator containing partial (and final) outputs.
 
         :raises ValueError:
-            If invalid inputs are provided to the pipeline, or if `concurrency_limit` is less than 1.
+            If invalid inputs are provided to the pipeline, if `concurrency_limit` is less than 1, or if
+            `include_outputs_from` contains a name that is not a component in the pipeline.
         :raises PipelineMaxComponentRuns:
             If a component exceeds the maximum number of allowed executions within the pipeline.
         :raises PipelineRuntimeError:
@@ -916,6 +920,8 @@ class Pipeline(PipelineBase):
 
         # Raise ValueError if input is malformed in some way
         self.validate_input(data)
+
+        self._validate_include_outputs_from(include_outputs_from)
 
         # We create a list of components in the pipeline sorted by name, so that the algorithm runs
         # deterministically and independent of insertion order into the pipeline.
@@ -1189,7 +1195,8 @@ class Pipeline(PipelineBase):
             without outgoing connections.
 
         :raises ValueError:
-            If invalid inputs are provided to the pipeline, or if `concurrency_limit` is less than 1.
+            If invalid inputs are provided to the pipeline, if `concurrency_limit` is less than 1, or if
+            `include_outputs_from` contains a name that is not a component in the pipeline.
         :raises PipelineRuntimeError:
             If the Pipeline contains cycles with unsupported connections that would cause
             it to get stuck and fail running.
@@ -1285,7 +1292,8 @@ class Pipeline(PipelineBase):
 
         :raises ValueError:
             If `streaming_components` contains unknown component names or components that do not support streaming,
-            or if invalid inputs are provided to the pipeline, or if `concurrency_limit` is less than 1.
+            or if invalid inputs are provided to the pipeline, or if `concurrency_limit` is less than 1, or if
+            `include_outputs_from` contains a name that is not a component in the pipeline.
         :raises PipelineRuntimeError:
             Surfaced during iteration. If the Pipeline contains cycles with unsupported connections that would cause
             it to get stuck and fail running, or if a Component fails or returns output in an unsupported type.
