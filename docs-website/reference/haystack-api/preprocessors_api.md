@@ -17,6 +17,8 @@ for the optional ignoring of a specified number of rows and columns before perfo
 the cleaning operation. Additionally, it provides options to keep document IDs and
 control whether empty rows and columns should be removed.
 
+Nonempty strings such as `NA`, `NULL`, and `NaN` are preserved as text.
+
 #### __init__
 
 ```python
