@@ -91,9 +91,8 @@ Fetch the content of SharePoint and OneDrive items and return them as `ByteStrea
 
 **Parameters:**
 
-- **access_token** (<code>str | Secret</code>) – A delegated Microsoft Graph bearer token for the user whose content is fetched,
-  typically wired from an upstream `OAuthTokenResolver` (which emits a plain `str`). A `Secret` is also
-  accepted and resolved internally.
+- **access_token** (<code>str | Secret</code>) – A delegated Microsoft Graph bearer token for the user whose content is fetched, typically
+  wired from an upstream `OAuthTokenResolver`, which emits a `Secret`. A plain `str` is also accepted.
 - **targets** (<code>list\[Document | str\]</code>) – The items to fetch, as either `Document`s emitted by `MSSharePointRetriever` or raw
   SharePoint/OneDrive `web_url` strings (the two may also be mixed in one list). For a `Document`, the
   `web_url` in its meta is fetched and `file_name`, `mime_type`, `entity_type`, and the SharePoint IDs
@@ -123,9 +122,8 @@ Asynchronously fetch the content of SharePoint and OneDrive items and return the
 
 **Parameters:**
 
-- **access_token** (<code>str | Secret</code>) – A delegated Microsoft Graph bearer token for the user whose content is fetched,
-  typically wired from an upstream `OAuthTokenResolver` (which emits a plain `str`). A `Secret` is also
-  accepted and resolved internally.
+- **access_token** (<code>str | Secret</code>) – A delegated Microsoft Graph bearer token for the user whose content is fetched, typically
+  wired from an upstream `OAuthTokenResolver`, which emits a `Secret`. A plain `str` is also accepted.
 - **targets** (<code>list\[Document | str\]</code>) – The items to fetch, as either `Document`s emitted by `MSSharePointRetriever` or raw
   SharePoint/OneDrive `web_url` strings (the two may also be mixed in one list). For a `Document`, the
   `web_url` in its meta is fetched and `file_name`, `mime_type`, `entity_type`, and the SharePoint IDs
@@ -274,8 +272,8 @@ Search SharePoint and OneDrive and return the matching documents.
   `path:"https://contoso.sharepoint.com/sites/Team"`. See the
   [KQL syntax reference](https://learn.microsoft.com/en-us/sharepoint/dev/general-development/keyword-query-language-kql-syntax-reference).
 - **access_token** (<code>str | Secret</code>) – A Microsoft Graph bearer token. For delegated auth, pass a per-user token wired from
-  an upstream `OAuthResolver`. For app-only (client-credentials) auth, pass an application token and set
-  `region` at init time. A `Secret` is also accepted and resolved internally.
+  an upstream `OAuthTokenResolver`, which emits a `Secret`. For app-only (client-credentials) auth, pass
+  an application token and set `region` at init time. A plain `str` is also accepted.
 - **top_k** (<code>int | None</code>) – Overrides the `top_k` configured at initialization for this run.
 
 **Returns:**
@@ -304,8 +302,8 @@ Asynchronously search SharePoint and OneDrive and return the matching documents.
   `path:"https://contoso.sharepoint.com/sites/Team"`. See the
   [KQL syntax reference](https://learn.microsoft.com/en-us/sharepoint/dev/general-development/keyword-query-language-kql-syntax-reference).
 - **access_token** (<code>str | Secret</code>) – A Microsoft Graph bearer token. For delegated auth, pass a per-user token wired from
-  an upstream `OAuthResolver`. For app-only (client-credentials) auth, pass an application token and set
-  `region` at init time. A `Secret` is also accepted and resolved internally.
+  an upstream `OAuthTokenResolver`, which emits a `Secret`. For app-only (client-credentials) auth, pass
+  an application token and set `region` at init time. A plain `str` is also accepted.
 - **top_k** (<code>int | None</code>) – Overrides the `top_k` configured at initialization for this run.
 
 **Returns:**

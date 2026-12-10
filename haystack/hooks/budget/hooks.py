@@ -4,11 +4,12 @@
 
 from typing import Any
 
-from haystack import logging
+from haystack import logging, tracing
 from haystack.components.agents.state.state import State
+from haystack.components.agents.state.state_utils import replace_values
 from haystack.components.agents.utils import _INPUT_TOKEN_KEYS, _OUTPUT_TOKEN_KEYS, _first_numeric
 from haystack.core.serialization import default_from_dict, default_to_dict
-from haystack.dataclasses import ChatMessage
+from haystack.dataclasses import ChatMessage, ToolCall
 from haystack.hooks.utils import _SYSTEM_REMINDER_META_KEY
 from haystack.utils.experimental import _experimental
 
@@ -24,6 +25,10 @@ _STEPS_REMAINING_TEMPLATE = (
 _LAST_STEP_TEMPLATE = (
     "This is your last step of {max_agent_steps}. Give your final answer now: you will not see the results of any "
     "further tool calls."
+)
+
+_TOOL_BUDGET_EXCEEDED_TEMPLATE = (
+    "Tool budget for '{tool_name}' is used up ({used}/{allowance}). Continue with the results you already have."
 )
 
 
@@ -191,3 +196,160 @@ class StepBudgetReminderHook:
         :returns: The deserialized hook.
         """
         return default_from_dict(cls, data=data)
+
+
+@_experimental
+class ToolBudgetHook:
+    """
+    Caps how often each tool can be called in one Agent run.
+
+    This `before_tool` hook checks each pending tool call against its allowance. A call over budget doesn't run.
+    Instead, it gets an error tool result telling the model the budget is used up, so the model can carry on with the
+    results it already has and finish. Calls within budget run as usual.
+
+    A key in `budgets` is a tool name, or `"*"` to give each tool without its own entry a separate allowance of that
+    size. Tools not covered by any key are not limited.
+
+    Calls already made in the run are read from `tool_call_counts` in `State`. Calls requested in the same step count
+    against the remaining allowance in order, so three parallel `search` calls with one call left run the first and
+    reject the other two. Rejected calls don't count toward the budget.
+
+    <!-- test-ignore -->
+    ```python
+    from haystack.components.agents import Agent
+    from haystack.components.generators.chat import OpenAIResponsesChatGenerator
+    from haystack.hooks.budget import ToolBudgetHook
+
+    agent = Agent(
+        chat_generator=OpenAIResponsesChatGenerator(),
+        tools=[search, fetch_page, write_report],
+        hooks={"before_tool": [ToolBudgetHook(budgets={"search": 5, "*": 20})]},
+    )
+    ```
+    """
+
+    allowed_hook_points = ("before_tool",)
+
+    def __init__(self, *, budgets: dict[str, int]) -> None:
+        """
+        Create a tool budget hook.
+
+        :param budgets: Maximum number of calls per tool per run, keyed by tool name, or by `"*"` for each tool
+            without its own entry. An allowance of 0 rejects every call to the tool.
+        :raises ValueError: If an allowance is negative.
+        """
+        for name, allowance in budgets.items():
+            if allowance < 0:
+                raise ValueError(f"Tool budgets must be 0 or more calls, got {allowance} for '{name}'.")
+        self.budgets = budgets
+
+    def run(self, state: State) -> None:
+        """
+        Reject the pending tool calls that are over budget, rewriting `messages` in `state`.
+
+        :param state: Agent state containing `messages` and `tool_call_counts`.
+        """
+        messages = state.data.get("messages") or []
+        if not messages or not messages[-1].tool_calls:
+            return
+
+        tool_call_message = messages[-1]
+        counts = state.data.get("tool_call_counts") or {}
+        # Calls approved earlier in this step, per tool.
+        approved_this_step: dict[str, int] = {}
+        approved: list[ToolCall] = []
+        rejection_messages: list[ChatMessage] = []
+        rejected: list[dict[str, Any]] = []
+        for tool_call in tool_call_message.tool_calls:
+            name = tool_call.tool_name
+            allowance = self.budgets.get(name, self.budgets.get("*"))
+            # A tool no key covers has no budget and always runs.
+            if allowance is None:
+                approved.append(tool_call)
+                continue
+
+            used = counts.get(name, 0) + approved_this_step.get(name, 0)
+            if used < allowance:
+                approved_this_step[name] = approved_this_step.get(name, 0) + 1
+                approved.append(tool_call)
+                continue
+
+            # Pair the rejected call with an error tool result, the same shape `ConfirmationHook` uses for rejections.
+            feedback = _TOOL_BUDGET_EXCEEDED_TEMPLATE.format(
+                tool_name=tool_call.tool_name, used=used, allowance=allowance
+            )
+            rejection_messages.extend(
+                [
+                    _with_tool_calls(
+                        message=tool_call_message, tool_calls=[tool_call], keep_content=not rejection_messages
+                    ),
+                    ChatMessage.from_tool(tool_result=feedback, origin=tool_call, error=True),
+                ]
+            )
+            rejected.append(
+                {"tool_name": tool_call.tool_name, "tool_call_id": tool_call.id, "used": used, "allowance": allowance}
+            )
+
+        if not rejected:
+            return
+
+        logger.warning(
+            "Rejected {rejected_count} tool call(s) over their tool budget: {tool_names}.",
+            rejected_count=len(rejected),
+            tool_names=[r["tool_name"] for r in rejected],
+        )
+        span = tracing.tracer.current_span()
+        if span is not None:
+            span.set_tags(
+                tags={
+                    "haystack.agent.hook.tool_budget.rejected_count": len(rejected),
+                    "haystack.agent.hook.tool_budget.rejected_calls": rejected,
+                }
+            )
+
+        # Replace the pending tool-call message with the rejections, followed by the approved calls so the Agent
+        # runs them. When every call was rejected, the Agent runs no tools and goes back to the LLM.
+        new_messages = messages[:-1] + rejection_messages
+        if approved:
+            new_messages.append(
+                _with_tool_calls(message=tool_call_message, tool_calls=approved, keep_content=not rejection_messages)
+            )
+        state.set("messages", new_messages, handler_override=replace_values)
+
+    def to_dict(self) -> dict[str, Any]:
+        """
+        Serialize this hook to a dictionary.
+
+        :returns: Serialized representation of the hook.
+        """
+        return default_to_dict(self, budgets=self.budgets)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "ToolBudgetHook":
+        """
+        Create a hook from its serialized representation.
+
+        :param data: Serialized hook data.
+        :returns: The deserialized hook.
+        """
+        return default_from_dict(cls, data=data)
+
+
+def _with_tool_calls(message: ChatMessage, tool_calls: list[ToolCall], keep_content: bool) -> ChatMessage:
+    """
+    Copy an assistant message, keeping only the given tool calls.
+
+    :param message: The assistant message to copy.
+    :param tool_calls: The tool calls the copy holds.
+    :param keep_content: Whether the copy keeps the message's text and reasoning. Only the first copy of a split
+        message keeps them, because providers such as the OpenAI Responses API reject a conversation that repeats a
+        reasoning item.
+    :returns: The copied assistant message.
+    """
+    return ChatMessage.from_assistant(
+        text=message.text if keep_content else None,
+        meta=message.meta,
+        name=message.name,
+        tool_calls=tool_calls,
+        reasoning=message.reasoning if keep_content else None,
+    )

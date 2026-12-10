@@ -178,6 +178,184 @@ in `meta["failures"]`.
 - <code>web_router.ConfigurationError</code> – The selected provider cannot be configured; supported API keys are supplied through `provider_keys`.
 - <code>web_router.WebRouterError</code> – If no URL could be read, or no provider could serve the call.
 
+## haystack_integrations.components.websearch.webrouter.webrouter_answer
+
+### WebRouterAnswer
+
+Answers a question from the web with WebRouter and returns it as a `GeneratedAnswer` with the sources it cites.
+
+[WebRouter](https://github.com/Nimbleway/webrouter) is an open-source library that puts one interface in front
+of several web search, extraction and answer providers. The answer provider searches the web and writes the
+answer itself in one call; this component returns it unchanged as a `GeneratedAnswer`, the same output
+`AnswerBuilder` produces, with each cited source as a Document in its `documents`.
+
+Answer providers need an API key. Credentials in the process environment are not discovered automatically:
+pass each key explicitly through `provider_keys`, for example
+`provider_keys={"perplexity": Secret.from_env_var("PERPLEXITY_API_KEY")}`. Only the named Secrets are
+resolved, and each entry is forwarded as `api_key`. With WebRouter 0.17 the answer providers are
+`perplexity`, `parallel`, `linkup`, `you`, `exa` and `brave`. If `provider` is not set, WebRouter tries the
+configured answer providers in its ranked order and falls back to the next one if a call fails; each
+provider that is called is billed by its vendor.
+
+See the [WebRouter documentation](https://docs.webrouter.net) for the providers.
+
+### Usage example
+
+```python
+from haystack.utils import Secret
+from haystack_integrations.components.websearch.webrouter import WebRouterAnswer
+
+answerer = WebRouterAnswer(
+    provider="perplexity",
+    provider_keys={"perplexity": Secret.from_env_var("PERPLEXITY_API_KEY")},
+)
+answer = answerer.run(query="What is Haystack by deepset?")["answers"][0]
+print(answer.data)
+for document in answer.documents:
+    print(document.meta["url"])
+```
+
+#### __init__
+
+```python
+__init__(
+    provider: str | None = None,
+    answer_params: dict[str, Any] | None = None,
+    *,
+    provider_keys: dict[str, Secret] | None = None
+) -> None
+```
+
+Initialize the WebRouterAnswer component.
+
+**Parameters:**
+
+- **provider** (<code>str | None</code>) – Name of the answer provider to send every question to, for example `"perplexity"` or `"exa"`. If not
+  set, WebRouter tries the answer providers configured in `provider_keys` in its ranked order.
+- **answer_params** (<code>dict\[str, Any\] | None</code>) – Additional keyword arguments passed to `WebRouter.answer`, such as `include_domains`,
+  `exclude_domains`, `recency`, `country`, `locale`, `provider_options` or `timeout`.
+  See the [WebRouter documentation](https://docs.webrouter.net) for the full list.
+- **provider_keys** (<code>dict\[str, Secret\] | None</code>) – Explicit mapping of provider names to API key Secrets. Resolved during warm-up and passed as
+  WebRouter's `provider_config`; omitted providers receive no credentials from the environment.
+
+#### to_dict
+
+```python
+to_dict() -> dict[str, Any]
+```
+
+Serialize the component, retaining Secret references rather than resolved keys.
+
+#### from_dict
+
+```python
+from_dict(data: dict[str, Any]) -> WebRouterAnswer
+```
+
+Deserialize the component and its nested provider key Secrets.
+
+#### warm_up
+
+```python
+warm_up() -> None
+```
+
+Initialize the WebRouter sync client.
+
+Called automatically on first use. Can be called explicitly to avoid cold-start latency.
+
+#### warm_up_async
+
+```python
+warm_up_async() -> None
+```
+
+Initialize the WebRouter async client.
+
+#### close
+
+```python
+close() -> None
+```
+
+Close the WebRouter sync client.
+
+#### close_async
+
+```python
+close_async() -> None
+```
+
+Close the WebRouter async client.
+
+#### run
+
+```python
+run(
+    query: str, answer_params: dict[str, Any] | None = None
+) -> dict[str, list[GeneratedAnswer]]
+```
+
+Answer a question from the web with WebRouter.
+
+**Parameters:**
+
+- **query** (<code>str</code>) – The question to answer.
+- **answer_params** (<code>dict\[str, Any\] | None</code>) – Optional per-run override of the answer parameters.
+  If provided, fully replaces the init-time `answer_params`.
+
+**Returns:**
+
+- <code>dict\[str, list\[GeneratedAnswer\]\]</code> – A dictionary with:
+- `answers`: A list with one `GeneratedAnswer`. Its `data` is the answer the provider wrote, or an empty
+  string if it returned none, and its `query` is the question. Its `documents` hold one Document per
+  cited source, in citation order: `content` is the passage the provider quoted, or `None` when it
+  quoted no passage, and `meta` holds `url`, `title`, `provider`, `source_index` (starting at 1),
+  `referenced` and, when the provider ties the source to a part of the answer, `field`. Its `meta`
+  holds `provider`, `outcome` (`"complete"` or `"partial"`) and, when the provider returns one,
+  `request_id`.
+
+**Raises:**
+
+- <code>web_router.ConfigurationError</code> – No answer provider is configured, several are configured and `provider` does not select one, or the
+  selected one cannot be configured. The message includes WebRouter's original error; API keys are
+  supplied through `provider_keys`.
+- <code>web_router.WebRouterError</code> – No provider can answer or the backend request fails.
+
+#### run_async
+
+```python
+run_async(
+    query: str, answer_params: dict[str, Any] | None = None
+) -> dict[str, list[GeneratedAnswer]]
+```
+
+Asynchronously answer a question from the web with WebRouter.
+
+**Parameters:**
+
+- **query** (<code>str</code>) – The question to answer.
+- **answer_params** (<code>dict\[str, Any\] | None</code>) – Optional per-run override of the answer parameters.
+  If provided, fully replaces the init-time `answer_params`.
+
+**Returns:**
+
+- <code>dict\[str, list\[GeneratedAnswer\]\]</code> – A dictionary with:
+- `answers`: A list with one `GeneratedAnswer`. Its `data` is the answer the provider wrote, or an empty
+  string if it returned none, and its `query` is the question. Its `documents` hold one Document per
+  cited source, in citation order: `content` is the passage the provider quoted, or `None` when it
+  quoted no passage, and `meta` holds `url`, `title`, `provider`, `source_index` (starting at 1),
+  `referenced` and, when the provider ties the source to a part of the answer, `field`. Its `meta`
+  holds `provider`, `outcome` (`"complete"` or `"partial"`) and, when the provider returns one,
+  `request_id`.
+
+**Raises:**
+
+- <code>web_router.ConfigurationError</code> – No answer provider is configured, several are configured and `provider` does not select one, or the
+  selected one cannot be configured. The message includes WebRouter's original error; API keys are
+  supplied through `provider_keys`.
+- <code>web_router.WebRouterError</code> – No provider can answer or the backend request fails.
+
 ## haystack_integrations.components.websearch.webrouter.webrouter_websearch
 
 ### WebRouterWebSearch

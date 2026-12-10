@@ -745,6 +745,11 @@ Converts files to ImageContent objects.
 
 Converts one or more JSON files into a text document.
 
+By default, it uses UTF-8 encoding (`utf-8-sig`, which also strips a byte order mark if
+present) when converting files but you can also set a custom encoding.
+If the encoding is specified in the metadata of a source ByteStream, it overrides the
+component's encoding.
+
 ### Usage examples
 
 ```python
@@ -817,6 +822,7 @@ __init__(
     content_key: str | None = None,
     extra_meta_fields: set[str] | Literal["*"] | None = None,
     store_full_path: bool = False,
+    encoding: str = "utf-8-sig",
 ) -> None
 ```
 
@@ -855,6 +861,9 @@ Initialization will fail if neither `jq_schema` nor `content_key` are set.
   If `jq_schema` is specified, all keys will be extracted from that object.
 - **store_full_path** (<code>bool</code>) – If True, the full path of the file is stored in the metadata of the document.
   If False, only the file name is stored.
+- **encoding** (<code>str</code>) – The encoding of the JSON files to convert.
+  If the encoding is specified in the metadata of a source ByteStream,
+  it overrides this value.
 
 **Raises:**
 
