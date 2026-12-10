@@ -772,6 +772,8 @@ export default {
         'tools/toolset',
         'tools/mcptool',
         'tools/mcptoolset',
+        'tools/a2atool',
+        'tools/a2atoolset',
         'tools/searchabletoolset',
         'tools/skilltoolset',
         {
