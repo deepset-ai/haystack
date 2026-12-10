@@ -1,0 +1,7 @@
+---
+fixes:
+  - |
+    ``AutoMergingRetriever`` now keeps the relevance of merged documents: a parent
+    document returned in place of matched leaves carries the highest score among
+    those leaves (previously ``None``), and the output stays in the input ranking
+    order instead of placing merged parents after unmerged leaves.

@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 from collections import defaultdict
+from dataclasses import replace
 from typing import Any
 
 from haystack import Document, component, default_from_dict, default_to_dict
@@ -129,6 +130,17 @@ class AutoMergingRetriever:
         if not all("__block_size" in doc.meta for doc in matched_leaf_documents):
             raise ValueError("The matched leaf documents do not have the required meta field '__block_size'")
 
+    @staticmethod
+    def _merged_parent(parent_doc: Document, child_docs: list[Document], ranks: dict[str, int]) -> Document:
+        """Give a merged parent the best score and earliest rank of the documents it replaces."""
+        ranks[parent_doc.id] = min(ranks[doc.id] for doc in child_docs)
+        scores = [doc.score for doc in child_docs if doc.score is not None]
+        return replace(parent_doc, score=max(scores)) if scores else parent_doc
+
+    @staticmethod
+    def _sort_by_rank(documents: list[Document], ranks: dict[str, int]) -> list[Document]:
+        return sorted(documents, key=lambda doc: ranks.get(doc.id, len(ranks)))
+
     @component.output_types(documents=list[Document])
     def run(self, documents: list[Document]) -> dict[str, list[Document]]:
         """
@@ -147,6 +159,8 @@ class AutoMergingRetriever:
         """
 
         AutoMergingRetriever._check_valid_documents(documents)
+        deduplicated = _deduplicate_documents(documents)
+        ranks = {doc.id: rank for rank, doc in enumerate(deduplicated)}
 
         def _get_parent_doc(parent_id: str) -> Document:
             parent_docs = self.document_store.filter_documents({"field": "id", "operator": "==", "value": parent_id})
@@ -181,17 +195,17 @@ class AutoMergingRetriever:
                 # Calculate merge score
                 score = len(child_docs) / len(parent_doc.meta["__children_ids"])
                 if score > self.threshold:
-                    merged_docs.append(parent_doc)  # Merge into parent
+                    merged_docs.append(self._merged_parent(parent_doc, child_docs, ranks))
                 else:
                     docs_to_return.extend(child_docs)  # Keep children separate
 
             if not merged_docs and not pending_docs:
-                return docs_to_return
+                return self._sort_by_rank(docs_to_return, ranks)
 
             # Recursively try to merge the next level
             return _try_merge_level(pending_docs + merged_docs, docs_to_return)
 
-        return {"documents": _try_merge_level(_deduplicate_documents(documents), [])}
+        return {"documents": _try_merge_level(deduplicated, [])}
 
     @component.output_types(documents=list[Document])
     async def run_async(self, documents: list[Document]) -> dict[str, list[Document]]:
@@ -211,6 +225,8 @@ class AutoMergingRetriever:
         """
 
         AutoMergingRetriever._check_valid_documents(documents)
+        deduplicated = _deduplicate_documents(documents)
+        ranks = {doc.id: rank for rank, doc in enumerate(deduplicated)}
 
         async def _get_parent_doc(parent_id: str) -> Document:
             # The Protocol does not declare the async methods; the helper runs the sync one in a thread.
@@ -248,17 +264,17 @@ class AutoMergingRetriever:
                 # Calculate merge score
                 score = len(child_docs) / len(parent_doc.meta["__children_ids"])
                 if score > self.threshold:
-                    merged_docs.append(parent_doc)  # Merge into parent
+                    merged_docs.append(self._merged_parent(parent_doc, child_docs, ranks))
                 else:
                     docs_to_return.extend(child_docs)  # Keep children separate
 
             if not merged_docs and not pending_docs:
-                return docs_to_return
+                return self._sort_by_rank(docs_to_return, ranks)
 
             # Recursively try to merge the next level
             return await _try_merge_level(pending_docs + merged_docs, docs_to_return)
 
-        return {"documents": await _try_merge_level(_deduplicate_documents(documents), [])}
+        return {"documents": await _try_merge_level(deduplicated, [])}
 
     def close(self) -> None:
         """

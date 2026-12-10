@@ -367,3 +367,21 @@ class TestAutoMergingRetriever:
         result = retriever.run([leaf, leaf])
 
         assert [doc.id for doc in result["documents"]] == ["a"]
+
+    def test_run_merged_parent_keeps_best_score_and_rank(self, in_memory_doc_store):
+        parent = Document(id="p", content="abc", meta={"__children_ids": ["a", "b"], "__level": 0, "__block_size": 2})
+        other_parent = Document(
+            id="q", content="xy", meta={"__children_ids": ["x", "y", "z"], "__level": 0, "__block_size": 3}
+        )
+        in_memory_doc_store.write_documents([parent, other_parent])
+        leaves = [
+            Document(id="a", content="a", score=0.9, meta={"__parent_id": "p", "__level": 1, "__block_size": 1}),
+            Document(id="x", content="x", score=0.5, meta={"__parent_id": "q", "__level": 1, "__block_size": 1}),
+            Document(id="b", content="b", score=0.8, meta={"__parent_id": "p", "__level": 1, "__block_size": 1}),
+        ]
+        retriever = AutoMergingRetriever(in_memory_doc_store, threshold=0.5)
+
+        result = retriever.run(leaves)["documents"]
+
+        assert [doc.id for doc in result] == ["p", "x"]
+        assert result[0].score == 0.9
