@@ -2,8 +2,11 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import csv
 import io
 import os
+from collections.abc import Iterable, Iterator
+from io import StringIO
 from pathlib import Path
 from typing import Any, Literal
 
@@ -14,10 +17,26 @@ from haystack.lazy_imports import LazyImport
 
 with LazyImport("Run 'pip install python-pptx'") as pptx_import:
     from pptx import Presentation
-    from pptx.text.text import _Paragraph
+    from pptx.oxml.text import CT_RegularTextRun, CT_TextField, CT_TextLineBreak
+    from pptx.shapes.autoshape import Shape
+    from pptx.shapes.base import BaseShape
+    from pptx.shapes.graphfrm import GraphicFrame
+    from pptx.shapes.group import GroupShape
+    from pptx.slide import Slide
+    from pptx.table import Table
+    from pptx.text.text import _Paragraph, _Run
 
 
 logger = logging.getLogger(__name__)
+
+
+def _iter_shapes(shapes: Iterable["BaseShape"]) -> Iterator["BaseShape"]:
+    """Iterate over all shapes, unpacking any groups, including nested ones."""
+    for shape in shapes:
+        if isinstance(shape, GroupShape):
+            yield from _iter_shapes(shape.shapes)
+        else:
+            yield shape
 
 
 @component
@@ -43,7 +62,11 @@ class PPTXToDocument:
     """
 
     def __init__(
-        self, store_full_path: bool = False, link_format: Literal["markdown", "plain", "none"] = "none"
+        self,
+        store_full_path: bool = False,
+        link_format: Literal["markdown", "plain", "none"] = "none",
+        *,
+        include_speaker_notes: bool = False,
     ) -> None:
         """
         Create a PPTXToDocument component.
@@ -55,6 +78,10 @@ class PPTXToDocument:
             - `"markdown"`: `[text](url)`
             - `"plain"`: `text (url)`
             - `"none"`: Only the text is extracted, link addresses are ignored.
+        :param include_speaker_notes:
+            If True, the speaker notes of each slide are added after the text of that slide, on the same page.
+            Links in the notes are formatted according to `link_format`. Slides without notes are not affected.
+            If False, speaker notes are ignored.
         """
         pptx_import.check()
         if link_format not in ("markdown", "plain", "none"):
@@ -62,6 +89,7 @@ class PPTXToDocument:
             raise ValueError(msg)
         self.link_format = link_format
         self.store_full_path = store_full_path
+        self.include_speaker_notes = include_speaker_notes
 
     def to_dict(self) -> dict[str, Any]:
         """
@@ -70,7 +98,12 @@ class PPTXToDocument:
         :returns:
             Dictionary with serialized data.
         """
-        return default_to_dict(self, link_format=self.link_format, store_full_path=self.store_full_path)
+        return default_to_dict(
+            self,
+            link_format=self.link_format,
+            store_full_path=self.store_full_path,
+            include_speaker_notes=self.include_speaker_notes,
+        )
 
     def _convert(self, file_content: io.BytesIO) -> str:
         """
@@ -80,16 +113,52 @@ class PPTXToDocument:
         text_all_slides = []
         for slide in pptx_presentation.slides:
             text_on_slide = []
-            for shape in slide.shapes:
-                if shape.has_text_frame:
-                    paragraphs = []
-                    for paragraph in shape.text_frame.paragraphs:
-                        paragraphs.append(self._process_paragraph(paragraph))
-                    text_on_slide.append("\n".join(paragraphs))
+            for shape in _iter_shapes(slide.shapes):
+                if isinstance(shape, GraphicFrame) and shape.has_table:
+                    text_on_slide.append(self._table_to_csv(shape.table))
+                elif isinstance(shape, Shape):
+                    text_on_slide.append("\n".join(self._process_paragraph(p) for p in shape.text_frame.paragraphs))
                 elif hasattr(shape, "text"):
                     text_on_slide.append(shape.text)
+            if self.include_speaker_notes and (notes := self._extract_speaker_notes(slide)):
+                text_on_slide.append(notes)
             text_all_slides.append("\n".join(text_on_slide))
         return "\f".join(text_all_slides)
+
+    def _extract_speaker_notes(self, slide: "Slide") -> str:
+        """
+        Extracts the speaker notes of a slide.
+
+        :param slide: The PPTX slide to read the notes from.
+        :returns: The text of the speaker notes, or an empty string if the slide has no notes.
+        """
+        # Accessing `slide.notes_slide` creates an empty notes slide if there is none, so check first.
+        if not slide.has_notes_slide:
+            return ""
+        notes_text_frame = slide.notes_slide.notes_text_frame
+        if notes_text_frame is None:
+            return ""
+        return "\n".join(self._process_paragraph(p) for p in notes_text_frame.paragraphs).strip()
+
+    def _table_to_csv(self, table: "Table") -> str:
+        """
+        Converts a PPTX table to a CSV string.
+
+        :param table: The PPTX table to convert.
+        :returns: A CSV string representation of the table.
+        """
+        csv_output = StringIO()
+        csv_writer = csv.writer(csv_output, quoting=csv.QUOTE_MINIMAL)
+        for row in table.rows:
+            csv_writer.writerow(
+                [
+                    "\n".join(self._process_paragraph(p) for p in cell.text_frame.paragraphs).strip()
+                    for cell in row.cells
+                ]
+            )
+        csv_string = csv_output.getvalue().strip()
+        csv_output.close()
+        return csv_string
 
     def _process_paragraph(self, paragraph: "_Paragraph") -> str:
         """
@@ -101,14 +170,22 @@ class PPTXToDocument:
         if self.link_format == "none":
             return paragraph.text
         parts = []
-        for run in paragraph.runs:
-            if run.hyperlink and run.hyperlink.address:
-                if self.link_format == "markdown":
-                    parts.append(f"[{run.text}]({run.hyperlink.address})")
+        for child in paragraph._p:
+            # Fields have text but are not included in paragraph.runs.
+            if isinstance(child, CT_TextField):
+                parts.append(child.text)
+            elif isinstance(child, CT_RegularTextRun):
+                run = _Run(r=child, parent=paragraph)
+                if run.hyperlink and run.hyperlink.address:
+                    if self.link_format == "markdown":
+                        parts.append(f"[{run.text}]({run.hyperlink.address})")
+                    else:
+                        parts.append(f"{run.text} ({run.hyperlink.address})")
                 else:
-                    parts.append(f"{run.text} ({run.hyperlink.address})")
-            else:
-                parts.append(run.text)
+                    parts.append(run.text)
+            elif isinstance(child, CT_TextLineBreak):
+                # Same character python-pptx uses for soft line breaks in paragraph.text.
+                parts.append("\v")
         return "".join(parts)
 
     @component.output_types(documents=list[Document])

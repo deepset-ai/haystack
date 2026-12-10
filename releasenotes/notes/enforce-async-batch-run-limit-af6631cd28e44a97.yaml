@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    Fixed a bug in ``Pipeline.run_async()`` where a component in a loop could run one more time than
+    ``max_runs_per_component`` allows. Async pipelines that relied on that extra run now raise
+    ``PipelineMaxComponentRuns``; increase ``max_runs_per_component`` if needed.

@@ -14,7 +14,7 @@ Bases: <code>OpenAIChatGenerator</code>
 
 Generates text using OpenAI's models on Azure.
 
-It works with the gpt-4 - type models and supports streaming responses
+It works with OpenAI's GPT models deployed on Azure and supports streaming responses
 from OpenAI API. It uses [ChatMessage](https://docs.haystack.deepset.ai/docs/chatmessage)
 format in input and output.
 
@@ -40,7 +40,7 @@ messages = [ChatMessage.from_user("What's Natural Language Processing?")]
 client = AzureOpenAIChatGenerator(
     azure_endpoint="<Your Azure endpoint e.g. `https://your-company.azure.openai.com/>",
     api_key=Secret.from_token("<your-api-key>"),
-    azure_deployment="<this is a model name, e.g. gpt-4.1-mini>")
+    azure_deployment="<this is a model name, e.g. gpt-5.6-luna>")
 response = client.run(messages)
 print(response)
 ```
@@ -51,7 +51,7 @@ print(response)
     "Natural Language Processing (NLP) is a branch of artificial intelligence that focuses on
      enabling computers to understand, interpret, and generate human language in a way that is useful.")],
      _name=None,
-     _meta={'model': 'gpt-4.1-mini', 'index': 0, 'finish_reason': 'stop',
+     _meta={'model': 'gpt-5.6-luna', 'index': 0, 'finish_reason': 'stop',
      'usage': {'prompt_tokens': 15, 'completion_tokens': 36, 'total_tokens': 51}})]
 }
 ```
@@ -125,7 +125,8 @@ __init__(
     azure_ad_token_provider: (
         AzureADTokenProvider | AsyncAzureADTokenProvider | None
     ) = None,
-    http_client_kwargs: dict[str, Any] | None = None
+    http_client_kwargs: dict[str, Any] | None = None,
+    include_rate_limit_headers: bool = False
 ) -> None
 ```
 
@@ -152,11 +153,15 @@ Initialize the Azure OpenAI Chat Generator component.
   as an argument.
 - **timeout** (<code>float | None</code>) – Timeout for OpenAI client calls. If not set, it defaults to either the
   `OPENAI_TIMEOUT` environment variable, or 30 seconds.
+  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
 - **max_retries** (<code>int | None</code>) – Maximum number of retries to contact OpenAI after an internal error.
   If not set, it defaults to either the `OPENAI_MAX_RETRIES` environment variable, or set to 5.
+  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
 - **generation_kwargs** (<code>dict\[str, Any\] | None</code>) – Other parameters to use for the model. These parameters are sent directly to
   the OpenAI endpoint. For details, see [OpenAI documentation](https://platform.openai.com/docs/api-reference/chat).
   Some of the supported parameters:
+- `stream_options`: Options for streaming responses. Defaults to `{"include_usage": True}`
+  when streaming. Set `{"include_usage": False}` to disable requesting token usage.
 - `max_completion_tokens`: An upper bound for the number of tokens that can be generated for a completion,
   including visible output tokens and reasoning tokens.
 - `temperature`: The sampling temperature to use. Higher values mean the model takes more risks.
@@ -191,6 +196,10 @@ Initialize the Azure OpenAI Chat Generator component.
   every request.
 - **http_client_kwargs** (<code>dict\[str, Any\] | None</code>) – A dictionary of keyword arguments to configure a custom `httpx.Client`or `httpx.AsyncClient`.
   For more information, see the [HTTPX documentation](https://www.python-httpx.org/api/#client).
+- **include_rate_limit_headers** (<code>bool</code>) – If `True`, the `x-ratelimit-*` headers of the HTTP response are added to the `meta` of each reply
+  under the `rate_limit_headers` key, for example `{"x-ratelimit-remaining-requests": "499", ...}`.
+  The values are passed through as returned by the API. Headers are only added for successful requests
+  and, when streaming, only to the final reply (not to intermediate streaming chunks). Disabled by default.
 
 #### warm_up
 
@@ -198,7 +207,7 @@ Initialize the Azure OpenAI Chat Generator component.
 warm_up() -> None
 ```
 
-Warm up the tools and initialize the synchronous Azure OpenAI client.
+Initialize the synchronous Azure OpenAI client.
 
 #### warm_up_async
 
@@ -206,7 +215,7 @@ Warm up the tools and initialize the synchronous Azure OpenAI client.
 warm_up_async() -> None
 ```
 
-Warm up the tools and initialize the asynchronous Azure OpenAI client on the serving event loop.
+Initialize the asynchronous Azure OpenAI client on the serving event loop.
 
 #### close
 
@@ -349,7 +358,8 @@ __init__(
     max_retries: int | None = None,
     tools: ToolsType | list[dict] | None = None,
     tools_strict: bool = False,
-    http_client_kwargs: dict[str, Any] | None = None
+    http_client_kwargs: dict[str, Any] | None = None,
+    include_rate_limit_headers: bool = False
 ) -> None
 ```
 
@@ -357,7 +367,8 @@ Initialize the AzureOpenAIResponsesChatGenerator component.
 
 **Parameters:**
 
-- **api_key** (<code>Secret | Callable\[[], str\] | Callable\[[], Awaitable\[str\]\]</code>) – The API key to use for authentication. Can be:
+- **api_key** (<code>Secret | Callable\[[], str\] | Callable\[[], Awaitable\[str\]\]</code>) – The API key to use for authentication. Defaults to the `AZURE_OPENAI_API_KEY` environment
+  variable. If no key resolves, `warm_up()` raises a `ValueError`. Can be:
 - A `Secret` object containing the API key.
 - A `Secret` object containing the [Azure Active Directory token](https://www.microsoft.com/en-us/security/business/identity-access/microsoft-entra-id).
 - A function that returns an Azure Active Directory token.
@@ -370,8 +381,10 @@ Initialize the AzureOpenAIResponsesChatGenerator component.
   as an argument.
 - **timeout** (<code>float | None</code>) – Timeout for OpenAI client calls. If not set, it defaults to either the
   `OPENAI_TIMEOUT` environment variable, or 30 seconds.
+  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
 - **max_retries** (<code>int | None</code>) – Maximum number of retries to contact OpenAI after an internal error.
   If not set, it defaults to either the `OPENAI_MAX_RETRIES` environment variable, or set to 5.
+  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
 - **generation_kwargs** (<code>dict\[str, Any\] | None</code>) – Other parameters to use for the model. These parameters are sent
   directly to the OpenAI endpoint.
   See OpenAI [documentation](https://platform.openai.com/docs/api-reference/responses) for
@@ -408,6 +421,10 @@ Initialize the AzureOpenAIResponsesChatGenerator component.
   the schema provided in the `parameters` field of the tool definition, but this may increase latency.
 - **http_client_kwargs** (<code>dict\[str, Any\] | None</code>) – A dictionary of keyword arguments to configure a custom `httpx.Client`or `httpx.AsyncClient`.
   For more information, see the [HTTPX documentation](https://www.python-httpx.org/api/#client).
+- **include_rate_limit_headers** (<code>bool</code>) – If `True`, the `x-ratelimit-*` headers of the HTTP response are added to the `meta` of each reply
+  under the `rate_limit_headers` key, for example `{"x-ratelimit-remaining-requests": "499", ...}`.
+  The values are passed through as returned by the API. Headers are only added for successful requests
+  and, when streaming, only to the final reply (not to intermediate streaming chunks). Disabled by default.
 
 #### to_dict
 
@@ -445,6 +462,7 @@ A chat generator wrapper that tries multiple chat generators sequentially.
 
 It forwards all parameters transparently to the underlying chat generators and returns the first successful result.
 Calls chat generators sequentially until one succeeds. Falls back on any exception raised by a generator.
+You can also enable fallback when any reply is blocked by a content filter or cut short by a token limit.
 If all chat generators fail, it raises a RuntimeError with details.
 
 Timeout enforcement is fully delegated to the underlying chat generators. The fallback mechanism will only
@@ -473,7 +491,12 @@ Fail over is automatically triggered when a generator raises any exception, incl
 #### __init__
 
 ```python
-__init__(chat_generators: list[ChatGenerator]) -> None
+__init__(
+    chat_generators: list[ChatGenerator],
+    *,
+    fallback_on_content_filter: bool = False,
+    fallback_on_incomplete_response: bool = False
+) -> None
 ```
 
 Creates an instance of FallbackChatGenerator.
@@ -481,6 +504,16 @@ Creates an instance of FallbackChatGenerator.
 **Parameters:**
 
 - **chat_generators** (<code>list\[ChatGenerator\]</code>) – A non-empty list of chat generator components to try in order.
+- **fallback_on_content_filter** (<code>bool</code>) – Set to True to try the next generator if the provider reports
+  that it filtered a response (`finish_reason="content_filter"`).
+  When streaming, the callback receives each chunk immediately. If the generator later reports this
+  finish reason, the callback has already received those chunks and will also receive any chunks from
+  the next generator.
+- **fallback_on_incomplete_response** (<code>bool</code>) – Set to True to try the next generator if a reply was
+  cut short by a token limit (`finish_reason="length"`).
+  When streaming, the callback receives each chunk immediately. If the generator later reports this
+  finish reason, the callback has already received those chunks and will also receive any chunks from
+  the next generator.
 
 #### to_dict
 
@@ -607,10 +640,10 @@ without tool usage. It processes messages and returns a single response from the
 
 ```python
 from haystack.components.generators.chat import LLM
-from haystack.components.generators.chat import OpenAIChatGenerator
+from haystack.components.generators.chat import OpenAIResponsesChatGenerator
 
 llm = LLM(
-    chat_generator=OpenAIChatGenerator(),
+    chat_generator=OpenAIResponsesChatGenerator(),
     system_prompt="You are a helpful translation assistant.",
     user_prompt="Summarize the following document: {{ document }}",
     required_variables=["document"],
@@ -713,6 +746,10 @@ Process messages and generate a response from the language model.
 - "last_message": The last message exchanged during the LLM's run.
 - "token_usage": Token usage from the LLM call (e.g. prompt_tokens, completion_tokens). Empty if the
   chat generator did not return usage data.
+- "exit_reason": Why the model stopped generating, useful for routing the output downstream (e.g. with a
+  `ConditionalRouter`). One of: `"text"` (the model returned a complete reply), `"length"` (the reply was
+  cut off by the token limit) or `"content_filter"` (the reply was cut off by the provider's content
+  filter). Taken from the chat generator's `finish_reason`.
 
 #### run_async
 
@@ -747,6 +784,10 @@ Asynchronously process messages and generate a response from the language model.
 - "last_message": The last message exchanged during the LLM's run.
 - "token_usage": Token usage from the LLM call (e.g. prompt_tokens, completion_tokens). Empty if the
   chat generator did not return usage data.
+- "exit_reason": Why the model stopped generating, useful for routing the output downstream (e.g. with a
+  `ConditionalRouter`). One of: `"text"` (the model returned a complete reply), `"length"` (the reply was
+  cut off by the token limit) or `"content_filter"` (the reply was cut off by the provider's content
+  filter). Taken from the chat generator's `finish_reason`.
 
 ## chat/mock
 
@@ -769,11 +810,15 @@ The response is selected based on how the component is configured:
   This is useful when the reply should depend on the input, for example to echo back part of the prompt. If the
   callable accepts a second positional argument, it also receives the `tools` passed to `run` (a `ToolsType` or
   `None`), so the reply can depend on the runtime tool schema — handy for exercising Agents whose tool set varies.
+  The callable can also be a coroutine function (`async def`), which `run_async` awaits.
 - **Echo (default)**: with no configuration, the component echoes back the text of the last message that has
   text content. This makes it usable out of the box for quick prototyping.
 
 Pass `ChatMessage` objects (rather than plain strings) to return tool calls or reasoning content, which is handy
 for exercising tool-calling pipelines without a real model.
+
+Set `delay` to wait a fixed number of seconds before every reply, for example to simulate model latency in load
+tests. `run_async` waits without blocking the event loop.
 
 ### Usage example
 
@@ -814,7 +859,8 @@ __init__(
     response_fn: ResponseFn | None = None,
     model: str = "mock-model",
     meta: dict[str, Any] | None = None,
-    streaming_callback: StreamingCallbackT | None = None
+    streaming_callback: StreamingCallbackT | None = None,
+    delay: float = 0.0
 ) -> None
 ```
 
@@ -830,18 +876,22 @@ Creates an instance of MockChatGenerator.
 - **response_fn** (<code>ResponseFn | None</code>) – An optional callable that returns the reply as a string or an assistant `ChatMessage`. It
   receives the input messages; if it accepts a second positional argument, it also receives the `tools`
   passed to `run` (a `ToolsType` or `None`), letting the reply depend on the runtime tool schema. Use this
-  for input-dependent responses. Mutually exclusive with `responses`. To support serialization, pass a named
-  function (lambdas and nested functions cannot be serialized).
+  for input-dependent responses. It can be async (an `async def` or any callable returning an awaitable),
+  in which case it can only be used with `run_async`. Mutually exclusive with `responses`. To support
+  serialization, pass a named function (lambdas and nested functions cannot be serialized).
 - **model** (<code>str</code>) – The model name reported in the response metadata. Purely cosmetic; no model is loaded.
 - **meta** (<code>dict\[str, Any\] | None</code>) – Additional metadata merged into the `meta` of every returned `ChatMessage`. A per-response
   `ChatMessage`'s own metadata takes precedence over this value.
 - **streaming_callback** (<code>StreamingCallbackT | None</code>) – An optional callback invoked with `StreamingChunk` objects reconstructed from the
   predefined response. It lets the mock exercise streaming code paths without a real model.
+- **delay** (<code>float</code>) – Seconds to wait before producing each reply, to simulate model latency. `run` blocks with
+  `time.sleep`; `run_async` uses `asyncio.sleep` and does not block the event loop. With streaming, the
+  wait happens before the first chunk. Must be zero or greater. Defaults to `0.0` (no wait).
 
 **Raises:**
 
-- <code>ValueError</code> – If both `responses` and `response_fn` are provided, if `responses` is an empty list, or if
-  a `ChatMessage` response does not have the `assistant` role.
+- <code>ValueError</code> – If both `responses` and `response_fn` are provided, if `responses` is an empty list, if
+  a `ChatMessage` response does not have the `assistant` role, or if `delay` is negative.
 
 #### to_dict
 
@@ -899,6 +949,10 @@ The signature mirrors `OpenAIChatGenerator.run` so the mock can be used as a pos
 - <code>dict\[str, list\[ChatMessage\]\]</code> – A dictionary with a single key `replies` containing the predefined reply as a list of one
   `ChatMessage` (empty in echo mode when there is no message to echo).
 
+**Raises:**
+
+- <code>ValueError</code> – If `response_fn` returns an awaitable; use `run_async` instead.
+
 #### run_async
 
 ```python
@@ -938,7 +992,7 @@ replacement.
 
 Completes chats using OpenAI's large language models (LLMs).
 
-It works with the gpt-4 and gpt-5 series models and supports streaming responses
+It works with OpenAI's GPT models through the Chat Completions API and supports streaming responses
 from OpenAI API. It uses [ChatMessage](https://docs.haystack.deepset.ai/docs/chatmessage)
 format in input and output.
 
@@ -972,7 +1026,7 @@ Output:
         that focuses on enabling computers to understand, interpret, and generate human language in
         a way that is meaningful and useful.")],
      _name=None,
-     _meta={'model': 'gpt-5-mini', 'index': 0, 'finish_reason': 'stop',
+     _meta={'model': 'gpt-5.6-terra', 'index': 0, 'finish_reason': 'stop',
      'usage': {'prompt_tokens': 15, 'completion_tokens': 36, 'total_tokens': 51}})
     ]
 }
@@ -982,22 +1036,26 @@ Output:
 
 ```python
 SUPPORTED_MODELS: list[str] = [
-    "gpt-5-mini",
-    "gpt-5-nano",
-    "gpt-5",
-    "gpt-5.1",
+    "gpt-6.1-sol",
+    "gpt-6.1-terra",
+    "gpt-6-astra",
+    "gpt-6-sol",
+    "gpt-6-luna",
+    "gpt-5.6-sol",
+    "gpt-5.6-terra",
+    "gpt-5.6-luna",
+    "gpt-5.4",
     "gpt-5.2",
     "gpt-5.2-pro",
-    "gpt-5.4",
+    "gpt-5.1",
+    "gpt-5",
     "gpt-5-pro",
+    "gpt-5-mini",
+    "gpt-5-nano",
     "gpt-4.1",
     "gpt-4.1-mini",
-    "gpt-4.1-nano",
     "gpt-4o",
     "gpt-4o-mini",
-    "gpt-4-turbo",
-    "gpt-4",
-    "gpt-3.5-turbo",
 ]
 
 ```
@@ -1010,7 +1068,7 @@ See https://developers.openai.com/api/docs/models for the full list and snapshot
 ```python
 __init__(
     api_key: Secret = Secret.from_env_var("OPENAI_API_KEY"),
-    model: str = "gpt-5-mini",
+    model: str = "gpt-5.6-terra",
     streaming_callback: StreamingCallbackT | None = None,
     api_base_url: str | None = None,
     organization: str | None = None,
@@ -1020,14 +1078,12 @@ __init__(
     tools: ToolsType | None = None,
     tools_strict: bool = False,
     http_client_kwargs: dict[str, Any] | None = None,
+    *,
+    include_rate_limit_headers: bool = False
 ) -> None
 ```
 
-Creates an instance of OpenAIChatGenerator. Unless specified otherwise in `model`, uses OpenAI's gpt-5-mini
-
-Before initializing the component, you can set the 'OPENAI_TIMEOUT' and 'OPENAI_MAX_RETRIES'
-environment variables to override the `timeout` and `max_retries` parameters respectively
-in the OpenAI client.
+Creates an instance of OpenAIChatGenerator. Unless specified otherwise in `model`, uses OpenAI's gpt-5.6-terra.
 
 **Parameters:**
 
@@ -1045,8 +1101,15 @@ in the OpenAI client.
   the OpenAI endpoint. See OpenAI [documentation](https://platform.openai.com/docs/api-reference/chat) for
   more details.
   Some of the supported parameters:
+- `stream_options`: Options for streaming responses. Defaults to `{"include_usage": True}`
+  when streaming. Set `{"include_usage": False}` to disable requesting token usage.
 - `max_completion_tokens`: An upper bound for the number of tokens that can be generated for a completion,
   including visible output tokens and reasoning tokens.
+- `reasoning_effort`: How much effort a reasoning model spends on reasoning, for example `"none"`,
+  `"low"`, or `"high"`. Over Chat Completions, gpt-5.6, gpt-6-sol, gpt-6-luna, and gpt-6.1-terra models
+  accept tools only with `"none"`, so when you pass tools to these models without setting
+  `reasoning_effort`, the component sends `"none"`. To combine reasoning with tools, use
+  `OpenAIResponsesChatGenerator`.
 - `temperature`: What sampling temperature to use. Higher values mean the model will take more risks.
   Try 0.9 for more creative applications and 0 (argmax sampling) for ones with a well-defined answer.
 - `top_p`: An alternative to sampling with temperature, called nucleus sampling, where the model
@@ -1073,13 +1136,19 @@ in the OpenAI client.
     the `response_format` must be a JSON schema and not a Pydantic model.
 - **timeout** (<code>float | None</code>) – Timeout for OpenAI client calls. If not set, it defaults to either the
   `OPENAI_TIMEOUT` environment variable, or 30 seconds.
+  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
 - **max_retries** (<code>int | None</code>) – Maximum number of retries to contact OpenAI after an internal error.
   If not set, it defaults to either the `OPENAI_MAX_RETRIES` environment variable, or set to 5.
+  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
 - **tools** (<code>ToolsType | None</code>) – A list of Tool and/or Toolset objects, or a single Toolset for which the model can prepare calls.
 - **tools_strict** (<code>bool</code>) – Whether to enable strict schema adherence for tool calls. If set to `True`, the model will follow exactly
   the schema provided in the `parameters` field of the tool definition, but this may increase latency.
 - **http_client_kwargs** (<code>dict\[str, Any\] | None</code>) – A dictionary of keyword arguments to configure a custom `httpx.Client`or `httpx.AsyncClient`.
   For more information, see the [HTTPX documentation](https://www.python-httpx.org/api/#client).
+- **include_rate_limit_headers** (<code>bool</code>) – If `True`, the `x-ratelimit-*` headers of the HTTP response are added to the `meta` of each reply
+  under the `rate_limit_headers` key, for example `{"x-ratelimit-remaining-requests": "499", ...}`.
+  The values are passed through as returned by the API. Headers are only added for successful requests
+  and, when streaming, only to the final reply (not to intermediate streaming chunks). Disabled by default.
 
 #### warm_up
 
@@ -1087,7 +1156,7 @@ in the OpenAI client.
 warm_up() -> None
 ```
 
-Warm up the tools and initialize the synchronous OpenAI client.
+Initialize the synchronous OpenAI client.
 
 #### warm_up_async
 
@@ -1095,7 +1164,7 @@ Warm up the tools and initialize the synchronous OpenAI client.
 warm_up_async() -> None
 ```
 
-Warm up the tools and initialize the asynchronous OpenAI client on the serving event loop.
+Initialize the asynchronous OpenAI client on the serving event loop.
 
 #### close
 
@@ -1221,7 +1290,7 @@ but can be used with `await` in async code.
 
 Completes chats using OpenAI's Responses API.
 
-It works with the gpt-4 and o-series models and supports streaming responses
+It works with OpenAI's GPT and o-series models and supports streaming responses
 from OpenAI API. It uses [ChatMessage](https://docs.haystack.deepset.ai/docs/chatmessage)
 format in input and output.
 
@@ -1250,26 +1319,27 @@ print(response)
 
 ```python
 SUPPORTED_MODELS: list[str] = [
-    "gpt-5-mini",
-    "gpt-5-nano",
-    "gpt-5",
-    "gpt-5.1",
+    "gpt-6.1-sol",
+    "gpt-6-astra",
+    "gpt-6-sol",
+    "gpt-6-luna",
+    "gpt-5.6-sol",
+    "gpt-5.6-terra",
+    "gpt-5.6-luna",
+    "gpt-5.4",
     "gpt-5.2",
     "gpt-5.2-pro",
-    "gpt-5.4",
+    "gpt-5.1",
+    "gpt-5",
     "gpt-5-pro",
+    "gpt-5-mini",
+    "gpt-5-nano",
     "gpt-4.1",
     "gpt-4.1-mini",
-    "gpt-4.1-nano",
     "gpt-4o",
     "gpt-4o-mini",
-    "o1",
-    "o1-mini",
-    "o1-pro",
     "o3",
-    "o3-mini",
     "o3-pro",
-    "o4-mini",
 ]
 
 ```
@@ -1283,7 +1353,7 @@ See https://platform.openai.com/docs/models for the full list and snapshot IDs.
 __init__(
     *,
     api_key: Secret = Secret.from_env_var("OPENAI_API_KEY"),
-    model: str = "gpt-5-mini",
+    model: str = "gpt-5.6-terra",
     streaming_callback: StreamingCallbackT | None = None,
     api_base_url: str | None = None,
     organization: str | None = None,
@@ -1292,15 +1362,12 @@ __init__(
     max_retries: int | None = None,
     tools: ToolsType | list[dict] | None = None,
     tools_strict: bool = False,
-    http_client_kwargs: dict[str, Any] | None = None
+    http_client_kwargs: dict[str, Any] | None = None,
+    include_rate_limit_headers: bool = False
 ) -> None
 ```
 
-Creates an instance of OpenAIResponsesChatGenerator. Uses OpenAI's gpt-5-mini by default.
-
-Before initializing the component, you can set the 'OPENAI_TIMEOUT' and 'OPENAI_MAX_RETRIES'
-environment variables to override the `timeout` and `max_retries` parameters respectively
-in the OpenAI client.
+Creates an instance of OpenAIResponsesChatGenerator. Uses OpenAI's gpt-5.6-terra by default.
 
 **Parameters:**
 
@@ -1345,6 +1412,8 @@ in the OpenAI client.
   - `generate_summary`: Whether to generate a summary of the reasoning.
   - `mode`: The reasoning mode. Can be `standard`, or `pro`. Supported since GPT-5.6.
     Note: OpenAI does not return the reasoning tokens, but we can view summary if its enabled.
+    If a provider returns the raw reasoning as `reasoning_text` content instead,
+    it is mapped to `ReasoningContent.reasoning_text` when no summary is returned.
     For details, see the [OpenAI Reasoning documentation](https://platform.openai.com/docs/guides/reasoning).
 - `include`: Specify additional output data to include in the model response. Supported values are:
   - web_search_call.action.sources: Include the sources of the web search tool call.
@@ -1360,8 +1429,10 @@ in the OpenAI client.
     is enrolled in the zero data retention program).
 - **timeout** (<code>float | None</code>) – Timeout for OpenAI client calls. If not set, it defaults to either the
   `OPENAI_TIMEOUT` environment variable, or 30 seconds.
+  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
 - **max_retries** (<code>int | None</code>) – Maximum number of retries to contact OpenAI after an internal error.
   If not set, it defaults to either the `OPENAI_MAX_RETRIES` environment variable, or set to 5.
+  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
 - **tools** (<code>ToolsType | list\[dict\] | None</code>) – The tools that the model can use to prepare calls. This parameter can accept either a
   mixed list of Haystack `Tool` objects and Haystack `Toolset`. Or you can pass a dictionary of
   OpenAI/MCP tool definitions.
@@ -1372,6 +1443,10 @@ in the OpenAI client.
   are strict by default.
 - **http_client_kwargs** (<code>dict\[str, Any\] | None</code>) – A dictionary of keyword arguments to configure a custom `httpx.Client`or `httpx.AsyncClient`.
   For more information, see the [HTTPX documentation](https://www.python-httpx.org/api/#client).
+- **include_rate_limit_headers** (<code>bool</code>) – If `True`, the `x-ratelimit-*` headers of the HTTP response are added to the `meta` of each reply
+  under the `rate_limit_headers` key, for example `{"x-ratelimit-remaining-requests": "499", ...}`.
+  The values are passed through as returned by the API. Headers are only added for successful requests
+  and, when streaming, only to the final reply (not to intermediate streaming chunks). Disabled by default.
 
 #### warm_up
 
@@ -1379,7 +1454,7 @@ in the OpenAI client.
 warm_up() -> None
 ```
 
-Warm up the tools and initialize the synchronous OpenAI client.
+Initialize the synchronous OpenAI client.
 
 #### warm_up_async
 
@@ -1387,7 +1462,7 @@ Warm up the tools and initialize the synchronous OpenAI client.
 warm_up_async() -> None
 ```
 
-Warm up the tools and initialize the asynchronous OpenAI client on the serving event loop.
+Initialize the asynchronous OpenAI client on the serving event loop.
 
 #### close
 
@@ -1564,8 +1639,10 @@ Creates an instance of OpenAIImageGenerator. Unless specified otherwise in `mode
 - **organization** (<code>str | None</code>) – The Organization ID, defaults to `None`.
 - **timeout** (<code>float | None</code>) – Timeout for OpenAI Client calls. If not set, it is inferred from the `OPENAI_TIMEOUT` environment variable
   or set to 30.
+  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
 - **max_retries** (<code>int | None</code>) – Maximum retries to establish contact with OpenAI if it returns an internal error. If not set, it is inferred
   from the `OPENAI_MAX_RETRIES` environment variable or set to 5.
+  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
 - **http_client_kwargs** (<code>dict\[str, Any\] | None</code>) – A dictionary of keyword arguments to configure a custom `httpx.Client`or `httpx.AsyncClient`.
   For more information, see the [HTTPX documentation](https://www.python-httpx.org/api/#client).
 

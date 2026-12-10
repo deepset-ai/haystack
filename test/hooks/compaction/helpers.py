@@ -10,7 +10,7 @@ from haystack.hooks.compaction.utils import _COMPACTION_META_KEY
 from haystack.token_counters.utils import _rendered_conversation, _rendered_tools
 from haystack.tools import ToolsType
 
-# The keys of the Agent's State that compaction reads or writes.
+# The keys of the Agent's State that compaction and the hook runner read or write.
 _SCHEMA = {
     "messages": {"type": list[ChatMessage]},
     "step_count": {"type": int},
@@ -18,6 +18,7 @@ _SCHEMA = {
     "token_usage": {"type": dict},
     "tool_call_counts": {"type": dict},
     "tools": {"type": list},
+    "hook_point": {"type": str},
 }
 
 
@@ -52,6 +53,15 @@ def tool_result(result: str, *, call_id: str = "c1", name: str = "search", error
     return ChatMessage.from_tool(
         tool_result=result, origin=ToolCall(tool_name=name, arguments={}, id=call_id), error=error
     )
+
+
+def conversation(*results: str) -> list[ChatMessage]:
+    """A user task followed by one Agent step per given result."""
+    messages = [ChatMessage.from_user("task")]
+    for index, result in enumerate(results):
+        call_id = f"c{index}"
+        messages.extend([tool_call(call_id), tool_result(result, call_id=call_id)])
+    return messages
 
 
 def make_state(messages: list[ChatMessage], **data: Any) -> State:

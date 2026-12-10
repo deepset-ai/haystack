@@ -100,7 +100,7 @@ messages and tool schemas, as well as supported non-text content such as images 
 from haystack.dataclasses import ChatMessage
 from haystack.token_counters import OpenAITokenCounter
 
-counter = OpenAITokenCounter("gpt-5-mini")
+counter = OpenAITokenCounter("gpt-5.6-luna")
 messages = [ChatMessage.from_user("Hello, how are you?")]
 token_count = counter.count(messages)
 print(f"Token count: {token_count}")
@@ -131,7 +131,9 @@ Initialize the counter.
 - **api_base_url** (<code>str | None</code>) – An optional base URL for the OpenAI API.
 - **organization** (<code>str | None</code>) – Your OpenAI organization ID.
 - **timeout** (<code>float | None</code>) – Timeout for OpenAI client calls. If unset, uses `OPENAI_TIMEOUT` or 30 seconds.
+  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
 - **max_retries** (<code>int | None</code>) – Maximum retries for OpenAI client calls. If unset, uses `OPENAI_MAX_RETRIES` or 5.
+  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
 - **http_client_kwargs** (<code>dict\[str, Any\] | None</code>) – Keyword arguments used to configure the underlying HTTPX client.
 
 #### warm_up
@@ -192,6 +194,9 @@ Counting is an estimate, and two limits are worth knowing before relying on it:
 - **It is text-only**, so images and files get the flat `tokens_per_image` / `tokens_per_file` estimate rather
   than a real count.
 - **It is OpenAI's encoder.** Other providers tokenize differently, so expect the count to drift on them.
+
+Literal special-token strings (for example `<|endoftext|>`) in message or tool content are encoded as ordinary
+text, so they are counted instead of raising an error.
 
 ## Usage Example:
 

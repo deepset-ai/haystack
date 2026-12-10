@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 from copy import deepcopy
+from dataclasses import replace
 from io import StringIO
 from typing import Optional
 
@@ -24,6 +25,8 @@ class CSVDocumentCleaner:
     for the optional ignoring of a specified number of rows and columns before performing
     the cleaning operation. Additionally, it provides options to keep document IDs and
     control whether empty rows and columns should be removed.
+
+    Nonempty strings such as `NA`, `NULL`, and `NaN` are preserved as text.
     """
 
     def __init__(
@@ -80,7 +83,9 @@ class CSVDocumentCleaner:
         cleaned_documents = []
         for document in documents:
             try:
-                df = pd.read_csv(StringIO(document.content), header=None, dtype=object)
+                df = pd.read_csv(
+                    StringIO(document.content), header=None, dtype=object, keep_default_na=False, na_values=[""]
+                )
             except Exception as e:
                 logger.exception(
                     "Error processing document {id}. Keeping it, but skipping cleaning. Error: {error}",
@@ -106,14 +111,11 @@ class CSVDocumentCleaner:
 
             final_df = self._clean_df(df=df, ignore_rows=ignore_rows, ignore_columns=ignore_columns)
 
-            clean_doc = Document(
+            clean_doc = replace(
+                document,
                 id=document.id if self.keep_id else "",
                 content=final_df.to_csv(index=False, header=False, lineterminator="\n"),
-                blob=document.blob,
                 meta=deepcopy(document.meta),
-                score=document.score,
-                embedding=document.embedding,
-                sparse_embedding=document.sparse_embedding,
             )
             cleaned_documents.append(clean_doc)
         return {"documents": cleaned_documents}

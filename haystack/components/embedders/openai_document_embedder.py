@@ -14,6 +14,7 @@ from tqdm.asyncio import tqdm as async_tqdm
 from haystack import Document, component, default_from_dict, default_to_dict, logging
 from haystack.utils import Secret
 from haystack.utils.http_client import init_http_client
+from haystack.utils.misc import _warn_if_using_openai_env_vars
 from haystack.utils.progress import _get_progress_bar_setting
 
 logger = logging.getLogger(__name__)
@@ -62,10 +63,6 @@ class OpenAIDocumentEmbedder:
         """
         Creates an OpenAIDocumentEmbedder component.
 
-        Before initializing the component, you can set the 'OPENAI_TIMEOUT' and 'OPENAI_MAX_RETRIES'
-        environment variables to override the `timeout` and `max_retries` parameters respectively
-        in the OpenAI client.
-
         :param api_key:
             The OpenAI API key.
             You can set it with an environment variable `OPENAI_API_KEY`, or pass with this parameter
@@ -87,7 +84,7 @@ class OpenAIDocumentEmbedder:
         :param suffix:
             A string to add at the end of each text.
         :param batch_size:
-            Number of documents to embed at once.
+            Number of documents to embed at once. Must be a positive integer.
         :param progress_bar:
             If `True`, shows a progress bar when running.
             The `HAYSTACK_PROGRESS_BARS` environment variable can override this setting at run time.
@@ -98,16 +95,22 @@ class OpenAIDocumentEmbedder:
         :param timeout:
             Timeout for OpenAI client calls. If not set, it defaults to either the
             `OPENAI_TIMEOUT` environment variable, or 30 seconds.
+            Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
         :param max_retries:
             Maximum number of retries to contact OpenAI after an internal error.
             If not set, it defaults to either the `OPENAI_MAX_RETRIES` environment variable, or 5 retries.
+            Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
         :param http_client_kwargs:
             A dictionary of keyword arguments to configure a custom `httpx.Client`or `httpx.AsyncClient`.
             For more information, see the [HTTPX documentation](https://www.python-httpx.org/api/#client).
         :param raise_on_failure:
             Whether to raise an exception if the embedding request fails. If `False`, the component will log the error
             and continue processing the remaining documents. If `True`, it will raise an exception on failure.
+        :raises ValueError:
+            If `batch_size` is not a positive integer.
         """
+        if not isinstance(batch_size, int) or batch_size < 1:
+            raise ValueError(f"batch_size must be a positive integer, but got {batch_size!r}")
         self.api_key = api_key
         self.model = model
         self.dimensions = dimensions
@@ -132,6 +135,7 @@ class OpenAIDocumentEmbedder:
         max_retries = (
             self.max_retries if self.max_retries is not None else int(os.environ.get("OPENAI_MAX_RETRIES", "5"))
         )
+        _warn_if_using_openai_env_vars(timeout=self.timeout, max_retries=self.max_retries)
         return {
             "api_key": self.api_key.resolve_value(),
             "organization": self.organization,

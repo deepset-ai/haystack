@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    Fixed ``ConfirmationHook`` causing a ``400 Duplicate item found`` error from ``OpenAIResponsesChatGenerator`` when
+    it rejected only some of a reasoning model's tool calls in one step.
