@@ -10,6 +10,7 @@ import math
 import tempfile
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor, wait
+from datetime import UTC, datetime
 from pathlib import Path
 from threading import Event
 from typing import Literal, cast
@@ -541,6 +542,22 @@ class TestMemoryDocumentStore(
         assert document_store_loaded.count_documents() == 2
         assert list(document_store_loaded.storage.values()) == docs
         assert document_store_loaded.to_dict() == in_memory_doc_store.to_dict()
+
+    def test_save_to_disk_preserves_previous_snapshot_on_serialization_error(
+        self, in_memory_doc_store: InMemoryDocumentStore, tmp_dir: str
+    ) -> None:
+        path = Path(tmp_dir) / "in_memory_doc_store.json"
+        original = Document(content="original")
+        in_memory_doc_store.write_documents([original])
+        in_memory_doc_store.save_to_disk(str(path))
+        original_snapshot = path.read_bytes()
+
+        in_memory_doc_store.write_documents([Document(content="cached", meta={"cached_at": datetime.now(UTC)})])
+        with pytest.raises(TypeError):
+            in_memory_doc_store.save_to_disk(str(path))
+
+        assert path.read_bytes() == original_snapshot
+        assert InMemoryDocumentStore.load_from_disk(str(path)).filter_documents() == [original]
 
     def test_save_to_disk_and_load_from_disk_with_blob_and_sparse_embedding(
         self, in_memory_doc_store: InMemoryDocumentStore, tmp_dir: str

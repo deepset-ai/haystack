@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    Preserve the last valid ``InMemoryDocumentStore`` snapshot when
+    ``save_to_disk`` fails while serializing document metadata.

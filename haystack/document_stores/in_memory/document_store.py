@@ -3,9 +3,12 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import asyncio
+import contextlib
 import json
 import math
+import os
 import re
+import tempfile
 import unicodedata
 import uuid
 from collections import Counter
@@ -496,8 +499,20 @@ class InMemoryDocumentStore:
         """
         data: dict[str, Any] = self.to_dict()
         data["documents"] = [doc.to_dict(flatten=False) for doc in self.storage.values()]
-        with open(path, "w") as f:
-            json.dump(data, f)
+        path_obj = Path(path)
+        temporary_path: str | None = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w", dir=path_obj.parent, prefix=f".{path_obj.name}.", suffix=".tmp", delete=False
+            ) as temporary_file:
+                temporary_path = temporary_file.name
+                json.dump(data, temporary_file)
+            os.replace(temporary_path, path_obj)
+            temporary_path = None
+        finally:
+            if temporary_path is not None:
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(temporary_path)
 
     @classmethod
     def load_from_disk(cls, path: str) -> "InMemoryDocumentStore":
