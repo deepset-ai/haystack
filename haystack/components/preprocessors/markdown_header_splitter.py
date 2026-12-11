@@ -162,7 +162,9 @@ class MarkdownHeaderSplitter:
                 continue
 
             level = len(match.group(1))
+            # Keep surrounding whitespace and optional closing hashes out of the metadata.
             header_text = self._closing_sequence_pattern.sub("", match.group(2)).strip()
+            # Every heading updates the stack. Only selected levels become split points.
             header_stack[level - 1] = header_text
             for index in range(level, len(header_stack)):
                 header_stack[index] = None

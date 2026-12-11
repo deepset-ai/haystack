@@ -630,12 +630,16 @@ class TestHeaderSplitLevels:
             "# Apollo\n## Budget\nFirst amount.\n"
             "```md\n# Inside a code fence\n```\n"
             "# Borealis\n## Budget\nSecond amount.\n"
+            "## Budget\n"
         )
         splitter = MarkdownHeaderSplitter(header_split_levels=[2], keep_headers=keep_headers)
         docs = splitter.run(documents=[Document(content=text)])["documents"]
 
-        assert [doc.meta["header"] for doc in docs] == ["", "Budget", "Budget"]
-        assert [doc.meta["parent_headers"] for doc in docs[1:]] == [["Apollo"], ["Borealis"]]
+        expected_metadata = [("", []), ("Budget", ["Apollo"]), ("Budget", ["Borealis"])]
+        if keep_headers:
+            expected_metadata.append(("Budget", ["Borealis"]))
+            assert docs[-1].content == "## Budget\n"
+        assert [(doc.meta["header"], doc.meta["parent_headers"]) for doc in docs] == expected_metadata
 
     def test_validation_empty_list(self):
         with pytest.raises(ValueError, match="non-empty list"):
