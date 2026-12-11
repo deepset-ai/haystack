@@ -799,7 +799,7 @@ class TestIntegration:
             ChatMessage.from_user("The marketing summit takes place on October 12th at the Hilton Hotel downtown.")
         ]
         component = OpenAIResponsesChatGenerator(
-            model="gpt-6-luna", generation_kwargs={"reasoning_effort": "low", "text_format": calendar_event_model}
+            model="gpt-6-luna", generation_kwargs={"reasoning_effort": "none", "text_format": calendar_event_model}
         )
         results = component.run(chat_messages)
         assert len(results["replies"]) == 1
@@ -832,7 +832,7 @@ class TestIntegration:
         }
         chat_messages = [ChatMessage.from_user("Jane 54 years old")]
         component = OpenAIResponsesChatGenerator(
-            model="gpt-6-luna", generation_kwargs={"reasoning_effort": "low", "text": json_schema}
+            model="gpt-6-luna", generation_kwargs={"reasoning_effort": "none", "text": json_schema}
         )
         results = component.run(chat_messages)
         assert len(results["replies"]) == 1
@@ -926,7 +926,7 @@ class TestIntegration:
 
         component = OpenAIResponsesChatGenerator(
             model="gpt-6-luna",
-            generation_kwargs={"reasoning_effort": "low"},
+            generation_kwargs={"reasoning_effort": "none"},
             tools=tools,
             streaming_callback=print_streaming_chunk,
         )
@@ -955,7 +955,7 @@ class TestIntegration:
         chat_messages = [ChatMessage.from_user("What's the weather like in Paris?")]
         toolset = Toolset(tools)
         component = OpenAIResponsesChatGenerator(
-            model="gpt-6-luna", generation_kwargs={"reasoning_effort": "low"}, tools=toolset
+            model="gpt-6-luna", generation_kwargs={"reasoning_effort": "none"}, tools=toolset
         )
         results = component.run(chat_messages)
         assert len(results["replies"]) == 1
@@ -979,7 +979,7 @@ class TestIntegration:
 
         chat_messages = [ChatMessage.from_user(content_parts=["What does this image show? Max 5 words", image_content])]
 
-        generator = OpenAIResponsesChatGenerator(model="gpt-6-luna", generation_kwargs={"reasoning_effort": "low"})
+        generator = OpenAIResponsesChatGenerator(model="gpt-6-luna", generation_kwargs={"reasoning_effort": "none"})
         results = generator.run(chat_messages)
 
         assert len(results["replies"]) == 1
@@ -1151,7 +1151,7 @@ class TestIntegration:
 
         agent = Agent(
             chat_generator=OpenAIResponsesChatGenerator(
-                model="gpt-6-luna", generation_kwargs={"reasoning_effort": "low"}
+                model="gpt-6-luna", generation_kwargs={"reasoning_effort": "none"}
             ),
             system_prompt="You are an Agent that can retrieve images and describe them.",
             tools=[image_retriever_tool],
