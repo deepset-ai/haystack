@@ -23,8 +23,15 @@ if TYPE_CHECKING:
     from haystack.core.pipeline import Pipeline
 
 
+def _get_config_path() -> Path | None:
+    try:
+        return Path("~/.haystack/config.yaml").expanduser()
+    except RuntimeError:
+        return None
+
+
 HAYSTACK_TELEMETRY_ENABLED = "HAYSTACK_TELEMETRY_ENABLED"
-CONFIG_PATH = Path("~/.haystack/config.yaml").expanduser()
+CONFIG_PATH: Path | None = _get_config_path()
 
 #: Telemetry sends at most one event every number of seconds specified in this constant
 MIN_SECONDS_BETWEEN_EVENTS = 60
@@ -65,7 +72,16 @@ class Telemetry:
 
         self.user_id = ""
 
-        if CONFIG_PATH.exists():
+        config_exists = False
+        if CONFIG_PATH is not None:
+            try:
+                config_exists = CONFIG_PATH.exists()
+            except OSError as e:
+                logger.debug(
+                    "Telemetry could not check the config file {config_path}", config_path=CONFIG_PATH, exc_info=e
+                )
+
+        if CONFIG_PATH is not None and config_exists:
             # Load the config file
             try:
                 with open(CONFIG_PATH, encoding="utf-8") as config_file:
@@ -86,15 +102,16 @@ class Telemetry:
                 "[documentation page](https://docs.haystack.deepset.ai/docs/telemetry#how-can-i-opt-out). "
                 "More information at [Telemetry](https://docs.haystack.deepset.ai/docs/telemetry)."
             )
-            CONFIG_PATH.parents[0].mkdir(parents=True, exist_ok=True)
             self.user_id = str(uuid.uuid4())
-            try:
-                with open(CONFIG_PATH, "w", encoding="utf-8") as outfile:
-                    yaml.dump({"user_id": self.user_id}, outfile, default_flow_style=False)
-            except Exception as e:
-                logger.debug(
-                    "Telemetry could not write config file to {config_path}", config_path=CONFIG_PATH, exc_info=e
-                )
+            if CONFIG_PATH is not None:
+                try:
+                    CONFIG_PATH.parents[0].mkdir(parents=True, exist_ok=True)
+                    with open(CONFIG_PATH, "w", encoding="utf-8") as outfile:
+                        yaml.dump({"user_id": self.user_id}, outfile, default_flow_style=False)
+                except Exception as e:
+                    logger.debug(
+                        "Telemetry could not write config file to {config_path}", config_path=CONFIG_PATH, exc_info=e
+                    )
 
         self.event_properties = collect_system_specs()
 
