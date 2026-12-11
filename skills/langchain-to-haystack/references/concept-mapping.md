@@ -58,7 +58,10 @@ answer = result["last_message"].text or ""
   with "Missing required input variables". A newline at the very end of the prompt is dropped.
 - The agent keeps nothing between two runs. Each run gets the messages you pass.
 - A reply with no text and no tool call ends a LangChain run with an empty answer. A Haystack agent that has tools
-  calls the model again, up to the limit.
+  calls the model again, up to the limit. Write what the old code does into the spec, and add an open question
+  whether asking again is fine. That is the default, because Haystack has no setting for the old behavior.
+- Haystack logs every tool error and the warning at the step limit. On a command line these lines show up next to
+  the output. Name this in the report.
 
 ## Tools
 
@@ -81,10 +84,16 @@ To build it: put `@tool` on the function and change nothing else.
 - LangChain takes a plain function as a tool. Haystack doesn't: a plain function is accepted when the agent is built,
   and the run then fails with "Items in the tools list must be Tool or Toolset instances".
 - The name of the tool is the name of the function, as in LangChain.
-- The docstring becomes the description that the model sees, as it is stored. LangChain strips it, so in Haystack
-  the description ends with one more newline. On Python 3.12 and older it also keeps the indentation of its later
-  lines. Leave these differences and name them in the report. If the text has to be exact, pass `description=...`
-  to `@tool`.
+- The docstring becomes the description that the model sees, as it is stored. What LangChain sends depends on how
+  the tool reaches the model:
+  - With `create_agent`, or with `@tool` on the function, it sends the whole docstring. Haystack's description then
+    only has one more newline at the end, and on Python 3.12 and older the indentation of its later lines. Leave
+    these differences and name them in the report.
+  - With plain functions in `model.bind_tools([...])`, it sends only the first paragraph of the docstring, and each
+    line under `Args:` as the description of that argument. Haystack sends the whole docstring, and the arguments
+    have no description. Add an open question whether the tools should be changed so that the model reads the same
+    as today. The default is to move the tools as they are. To keep the old texts, pass `description=...` to `@tool`
+    and describe each argument with `Annotated[type, "text"]`.
 - In tests, call a tool as `get_weather.invoke(city="Berlin")`. LangChain's `get_weather.invoke({"city": "Berlin"})`
   doesn't work. `invoke` wraps an error of the function in `ToolInvocationError` from `haystack.tools.errors`, so a
   copied test that expects the error of the function has to expect that one. `get_weather.function(...)` calls the
@@ -95,7 +104,8 @@ What to write into the spec, and what differs:
 | Case | LangChain | Haystack, by default | Haystack with `raise_on_tool_invocation_failure=True` |
 |---|---|---|---|
 | The tool raises while it runs | the run stops with that error | the model gets the error and goes on | the run stops with `ToolInvocationError` |
-| The model sends an argument that is missing or unknown | the model gets the error and goes on | the model gets the error and goes on | the run stops with `ToolInvocationError` |
+| The model leaves out an argument | the model gets the error and goes on | the model gets the error and goes on | the run stops with `ToolInvocationError` |
+| The model sends an argument that the tool doesn't have | the argument is dropped and the tool runs | the model gets the error and goes on | the run stops with `ToolInvocationError` |
 | The model sends an argument of the wrong type | the model gets the error and goes on | the tool runs with it | the tool runs with it |
 | The model names a tool that doesn't exist | the model gets the error and goes on | the model gets the error and goes on | the run stops with `ToolNotFoundException` |
 
@@ -297,7 +307,11 @@ model = ScriptedModel(replies=[tool_call("get_weather", {"city": "Berlin"}, "cal
 ```
 
 - Build the old agent again with this model and the same other arguments, in a throwaway script or with
-  `python -c`. Leave the old files as they are.
+  `python -c`. If the old module builds its agent or graph when it is imported, import it and put the scripted
+  model in the place of the real one, for example `module.model_with_tools = ScriptedModel(...)`. Leave the old
+  files as they are.
+- For a node that calls `model.with_structured_output(...)`, the scripted model doesn't help. Put a stand-in with an
+  `invoke` method that returns the object in the place of that model.
 - Give every scripted tool call its own `id`. With the same `id` twice the run fails with a `KeyError`.
 - `model.calls` is the number of model calls. To measure a limit, script more tool calls than the limit allows.
 
@@ -330,7 +344,8 @@ When the old code uses one of these, don't build a replacement of your own. List
 - `agent.stream(...)` with a stream mode
 - middleware that is not in the table above, and functions with `@before_model`, `@after_model`, `@wrap_model_call`
   or `@wrap_tool_call`
-- `context_schema`, a custom `state_schema`, `interrupt()` and `Command` inside a tool
+- `context_schema` or a custom `state_schema` passed to `create_agent`, and `interrupt()` or `Command` inside a
+  tool
 
 ## Haystack APIs that are gone
 

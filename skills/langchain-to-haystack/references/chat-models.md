@@ -78,7 +78,7 @@ chat_generator = OpenAIChatGenerator(
 - **The key:** leave `api_key` out when the old code uses the default variable. If the old code reads the key from
   another variable, pass `Secret.from_env_var("<name>")`. Never write the key itself.
 - **A setting the old code doesn't set:** don't set it either. The defaults of the two libraries differ, though. For
-  OpenAI, Haystack waits 30 seconds and retries 5 times, where LangChain waits up to 600 seconds and retries twice.
+  OpenAI, Haystack waits 30 seconds and retries 5 times, where LangChain sets no time limit and retries twice.
   Say this in the report under "Left for you".
 - **A response format together with tools:** `OpenAIChatGenerator` then needs `tools_strict=True`, see "Structured
   output" in `concept-mapping.md`.
