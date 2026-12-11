@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import functools
 import inspect
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field
@@ -211,7 +212,15 @@ def _is_callable_async_compatible(func: Callable) -> bool:
     :returns:
         True if the callable is compatible, False otherwise.
     """
-    return inspect.iscoroutinefunction(func)
+    while isinstance(func, functools.partial):
+        func = func.func
+    if inspect.iscoroutinefunction(func):
+        return True
+    # `inspect.iscoroutinefunction` doesn't detect instances of classes defining `async def __call__`.
+    # Classes are excluded: calling one creates an instance, not a coroutine.
+    if not inspect.isroutine(func) and not isinstance(func, type):
+        return callable(func) and inspect.iscoroutinefunction(type(func).__call__)
+    return False
 
 
 @overload

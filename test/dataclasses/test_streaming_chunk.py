@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import functools
 import logging
 import warnings
 
@@ -16,7 +17,12 @@ from haystack.dataclasses import (
     ToolCallDelta,
     ToolCallResult,
 )
-from haystack.dataclasses.streaming_chunk import FinishReason, _invoke_streaming_callback, select_streaming_callback
+from haystack.dataclasses.streaming_chunk import (
+    FinishReason,
+    _invoke_streaming_callback,
+    _is_callable_async_compatible,
+    select_streaming_callback,
+)
 
 
 @component
@@ -360,6 +366,26 @@ def sync_callback(chunk):
 
 async def async_callback(chunk):
     pass
+
+
+class AsyncCallableCallback:
+    async def __call__(self, chunk: StreamingChunk) -> None:
+        pass
+
+
+class TestIsCallableAsyncCompatible:
+    def test_instance_with_async_call_is_async(self):
+        assert _is_callable_async_compatible(AsyncCallableCallback())
+
+    def test_partial_of_instance_with_async_call_is_async(self):
+        assert _is_callable_async_compatible(functools.partial(AsyncCallableCallback()))
+
+    def test_class_with_async_call_is_not_async(self):
+        assert not _is_callable_async_compatible(AsyncCallableCallback)
+
+    def test_instance_with_async_call_in_sync_context_raises(self):
+        with pytest.raises(ValueError, match="cannot be a coroutine"):
+            select_streaming_callback(None, AsyncCallableCallback(), requires_async=False)
 
 
 class TestSelectStreamingCallback:

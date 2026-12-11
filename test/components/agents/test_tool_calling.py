@@ -5,10 +5,12 @@
 import asyncio
 import datetime
 import functools
+import gc
 import json
 import threading
 import time
 import uuid
+import warnings
 from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
@@ -20,7 +22,7 @@ from unittest.mock import patch
 import pytest
 from pydantic import BaseModel
 
-from haystack import Document
+from haystack import Document, component
 from haystack.components.agents.state import State
 from haystack.components.agents.tool_calling import (
     ToolNotFoundException,
@@ -32,15 +34,18 @@ from haystack.components.agents.tool_calling import (
     _run_tool,
     _run_tool_async,
     _schedule_tool_calls,
+    _ThreadSafeStreamingCallback,
     _validate_and_prepare_tools,
 )
 from haystack.components.builders.prompt_builder import PromptBuilder
+from haystack.components.generators.chat.mock import MockChatGenerator
 from haystack.components.generators.chat.openai import OpenAIChatGenerator
 from haystack.components.generators.utils import print_streaming_chunk
 from haystack.dataclasses import (
     ChatMessage,
     ChatRole,
     ImageContent,
+    StreamingCallbackT,
     StreamingChunk,
     TextContent,
     ToolCall,
@@ -1252,6 +1257,34 @@ class TestStateDependencyScheduling:
         assert seen == ["written"]
 
 
+def write_report(topic: str, streaming_callback: Callable[[StreamingChunk], None]) -> str:
+    for word in ["drafting", "report", "on", topic]:
+        streaming_callback(StreamingChunk(content=word))
+    return f"report on {topic}"
+
+
+class LoopThreadTool(Tool):
+    """A sync tool that runs on the event loop's thread instead of in a worker thread."""
+
+    async def invoke_async(self, **kwargs: Any) -> Any:
+        return self.invoke(**kwargs)
+
+
+def make_report_tool(tool_class: type[Tool] = Tool) -> Tool:
+    return tool_class(
+        name="write_report",
+        description="Writes a report and streams its progress.",
+        parameters={"type": "object", "properties": {"topic": {"type": "string"}}, "required": ["topic"]},
+        function=write_report,
+    )
+
+
+def report_tool_call() -> ChatMessage:
+    return ChatMessage.from_assistant(
+        tool_calls=[ToolCall(id="1", tool_name="write_report", arguments={"topic": "Berlin"})]
+    )
+
+
 class TestRunToolAsync:
     @pytest.mark.asyncio
     async def test_async_tool_is_awaited_directly(self, async_weather_tool):
@@ -1325,3 +1358,191 @@ class TestRunToolAsync:
         await _run_tool_async(messages=[message], state=state, tools=[retrieval_tool])
 
         assert [doc.content for doc in state.get("documents")] == ["doc-0", "doc-1"]
+
+    @pytest.mark.asyncio
+    async def test_async_streaming_callback_passthrough_to_sync_tool(self):
+        """A sync tool runs in a worker thread, so it must get a callback it can call there without awaiting it."""
+        streamed: list[str] = []
+
+        async def streaming_callback(chunk: StreamingChunk) -> None:
+            await asyncio.sleep(0)
+            streamed.append(chunk.content)
+
+        tool_messages, _ = await _run_tool_async(
+            messages=[report_tool_call()],
+            state=State(schema={}),
+            tools=[make_report_tool()],
+            streaming_callback=streaming_callback,
+            enable_streaming_callback_passthrough=True,
+        )
+
+        result = tool_messages[0].tool_call_results[0]
+        assert not result.error
+        assert result.result == "report on Berlin"
+        # The chunks streamed by the tool arrive in order, before the tool result chunks emitted by the Agent loop
+        assert streamed[:4] == ["drafting", "report", "on", "Berlin"]
+
+    @pytest.mark.asyncio
+    async def test_async_streaming_callback_passthrough_to_sync_component_tool(self):
+        """A sync-only component that forwards the callback to a Chat Generator's `run` must not get a coroutine."""
+
+        @component
+        class Summarizer:
+            def __init__(self) -> None:
+                self.chat_generator = MockChatGenerator(responses=["A short summary."])
+
+            @component.output_types(summary=str)
+            def run(self, text: str, streaming_callback: StreamingCallbackT | None = None) -> dict[str, str | None]:
+                result = self.chat_generator.run(
+                    messages=[ChatMessage.from_user(text)], streaming_callback=streaming_callback
+                )
+                return {"summary": result["replies"][0].text}
+
+        summarizer_tool = ComponentTool(component=Summarizer(), name="summarizer", description="Summarizes text.")
+        streamed: list[StreamingChunk] = []
+
+        async def streaming_callback(chunk: StreamingChunk) -> None:
+            streamed.append(chunk)
+
+        message = ChatMessage.from_assistant(
+            tool_calls=[ToolCall(id="1", tool_name="summarizer", arguments={"text": "A long text."})]
+        )
+
+        tool_messages, _ = await _run_tool_async(
+            messages=[message],
+            state=State(schema={}),
+            tools=[summarizer_tool],
+            streaming_callback=streaming_callback,
+            enable_streaming_callback_passthrough=True,
+            raise_on_failure=True,
+        )
+
+        result = tool_messages[0].tool_call_results[0].result
+        assert isinstance(result, str)
+        assert json.loads(result) == {"summary": "A short summary."}
+        assert "A short summary." in "".join(chunk.content for chunk in streamed)
+
+    @pytest.mark.asyncio
+    async def test_async_streaming_callback_passthrough_to_async_tool_is_unchanged(self):
+        received: list[Any] = []
+
+        async def streaming_callback(chunk: StreamingChunk) -> None:
+            pass
+
+        async def async_tool(location: str, streaming_callback: Any) -> str:
+            received.append(streaming_callback)
+            return location
+
+        tool = Tool(
+            name="weather_tool",
+            description="Async tool that accepts a streaming callback.",
+            parameters=weather_parameters,
+            async_function=async_tool,
+        )
+        message = ChatMessage.from_assistant(
+            tool_calls=[ToolCall(id="1", tool_name="weather_tool", arguments={"location": "Berlin"})]
+        )
+
+        await _run_tool_async(
+            messages=[message],
+            state=State(schema={}),
+            tools=[tool],
+            streaming_callback=streaming_callback,
+            enable_streaming_callback_passthrough=True,
+        )
+
+        assert received == [streaming_callback]
+
+    @pytest.mark.asyncio
+    async def test_async_callable_instance_passthrough_to_sync_tool(self):
+        class StreamingCollector:
+            def __init__(self) -> None:
+                self.contents: list[str] = []
+
+            async def __call__(self, chunk: StreamingChunk) -> None:
+                self.contents.append(chunk.content)
+
+        collector = StreamingCollector()
+
+        await _run_tool_async(
+            messages=[report_tool_call()],
+            state=State(schema={}),
+            tools=[make_report_tool()],
+            streaming_callback=collector,
+            enable_streaming_callback_passthrough=True,
+        )
+
+        assert collector.contents[:4] == ["drafting", "report", "on", "Berlin"]
+
+    @pytest.mark.asyncio
+    async def test_async_streaming_callback_passthrough_to_tool_on_loop_thread(self):
+        """A sync tool running on the event loop's thread streams its chunks before its result, without deadlocking."""
+        streamed: list[str] = []
+
+        async def streaming_callback(chunk: StreamingChunk) -> None:
+            streamed.append("tool_result" if chunk.tool_call_result else chunk.finish_reason or chunk.content)
+            await asyncio.sleep(0)
+
+        tool_messages, _ = await asyncio.wait_for(
+            _run_tool_async(
+                messages=[report_tool_call()],
+                state=State(schema={}),
+                tools=[make_report_tool(LoopThreadTool)],
+                streaming_callback=streaming_callback,
+                enable_streaming_callback_passthrough=True,
+            ),
+            timeout=5,
+        )
+
+        assert tool_messages[0].tool_call_results[0].result == "report on Berlin"
+        assert streamed == ["drafting", "report", "on", "Berlin", "tool_result", "tool_call_results"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("tool_class", [Tool, LoopThreadTool])
+    async def test_async_streaming_callback_error_in_sync_tool_is_not_lost(self, tool_class: type[Tool]) -> None:
+        async def streaming_callback(chunk: StreamingChunk) -> None:
+            if not chunk.tool_call_result and chunk.finish_reason is None:
+                raise RuntimeError("Streaming failed")
+
+        with pytest.raises(ToolInvocationError, match="Streaming failed"):
+            await _run_tool_async(
+                messages=[report_tool_call()],
+                state=State(schema={}),
+                tools=[make_report_tool(tool_class)],
+                streaming_callback=streaming_callback,
+                enable_streaming_callback_passthrough=True,
+                raise_on_failure=True,
+            )
+
+        tool_messages, _ = await _run_tool_async(
+            messages=[report_tool_call()],
+            state=State(schema={}),
+            tools=[make_report_tool(tool_class)],
+            streaming_callback=streaming_callback,
+            enable_streaming_callback_passthrough=True,
+            raise_on_failure=False,
+        )
+        result = tool_messages[0].tool_call_results[0]
+        assert result.error
+        assert "Streaming failed" in str(result.result)
+
+    @pytest.mark.parametrize("close_loop", [False, True])
+    def test_thread_safe_streaming_callback_raises_when_loop_is_not_running(self, close_loop: bool) -> None:
+        async def streaming_callback(chunk: StreamingChunk) -> None:
+            pass
+
+        loop = asyncio.new_event_loop()
+        if close_loop:
+            loop.close()
+        callback = _ThreadSafeStreamingCallback(callback=streaming_callback, loop=loop)
+
+        try:
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                with pytest.raises(RuntimeError, match="event loop is not running"):
+                    callback(StreamingChunk(content="hello"))
+                gc.collect()
+        finally:
+            loop.close()
+
+        assert not [w for w in caught if "never awaited" in str(w.message)]
