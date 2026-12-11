@@ -170,7 +170,10 @@ def triage(ticket: str) -> dict[str, Any]:
 - **The limit:** `max_runs_per_component` is 100 by default. A component that would run more often raises
   `PipelineMaxComponentRuns`. This is a guard against mistakes. The loop itself should end by its own condition, as
   `DecideAfterReview` does.
-- **Errors:** an error inside a component arrives as `PipelineRuntimeError`, with the first error as its cause.
+- **Errors:** an error inside a component arrives as `PipelineRuntimeError`, with the first error as its cause. The
+  old code raised that first error itself. If a caller or a test catches it, catch `PipelineRuntimeError` in the
+  entry point and raise its cause: `raise error.__cause__ from None`. If not, name the new error class in the
+  report.
 - **Try it without a model:** build the pipeline with a `MockChatGenerator` in place of every ChatGenerator, and run
   every path from the start to the end, and every way a loop can end. A function that takes the generators as
   arguments makes this easy. Run the old graph on the same scripted replies, and compare the role and the text of

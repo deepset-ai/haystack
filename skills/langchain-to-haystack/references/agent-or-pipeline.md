@@ -13,11 +13,13 @@ The last column says whether this version of the skill can migrate that kind of 
 | A tool of one agent that calls another agent | two `Agent`s; the first one gets the second one as a tool | Yes |
 | A `StateGraph` with a model node, a tool node and an edge back to the model | one Haystack `Agent` | Yes, see `graphs.md` |
 | A `StateGraph` whose nodes call models in a fixed order, with conditions between them | a Haystack `Pipeline` | Yes, see `graphs.md` |
-| A chain: `LLMChain`, or `prompt \| model \| parser` | a Haystack `Pipeline` | Not yet |
-| `AgentExecutor`, `initialize_agent` | one Haystack `Agent` | Not yet |
+| One chain with one model call: `LLMChain`, or `prompt \| model \| parser` | a `ChatPromptBuilder` and a ChatGenerator, called one after the other | Yes, see `legacy-langchain.md` |
+| `RetrievalQA`, or several chains that run one after the other | a Haystack `Pipeline` | Yes, see `legacy-langchain.md` |
+| `AgentExecutor`, `initialize_agent` | one Haystack `Agent` | Yes, see `legacy-langchain.md` |
+| Code of another framework | | No |
 
-If the code is in a row with "Not yet", stop after step 1. Tell the user what you found and where, and that this
-version of the skill does not cover it.
+If the code is in a row with "No", stop after step 1. Tell the user what you found and where, and that this version
+of the skill does not cover it.
 
 ## How to tell them apart
 

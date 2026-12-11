@@ -87,8 +87,8 @@ To build it: put `@tool` on the function and change nothing else.
 - The docstring becomes the description that the model sees, as it is stored. What LangChain sends depends on how
   the tool reaches the model:
   - With `create_agent`, or with `@tool` on the function, it sends the whole docstring. Haystack's description then
-    only has one more newline at the end, and on Python 3.12 and older the indentation of its later lines. Leave
-    these differences and name them in the report.
+    only differs in spaces and newlines: at the end, and with some versions in the indentation of the later lines.
+    Compare the two in step 5, leave these differences and name them in the report.
   - With plain functions in `model.bind_tools([...])`, it sends only the first paragraph of the docstring, and each
     line under `Args:` as the description of that argument. Haystack sends the whole docstring, and the arguments
     have no description. Add an open question whether the tools should be changed so that the model reads the same
@@ -97,7 +97,7 @@ To build it: put `@tool` on the function and change nothing else.
 - In tests, call a tool as `get_weather.invoke(city="Berlin")`. LangChain's `get_weather.invoke({"city": "Berlin"})`
   doesn't work. `invoke` wraps an error of the function in `ToolInvocationError` from `haystack.tools.errors`, so a
   copied test that expects the error of the function has to expect that one. `get_weather.function(...)` calls the
-  function directly.
+  function directly. `get_weather.parameters["properties"]` has what LangChain has in `get_weather.args`.
 
 What to write into the spec, and what differs:
 
@@ -108,10 +108,15 @@ What to write into the spec, and what differs:
 | The model sends an argument that the tool doesn't have | the argument is dropped and the tool runs | the model gets the error and goes on | the run stops with `ToolInvocationError` |
 | The model sends an argument of the wrong type | the model gets the error and goes on | the tool runs with it | the tool runs with it |
 | The model names a tool that doesn't exist | the model gets the error and goes on | the model gets the error and goes on | the run stops with `ToolNotFoundException` |
+| The model sends arguments that are not valid JSON | the tool call is dropped, and the run ends with the text of that reply | the tool call is dropped with a warning in the log. A reply that then has no text is asked again, see "The agent". | the same as by default |
+
+The column "LangChain" is for `create_agent` and `create_react_agent`. An `AgentExecutor` differs, see "Agents" in
+`legacy-langchain.md`. The last row was measured with OpenAI models on both sides.
 
 - **Tool errors:** Haystack has one switch where LangChain makes a difference, so you can't keep what LangChain
   does. Write what the old code does as requirements, and add an open question that asks which of the two the user
-  wants.
+  wants. As the default, take `raise_on_tool_invocation_failure=True`: it keeps what the old code does when a tool
+  raises, and no failed call goes unnoticed.
 - **Tool arguments:** LangChain checks and converts the arguments before the tool runs: `"24.5"` becomes `24.5`, and
   `42` becomes `42.0` for a `float`. Haystack passes on what the model sent, so a wrong value reaches the code of the
   tool. A tool that writes something may then write it before it fails. Add an open question that asks whether the
@@ -139,6 +144,7 @@ if data is None:
 decision = ExpenseDecision(**data)
 ```
 
+- `StructuredOutputHook` needs Haystack 3.5 or later.
 - The hook only reads the final answer. The model also has to be told the format, so pass the schema to the
   ChatGenerator as well: `response_format` for `OpenAIChatGenerator`, `text_format` for
   `OpenAIResponsesChatGenerator`. For another ChatGenerator, look it up.
@@ -221,6 +227,8 @@ What to write into the spec: the number of model calls that the old limit allows
 - If the old code sets no limit, `create_agent` allows 9,999 graph steps. The default of `max_agent_steps` is 100.
 - The exact number can be off by one at the edges. If it matters, or if you can't work it out, measure it: run the
   old agent with a scripted fake model that always calls a tool, and count the model calls until it stops.
+- A text that names the old limit, such as an error message with the number of graph steps in it, no longer fits
+  when the limit is a number of model calls. Add an open question about the new text.
 
 How to build it: `max_agent_steps` counts rounds, one model call with its tool calls.
 
@@ -264,11 +272,14 @@ tool_results = [message.tool_call_result.result for message in result["messages"
   argument makes that easy.
 - To reach the limit, script more tool calls than the limit allows.
 - `get_weather.tool_spec` is what the model gets for a tool: its name, description and parameters.
+- `MockChatGenerator(response_fn=reply)` calls `reply(messages)` for every model call and answers with what it
+  returns, a text or a `ChatMessage`. Use it to keep the messages of every call, and compare them with the
+  messages that the old code sends.
 
 ## Trying the old agent without a model
 
-Use this in step 1 to see what the old agent does in a case that the code doesn't show. LangChain's own fake models
-can't be used with tools, so write a small one:
+Use this in step 1 to see what the old agent does in a case that the code doesn't show, and in step 5 to compare
+the old and the new code. LangChain's own fake models can't be used with tools, so write a small one:
 
 ```python
 from typing import Any
@@ -279,10 +290,11 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 
 
 class ScriptedModel(BaseChatModel):
-    """Answers with the given replies in order, and repeats the last one."""
+    """Answers with the given replies in order, and repeats the last one. Keeps the messages of every call."""
 
     replies: list[AIMessage]
     calls: int = 0
+    seen: list[list[BaseMessage]] = []
 
     @property
     def _llm_type(self) -> str:
@@ -294,6 +306,7 @@ class ScriptedModel(BaseChatModel):
     def _generate(
         self, messages: list[BaseMessage], stop: Any = None, run_manager: Any = None, **kwargs: Any
     ) -> ChatResult:
+        self.seen.append(list(messages))
         reply = self.replies[min(self.calls, len(self.replies) - 1)]
         self.calls += 1
         return ChatResult(generations=[ChatGeneration(message=reply)])
@@ -313,7 +326,11 @@ model = ScriptedModel(replies=[tool_call("get_weather", {"city": "Berlin"}, "cal
 - For a node that calls `model.with_structured_output(...)`, the scripted model doesn't help. Put a stand-in with an
   `invoke` method that returns the object in the place of that model.
 - Give every scripted tool call its own `id`. With the same `id` twice the run fails with a `KeyError`.
-- `model.calls` is the number of model calls. To measure a limit, script more tool calls than the limit allows.
+- `model.calls` is the number of model calls, and `model.seen` has the messages of each one. To measure a limit,
+  script more tool calls than the limit allows.
+- The scripted model stands in for the model class. So it doesn't show what the class itself does with a reply of
+  the provider, for example with tool arguments that are not valid JSON. For such a case, use the tables in this
+  file and in `legacy-langchain.md`, or read the installed package.
 
 ## MCP
 
