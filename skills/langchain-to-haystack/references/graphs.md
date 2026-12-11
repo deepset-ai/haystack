@@ -1,6 +1,6 @@
 # Hand-written graphs: from a `StateGraph` to Haystack
 
-Use this when the old code builds its graph with `StateGraph(...)`. Checked against Haystack 3.5 and LangGraph 1.3.
+Use this when the old code builds its graph with `StateGraph(...)`. Checked against Haystack 3.6 and LangGraph 1.3.
 
 ## Read the graph first
 

@@ -1,7 +1,7 @@
 # Things with no direct match
 
 Load this when the inventory found one of the things below. Each entry says what it does in LangGraph, what to build
-in Haystack, what changes, and what to ask the user. Checked against Haystack 3.5 and LangGraph 1.3.
+in Haystack, what changes, and what to ask the user. Checked against Haystack 3.6 and LangGraph 1.3.
 
 Every entry here changes behavior. So for each one that the old code uses: write the old behavior into the spec, add
 an open question with the rewrite below as its default, and list it in the report as "built differently".

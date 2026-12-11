@@ -1,6 +1,6 @@
 # Old LangChain: chains, `AgentExecutor` and memory
 
-Use this when the code is on LangChain 0.x, or imports from `langchain_classic`. Checked against Haystack 3.5 and
+Use this when the code is on LangChain 0.x, or imports from `langchain_classic`. Checked against Haystack 3.6 and
 LangChain 0.3.
 
 ## Which generation the code is
@@ -184,6 +184,7 @@ An `AgentExecutor` becomes an `Agent`. Build it with `concept-mapping.md`.
 | `max_iterations=6` | `max_agent_steps=6`. Both count model calls. |
 | no `max_iterations` | `max_agent_steps=15`, the default of `AgentExecutor`. The default of Haystack is 100. |
 | at the limit, the result is a text and no error. An agent that can call several tools in one reply (`create_tool_calling_agent`, `create_openai_tools_agent`) returns "Agent stopped due to max iterations.", the other kinds return "Agent stopped due to iteration limit or time limit." | `result["exit_reason"] == "max_agent_steps"`, see "Limits" in `concept-mapping.md`. Return the same text if the callers show it. |
+| `early_stopping_method="generate"`: at the limit, one more model call writes a final answer. Only agents from `initialize_agent` have it. | `BackupAnswerHook` from `haystack.hooks.backup_answer` under `after_run`, in Haystack 3.6 and later. `result["last_message"]` is then that answer, and `exit_reason` stays `"max_agent_steps"`. Look it up, and report it as "built differently": the prompt of that call differs. |
 | `return_intermediate_steps=True` and `result["intermediate_steps"]` | `result["messages"]` has every tool call and every tool result |
 | `handle_parsing_errors=True` | no setting, see the table below |
 | `result["output"]` | `result["last_message"].text or ""` |

@@ -1,6 +1,6 @@
 # Chat models: from a LangChain model to a Haystack ChatGenerator
 
-Use this in step 3, when you build the model of the agent. Checked against Haystack 3.5 and LangChain 1.5.
+Use this in step 3, when you build the model of the agent. Checked against Haystack 3.6 and LangChain 1.5.
 
 ## Which model the old code uses
 
