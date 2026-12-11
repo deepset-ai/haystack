@@ -1,0 +1,7 @@
+fixes:
+  - |
+    ``PPTXToDocument`` no longer skips a whole presentation when a text run
+    links to the next slide (or any other slide-show action with no URL) and
+    ``link_format`` is ``"markdown"`` or ``"plain"``. The visible text of
+    such a run is now kept unlinked, and ordinary web links are still
+    formatted as before.

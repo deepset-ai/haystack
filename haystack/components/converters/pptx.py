@@ -176,17 +176,33 @@ class PPTXToDocument:
                 parts.append(child.text)
             elif isinstance(child, CT_RegularTextRun):
                 run = _Run(r=child, parent=paragraph)
-                if run.hyperlink and run.hyperlink.address:
+                address = self._hyperlink_address(run)
+                if address:
                     if self.link_format == "markdown":
-                        parts.append(f"[{run.text}]({run.hyperlink.address})")
+                        parts.append(f"[{run.text}]({address})")
                     else:
-                        parts.append(f"{run.text} ({run.hyperlink.address})")
+                        parts.append(f"{run.text} ({address})")
                 else:
                     parts.append(run.text)
             elif isinstance(child, CT_TextLineBreak):
                 # Same character python-pptx uses for soft line breaks in paragraph.text.
                 parts.append("\v")
         return "".join(parts)
+
+    @staticmethod
+    def _hyperlink_address(run: "_Run") -> str | None:
+        """
+        Returns the hyperlink address of a run, or None if it has no URL.
+
+        A run has no URL when it has no hyperlink, or when its hyperlink points to
+        a slide-show action (for example "Next Slide") and carries no relationship
+        id, in which case python-pptx raises KeyError when resolving the address.
+        Those runs keep their visible text, unlinked.
+        """
+        try:
+            return run.hyperlink.address
+        except KeyError:
+            return None
 
     @component.output_types(documents=list[Document])
     def run(

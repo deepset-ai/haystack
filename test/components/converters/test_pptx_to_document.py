@@ -39,6 +39,37 @@ def _pptx_with_speaker_notes() -> ByteStream:
     return ByteStream(data=source.getvalue())
 
 
+def _pptx_with_next_slide_link() -> ByteStream:
+    """
+    Creates a PPTX file with two slides: the first one has a run linking to the next slide
+    (a slide-show action with no URL), the second one has a run with an ordinary web link.
+    """
+    presentation = Presentation()
+    first_slide = presentation.slides.add_slide(presentation.slide_layouts[6])
+    text_frame = first_slide.shapes.add_textbox(
+        left=Inches(1), top=Inches(1), width=Inches(6), height=Inches(1)
+    ).text_frame
+    text_frame.text = "First slide. "
+    run = text_frame.paragraphs[0].add_run()
+    run.text = "Go to next slide"
+    hlink = OxmlElement("a:hlinkClick")
+    hlink.set("action", "ppaction://hlinksldjump")
+    run._r.get_or_add_rPr().append(hlink)
+
+    second_slide = presentation.slides.add_slide(presentation.slide_layouts[6])
+    text_frame = second_slide.shapes.add_textbox(
+        left=Inches(1), top=Inches(1), width=Inches(6), height=Inches(1)
+    ).text_frame
+    text_frame.text = "Second slide. "
+    run = text_frame.paragraphs[0].add_run()
+    run.text = "Example"
+    run.hyperlink.address = "https://example.com"
+
+    source = io.BytesIO()
+    presentation.save(source)
+    return ByteStream(data=source.getvalue())
+
+
 class TestPPTXToDocument:
     def test_run(self, test_files_path):
         """
@@ -160,6 +191,23 @@ class TestPPTXToDocument:
 
         assert "https://example.com" not in content
         assert "Example" in content
+
+    @pytest.mark.parametrize(
+        "link_format, expected",
+        [
+            ("none", "First slide. Go to next slide\fSecond slide. Example"),
+            ("markdown", "First slide. Go to next slide\fSecond slide. [Example](https://example.com)"),
+            ("plain", "First slide. Go to next slide\fSecond slide. Example (https://example.com)"),
+        ],
+    )
+    def test_next_slide_link_keeps_visible_text(self, link_format: Literal["none", "markdown", "plain"], expected: str):
+        # A run linking to the next slide has no URL, so its visible text is kept unlinked
+        # and the presentation is converted instead of being skipped.
+        converter = PPTXToDocument(link_format=link_format)
+        documents = converter.run(sources=[_pptx_with_next_slide_link()])["documents"]
+
+        assert len(documents) == 1
+        assert documents[0].content == expected
 
     @pytest.mark.parametrize(
         "link_format, expected",
