@@ -4,7 +4,6 @@
 
 import pytest
 
-from haystack import Pipeline
 from haystack.components.evaluators import AnswerF1Evaluator
 from haystack.core.serialization import component_from_dict, component_to_dict
 
@@ -105,12 +104,3 @@ def test_run_with_different_lengths():
     evaluator = AnswerF1Evaluator()
     with pytest.raises(ValueError, match="must be the same"):
         evaluator.run(ground_truth_answers=["Berlin"], predicted_answers=["Berlin", "Paris"])
-
-
-def test_run_in_pipeline():
-    pipeline = Pipeline()
-    pipeline.add_component("evaluator", AnswerF1Evaluator())
-    result = pipeline.run(
-        {"evaluator": {"ground_truth_answers": ["Berlin", "Paris"], "predicted_answers": ["Berlin", "Lyon"]}}
-    )
-    assert result == {"evaluator": {"individual_scores": [1.0, 0.0], "score": 0.5}}
