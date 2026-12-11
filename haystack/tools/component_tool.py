@@ -14,9 +14,11 @@ from haystack.tools import Tool
 from haystack.tools.errors import SchemaGenerationError
 from haystack.tools.from_function import _remove_title_from_schema
 from haystack.tools.parameters_schema_utils import (
+    _PYDANTIC_RESERVED_FIELD_NAMES,
     _contains_callable_type,
     _get_component_param_descriptions,
     _is_state_annotation,
+    _pydantic_schema_field_name,
     _resolve_type,
     _unwrap_optional,
 )
@@ -399,7 +401,13 @@ class ComponentTool(Tool):
             # to explicitly indicate that the parameter is required
             default = ... if socket.is_mandatory else socket.default_value
             resolved_type = _resolve_type(input_type)
-            fields[input_name] = (resolved_type, Field(default=default, description=description))
+            if input_name in _PYDANTIC_RESERVED_FIELD_NAMES:
+                fields[_pydantic_schema_field_name(input_name)] = (
+                    resolved_type,
+                    Field(default=default, description=description, alias=input_name),
+                )
+            else:
+                fields[input_name] = (resolved_type, Field(default=default, description=description))
 
         parameters_schema: dict[str, Any] = {}
         try:

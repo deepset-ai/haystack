@@ -21,6 +21,27 @@ from haystack.utils.type_serialization import _is_union_type
 
 logger = logging.getLogger(__name__)
 
+# Pydantic v2 rejects these names as model fields because they collide with BaseModel attributes.
+# Tool schemas still need to expose the original parameter name, so callers remap the field to an
+# internal name and set alias=<original>.
+_PYDANTIC_RESERVED_FIELD_NAMES = frozenset(
+    {
+        "model_config",
+        "model_dump",
+        "model_dump_json",
+        "model_validate",
+        "model_validate_json",
+        "model_validate_strings",
+    }
+)
+
+
+def _pydantic_schema_field_name(param_name: str) -> str:
+    """Return a field name that Pydantic accepts, preserving param_name via an alias when needed."""
+    if param_name in _PYDANTIC_RESERVED_FIELD_NAMES:
+        return f"haystack_schema_field_{param_name}"
+    return param_name
+
 
 def _unwrap_optional(type_hint: Any) -> Any:
     """

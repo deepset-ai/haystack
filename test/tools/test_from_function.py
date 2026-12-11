@@ -737,3 +737,44 @@ class TestToolDecoratorExport:
         env = {**os.environ, "PYTHON_LAZY_IMPORTS": lazy_imports_mode}
         result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False, env=env)
         assert result.returncode == 0, result.stderr
+
+
+
+def _reserved_name_functions():
+    def model_config(model_config: dict[str, Any]) -> str:
+        """Train a model."""
+        return str(model_config)
+
+    def model_dump(model_dump: dict[str, Any]) -> str:
+        return str(model_dump)
+
+    def model_dump_json(model_dump_json: dict[str, Any]) -> str:
+        return str(model_dump_json)
+
+    def model_validate(model_validate: dict[str, Any]) -> str:
+        return str(model_validate)
+
+    def model_validate_json(model_validate_json: dict[str, Any]) -> str:
+        return str(model_validate_json)
+
+    def model_validate_strings(model_validate_strings: dict[str, Any]) -> str:
+        return str(model_validate_strings)
+
+    return {
+        "model_config": model_config,
+        "model_dump": model_dump,
+        "model_dump_json": model_dump_json,
+        "model_validate": model_validate,
+        "model_validate_json": model_validate_json,
+        "model_validate_strings": model_validate_strings,
+    }
+
+
+@pytest.mark.parametrize("param_name", sorted(_reserved_name_functions()))
+def test_from_function_pydantic_reserved_parameter_name(param_name: str):
+    fn = _reserved_name_functions()[param_name]
+    created = create_tool_from_function(fn)
+    assert param_name in created.parameters["properties"]
+    assert created.parameters["required"] == [param_name]
+    payload = {"lr": 0.1}
+    assert created.invoke(**{param_name: payload}) == str(payload)

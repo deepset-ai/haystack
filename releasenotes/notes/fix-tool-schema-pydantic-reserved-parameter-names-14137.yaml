@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    Fixed tool schema generation failing when a function or component input is named like a Pydantic
+    BaseModel attribute, such as model_config. create_tool_from_function and ComponentTool now keep
+    the original parameter name in the JSON schema.
