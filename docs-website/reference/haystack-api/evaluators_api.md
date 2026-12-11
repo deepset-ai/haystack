@@ -132,6 +132,8 @@ __init__(
     progress_bar: bool = True,
     raise_on_failure: bool = True,
     chat_generator: ChatGenerator | None = None,
+    *,
+    max_workers: int = 1
 ) -> None
 ```
 
@@ -160,12 +162,15 @@ If no LLM is specified using the `chat_generator` parameter, the component will 
 ```
 
 - **progress_bar** (<code>bool</code>) – Whether to show a progress bar during the evaluation.
+  The `HAYSTACK_PROGRESS_BARS` environment variable can override this setting at run time.
 - **raise_on_failure** (<code>bool</code>) – If True, the component raises an exception when the chat generator call fails or its response isn't valid
   JSON with the expected keys. If False, it logs a warning and sets the result for that input to `None`.
 - **chat_generator** (<code>ChatGenerator | None</code>) – a ChatGenerator instance which represents the LLM.
   In order for the component to work, the LLM should be configured to return a JSON object. For example,
   when using the OpenAIChatGenerator, you should pass `{"response_format": {"type": "json_object"}}` in the
   `generation_kwargs`.
+- **max_workers** (<code>int</code>) – Maximum number of concurrent chat generator calls in `run` and `run_async`. Must be at least 1.
+  Defaults to 1, which evaluates inputs sequentially.
 
 #### run
 
@@ -185,6 +190,8 @@ Run the LLM evaluator.
 - <code>dict\[str, Any\]</code> – A dictionary with the following outputs:
   - `score`: Mean context relevance score over all the provided input questions.
   - `individual_scores`: A list of context relevance scores for each input question.
+  - `meta`: Reply metadata in the same order as `results`, with an empty dictionary for each input
+    without reply metadata.
   - `results`: A list of dictionaries with `relevant_statements`, `score`, and `status` for each input
     context. `status` is `evaluated` for valid results and `error` for failed evaluations.
 
@@ -206,6 +213,8 @@ Run the LLM evaluator asynchronously.
 - <code>dict\[str, Any\]</code> – A dictionary with the following outputs:
   - `score`: Mean context relevance score over all the provided input questions.
   - `individual_scores`: A list of context relevance scores for each input question.
+  - `meta`: Reply metadata in the same order as `results`, with an empty dictionary for each input
+    without reply metadata.
   - `results`: A list of dictionaries with `relevant_statements`, `score`, and `status` for each input
     context. `status` is `evaluated` for valid results and `error` for failed evaluations.
 
@@ -277,7 +286,9 @@ print(result["score"])
 #### __init__
 
 ```python
-__init__(document_comparison_field: str = 'content') -> None
+__init__(
+    document_comparison_field: str = "content", *, top_k: int | None = None
+) -> None
 ```
 
 Create a DocumentMAPEvaluator component.
@@ -290,6 +301,15 @@ Create a DocumentMAPEvaluator component.
 - A `meta.` prefix followed by a key name: uses `doc.meta["<key>"]`
   (e.g. `"meta.file_id"`, `"meta.page_number"`)
   Nested keys are supported (e.g. `"meta.source.url"`).
+- **top_k** (<code>int | None</code>) – If set, only the first `top_k` retrieved documents of each question are scored, which gives the
+  metric at cutoff k (for example, `top_k=10` gives MAP@10). Average precision is still divided by the
+  number of relevant documents, so relevant documents ranked below `top_k` count as missed.
+  Must be a positive integer.
+  Defaults to `None`, which scores all retrieved documents.
+
+**Raises:**
+
+- <code>ValueError</code> – If `top_k` is not a positive integer or `None`.
 
 #### to_dict
 
@@ -366,7 +386,9 @@ print(result["score"])
 #### __init__
 
 ```python
-__init__(document_comparison_field: str = 'content') -> None
+__init__(
+    document_comparison_field: str = "content", *, top_k: int | None = None
+) -> None
 ```
 
 Create a DocumentMRREvaluator component.
@@ -379,6 +401,13 @@ Create a DocumentMRREvaluator component.
 - A `meta.` prefix followed by a key name: uses `doc.meta["<key>"]`
   (e.g. `"meta.file_id"`, `"meta.page_number"`)
   Nested keys are supported (e.g. `"meta.source.url"`).
+- **top_k** (<code>int | None</code>) – If set, only the first `top_k` retrieved documents of each question are scored, which gives the
+  metric at cutoff k (for example, `top_k=10` gives MRR@10). Must be a positive integer.
+  Defaults to `None`, which scores all retrieved documents.
+
+**Raises:**
+
+- <code>ValueError</code> – If `top_k` is not a positive integer or `None`.
 
 #### to_dict
 
@@ -447,7 +476,9 @@ print(result["score"])
 #### __init__
 
 ```python
-__init__(document_comparison_field: str = 'content') -> None
+__init__(
+    document_comparison_field: str = "content", *, top_k: int | None = None
+) -> None
 ```
 
 Create a DocumentNDCGEvaluator component.
@@ -461,6 +492,14 @@ Create a DocumentNDCGEvaluator component.
   (e.g. `"meta.file_id"`, `"meta.page_number"`)
   Nested keys are supported (e.g. `"meta.source.url"`).
   Values may also be lists or dictionaries.
+- **top_k** (<code>int | None</code>) – If set, only the first `top_k` retrieved documents of each question are scored, which gives the
+  metric at cutoff k (for example, `top_k=10` gives NDCG@10). The ideal DCG is also cut at `top_k`,
+  so a perfect ranking of the first `top_k` documents scores 1.0. Must be a positive integer.
+  Defaults to `None`, which scores all retrieved documents.
+
+**Raises:**
+
+- <code>ValueError</code> – If `top_k` is not a positive integer or `None`.
 
 #### to_dict
 
@@ -528,6 +567,8 @@ calculate_dcg(gt_docs: list[Document], ret_docs: list[Document]) -> float
 
 Calculate the discounted cumulative gain (DCG) of the retrieved documents.
 
+If `top_k` is set, only the first `top_k` retrieved documents are used.
+
 **Parameters:**
 
 - **gt_docs** (<code>list\[Document\]</code>) – The ground truth documents.
@@ -545,6 +586,9 @@ calculate_idcg(gt_docs: list[Document]) -> float
 ```
 
 Calculate the ideal discounted cumulative gain (IDCG) of the ground truth documents.
+
+If `top_k` is set, only the `top_k` most relevant ground truth documents are used, matching the cutoff
+applied to the retrieved documents in `calculate_dcg`.
 
 Ground truth documents whose comparison value is missing (e.g. missing meta key) or empty
 are excluded, since they can never be matched in `calculate_dcg` either. Documents that share
@@ -612,6 +656,8 @@ print(result["score"])
 __init__(
     mode: str | RecallMode = RecallMode.SINGLE_HIT,
     document_comparison_field: str = "content",
+    *,
+    top_k: int | None = None
 ) -> None
 ```
 
@@ -627,6 +673,13 @@ Create a DocumentRecallEvaluator component.
   (e.g. `"meta.file_id"`, `"meta.page_number"`)
   Nested keys are supported (e.g. `"meta.source.url"`).
   Values may also be lists or dictionaries.
+- **top_k** (<code>int | None</code>) – If set, only the first `top_k` retrieved documents of each question are scored, which gives the
+  metric at cutoff k (for example, `top_k=5` gives Recall@5). Must be a positive integer.
+  Defaults to `None`, which scores all retrieved documents.
+
+**Raises:**
+
+- <code>ValueError</code> – If `top_k` is not a positive integer or `None`.
 
 #### run
 
@@ -711,6 +764,8 @@ __init__(
     progress_bar: bool = True,
     raise_on_failure: bool = True,
     chat_generator: ChatGenerator | None = None,
+    *,
+    max_workers: int = 1
 ) -> None
 ```
 
@@ -741,12 +796,17 @@ If no LLM is specified using the `chat_generator` parameter, the component will 
 ```
 
 - **progress_bar** (<code>bool</code>) – Whether to show a progress bar during the evaluation.
+  The `HAYSTACK_PROGRESS_BARS` environment variable can override this setting at run time.
 - **raise_on_failure** (<code>bool</code>) – If True, the component raises an exception when the chat generator call fails or its response isn't valid
-  JSON with the expected keys. If False, it logs a warning and sets the result for that input to `None`.
+  JSON with the expected keys, `statements` or `statement_scores` is not a list, or the numbers of
+  statements and statement scores differ. If False, it logs a warning, marks the result for that input as
+  `error` with a NaN score, and excludes it from the mean.
 - **chat_generator** (<code>ChatGenerator | None</code>) – a ChatGenerator instance which represents the LLM.
   In order for the component to work, the LLM should be configured to return a JSON object. For example,
   when using the OpenAIChatGenerator, you should pass `{"response_format": {"type": "json_object"}}` in the
   `generation_kwargs`.
+- **max_workers** (<code>int</code>) – Maximum number of concurrent chat generator calls in `run` and `run_async`. Must be at least 1.
+  Defaults to 1, which evaluates inputs sequentially.
 
 #### run
 
@@ -767,8 +827,17 @@ Run the LLM evaluator.
 - <code>dict\[str, Any\]</code> – A dictionary with the following outputs:
   - `score`: Mean faithfulness score over all the provided input answers.
   - `individual_scores`: A list of faithfulness scores for each input answer.
+  - `meta`: Reply metadata in the same order as `results`, with an empty dictionary for each input
+    without reply metadata.
   - `results`: A list of dictionaries with `statements`, `statement_scores`, `score`, and `status` for
     each input answer. `status` is `evaluated` for valid results and `error` for failed evaluations.
+
+**Raises:**
+
+- <code>ValueError</code> – If the received inputs are missing, are not lists, have different lengths, or are empty lists.
+  If `raise_on_failure` is True, also if the chat generator call fails, its reply isn't valid JSON with the
+  expected keys, `statements` or `statement_scores` is not a list, or the numbers of statements and
+  statement scores differ.
 
 #### run_async
 
@@ -789,8 +858,17 @@ Run the LLM evaluator asynchronously.
 - <code>dict\[str, Any\]</code> – A dictionary with the following outputs:
   - `score`: Mean faithfulness score over all the provided input answers.
   - `individual_scores`: A list of faithfulness scores for each input answer.
+  - `meta`: Reply metadata in the same order as `results`, with an empty dictionary for each input
+    without reply metadata.
   - `results`: A list of dictionaries with `statements`, `statement_scores`, `score`, and `status` for
     each input answer. `status` is `evaluated` for valid results and `error` for failed evaluations.
+
+**Raises:**
+
+- <code>ValueError</code> – If the received inputs are missing, are not lists, have different lengths, or are empty lists.
+  If `raise_on_failure` is True, also if the chat generator call fails, its reply isn't valid JSON with the
+  expected keys, `statements` or `statement_scores` is not a list, or the numbers of statements and
+  statement scores differ.
 
 #### to_dict
 
@@ -864,7 +942,8 @@ __init__(
     progress_bar: bool = True,
     *,
     raise_on_failure: bool = True,
-    chat_generator: ChatGenerator | None = None
+    chat_generator: ChatGenerator | None = None,
+    max_workers: int = 1
 ) -> None
 ```
 
@@ -886,10 +965,13 @@ If no LLM is specified using the `chat_generator` parameter, the component will 
 - **raise_on_failure** (<code>bool</code>) – If True, the component raises an exception when the chat generator call fails or its response isn't valid
   JSON with the expected keys. If False, it logs a warning and sets the result for that input to `None`.
 - **progress_bar** (<code>bool</code>) – Whether to show a progress bar during the evaluation.
+  The `HAYSTACK_PROGRESS_BARS` environment variable can override this setting at run time.
 - **chat_generator** (<code>ChatGenerator | None</code>) – a ChatGenerator instance which represents the LLM.
   In order for the component to work, the LLM should be configured to return a JSON object. For example,
   when using the OpenAIChatGenerator, you should pass `{"response_format": {"type": "json_object"}}` in the
   `generation_kwargs`.
+- **max_workers** (<code>int</code>) – Maximum number of concurrent chat generator calls in `run` and `run_async`. Must be at least 1.
+  Defaults to 1, which evaluates inputs sequentially.
 
 #### warm_up
 
@@ -966,13 +1048,15 @@ Run the LLM evaluator.
   Each result is a dictionary containing the keys as defined in the `outputs` parameter of the LLMEvaluator
   and the evaluation results as the values. If an exception occurs for a particular input value, the result
   will be `None` for that entry.
-  If the API is "openai" and the response contains a "meta" key, the metadata from OpenAI will be included
-  in the output dictionary, under the key "meta".
+  `meta` is a list in the same order as `results`. Each entry contains
+  the chat generator's reply metadata, or an empty dictionary if the call failed or the reply had no
+  metadata.
 
 **Raises:**
 
-- <code>ValueError</code> – Only in the case that `raise_on_failure` is set to True and the received inputs are not lists or have
-  different lengths, or if the output is not a valid JSON or doesn't contain the expected keys.
+- <code>ValueError</code> – If the received inputs are missing, are not lists, have different lengths, or are empty lists.
+  If `raise_on_failure` is set to True, also if the output is not a valid JSON or doesn't contain the
+  expected keys.
 
 #### run_async
 
@@ -980,7 +1064,9 @@ Run the LLM evaluator.
 run_async(**inputs: Any) -> dict[str, Any]
 ```
 
-Run the LLM evaluator asynchronously
+Run the LLM evaluator asynchronously.
+
+Up to `max_workers` chat generator calls run concurrently, and results keep the input order.
 
 **Parameters:**
 
@@ -992,14 +1078,15 @@ Run the LLM evaluator asynchronously
   Each result is a dictionary containing the keys as defined in the `outputs` parameter of the LLMEvaluator
   and the evaluation results as the values. If an exception occurs for a particular input value, the result
   will be `None` for that entry.
-  If the API is "openai" and the response contains a "meta" key, the metadata from OpenAI will be included
-  in the output dictionary, under the key "meta".
+  `meta` is a list in the same order as `results`. Each entry contains
+  the chat generator's reply metadata, or an empty dictionary if the call failed or the reply had no
+  metadata.
 
 **Raises:**
 
-- <code>TypeError</code> – If the chat generator does not support async execution.
-- <code>ValueError</code> – Only in the case that `raise_on_failure` is set to True and the received inputs are not lists or have
-  different lengths, or if the output is not a valid JSON or doesn't contain the expected keys.
+- <code>ValueError</code> – If the received inputs are missing, are not lists, have different lengths, or are empty lists.
+  If `raise_on_failure` is set to True, also if the output is not a valid JSON or doesn't contain the
+  expected keys.
 
 #### prepare_template
 
@@ -1075,6 +1162,7 @@ Validate the input parameters.
 
 - <code>ValueError</code> – If not all expected inputs are present in the received inputs
   If the received inputs are not lists or have different lengths
+  If the received input lists are empty
 
 ## sas_evaluator
 

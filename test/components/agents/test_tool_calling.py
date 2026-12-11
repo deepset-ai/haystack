@@ -4,13 +4,20 @@
 
 import asyncio
 import datetime
+import functools
 import json
 import time
+import uuid
 from collections.abc import Callable
+from dataclasses import dataclass
+from decimal import Decimal
+from enum import Enum
+from pathlib import Path
 from typing import Annotated, Any
 from unittest.mock import patch
 
 import pytest
+from pydantic import BaseModel
 
 from haystack import Document
 from haystack.components.agents.state import State
@@ -79,6 +86,17 @@ def async_weather_tool():
         description="Provides weather information for a given location.",
         parameters=weather_parameters,
         async_function=async_weather_function,
+    )
+
+
+@pytest.fixture
+def whole_result_tool():
+    return Tool(
+        name="whole_result_tool",
+        description="Stores its whole result in state.",
+        parameters={"type": "object", "properties": {}},
+        function=lambda: [0, 1, 2],
+        outputs_to_state={"value": {}},
     )
 
 
@@ -707,13 +725,20 @@ class TestRunToolErrorHandling:
         chat_message = _build_tool_result_message(tool_result, tool_call, weather_tool, raise_on_failure=False)
         assert chat_message.tool_call_results[0].result == json.dumps({output_key: "sunny", "temp": "25"})
 
-    def test_output_handler_failure_falls_back_to_string(self):
+    @pytest.mark.parametrize(
+        "handler",
+        [
+            pytest.param(json.dumps, id="named-handler"),
+            pytest.param(functools.partial(json.dumps, ensure_ascii=False), id="handler-without-name"),
+        ],
+    )
+    def test_output_handler_failure_falls_back_to_string(self, handler):
         weather_tool = Tool(
             name="weather_tool",
             description="Provides weather information for a given location.",
             parameters=weather_parameters,
             function=weather_function,
-            outputs_to_string={"handler": json.dumps},
+            outputs_to_string={"handler": handler},
         )
         tool_call = ToolCall(tool_name="weather_tool", arguments={"location": "Berlin"})
 
@@ -813,9 +838,62 @@ class TestUtilities:
         assert "test_value" in result
         assert "value" in result
 
-    def test_merge_tool_outputs_result_not_a_dict(self, weather_tool):
+    def test_result_to_string_with_common_python_types(self):
+        class Color(Enum):
+            RED = "red"
+
+        @dataclass
+        class Point:
+            x: int
+            color: Color = Color.RED
+
+        class Order(BaseModel):
+            id: uuid.UUID
+            placed_at: datetime.datetime
+            point: Point
+
+        order = Order(id=uuid.UUID(int=1), placed_at=datetime.datetime(2026, 1, 2, 3, 4, 5), point=Point(x=1))
+
+        assert json.loads(_result_to_string(order)) == {
+            "id": "00000000-0000-0000-0000-000000000001",
+            "placed_at": "2026-01-02T03:04:05",
+            "point": {"x": 1, "color": "red"},
+        }
+        assert json.loads(_result_to_string([Point(x=1), Point(x=2)])) == [
+            {"x": 1, "color": "red"},
+            {"x": 2, "color": "red"},
+        ]
+        assert json.loads(
+            _result_to_string(
+                {
+                    "color": Color.RED,
+                    "tags": {"a"},
+                    "day": datetime.date(2026, 1, 2),
+                    "price": Decimal("1.50"),
+                    "path": Path("a.txt"),
+                }
+            )
+        ) == {"color": "red", "tags": ["a"], "day": "2026-01-02", "price": "1.50", "path": "a.txt"}
+
+    def test_result_to_string_falls_back_to_str_for_unsupported_types(self):
+        class Unsupported:
+            def __str__(self):
+                return "unsupported"
+
+        assert _result_to_string(Unsupported()) == "unsupported"
+
+        class BrokenToDict:
+            def to_dict(self):
+                raise ValueError("boom")
+
+            def __str__(self):
+                return "broken"
+
+        assert _result_to_string(BrokenToDict()) == "broken"
+
+    def test_merge_tool_outputs_result_not_a_dict(self, weather_tool_with_outputs_to_state):
         state = State(schema={"weather": {"type": str}})
-        _merge_tool_outputs_into_state(tool=weather_tool, result="test", state=state)
+        _merge_tool_outputs_into_state(tool=weather_tool_with_outputs_to_state, result="test", state=state)
         assert state.data == {}
 
     def test_merge_tool_outputs_empty_dict(self, weather_tool):
@@ -857,6 +935,17 @@ class TestUtilities:
             tool=weather_tool, result={"weather": "sunny", "temperature": 14, "unit": "celsius"}, state=state
         )
         assert state.data == {"all_weather_results": {"weather": "sunny", "temperature": 14, "unit": "celsius"}}
+
+    def test_merge_tool_outputs_non_dict_result_without_source(self, whole_result_tool):
+        state = State(schema={"value": {"type": list[int]}})
+        _merge_tool_outputs_into_state(tool=whole_result_tool, result=[0, 1, 2], state=state)
+        assert state.data == {"value": [0, 1, 2]}
+
+    def test_merge_tool_outputs_none_result_without_source_leaves_state_unchanged(self, whole_result_tool):
+        state = State(schema={"value": {"type": list[str]}})
+        state.set("value", ["kept"])
+        _merge_tool_outputs_into_state(tool=whole_result_tool, result=None, state=state)
+        assert state.data == {"value": ["kept"]}
 
     def test_merge_tool_outputs_source_key_absent_does_not_corrupt_list_state(self):
         """

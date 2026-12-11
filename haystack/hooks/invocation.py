@@ -53,12 +53,14 @@ def _run_hooks(hooks: dict[HookPoint, list[Hook]], hook_point: HookPoint, state:
 
     :param hooks: Hooks keyed by hook point.
     :param hook_point: The hook point whose hooks to run; hooks registered under other hook points are skipped.
-    :param state: The Agent's live `State`, passed to each hook and mutated in place.
+    :param state: The Agent's live `State`, passed to each hook and mutated in place. Its `hook_point` key is set to
+        `hook_point` before the hooks run.
     """
     hooks_to_run = hooks.get(hook_point, [])
     if not hooks_to_run:
         return
 
+    state.set("hook_point", hook_point)
     parent_span = tracing.tracer.current_span()
     for h in hooks_to_run:
         with _create_hook_span(hook=h, hook_point=hook_point, parent_span=parent_span):
@@ -71,12 +73,14 @@ async def _run_hooks_async(hooks: dict[HookPoint, list[Hook]], hook_point: HookP
 
     :param hooks: Hooks keyed by hook point.
     :param hook_point: The hook point whose hooks to run; hooks registered under other hook points are skipped.
-    :param state: The Agent's live `State`, passed to each hook and mutated in place.
+    :param state: The Agent's live `State`, passed to each hook and mutated in place. Its `hook_point` key is set to
+        `hook_point` before the hooks run.
     """
     hooks_to_run = hooks.get(hook_point, [])
     if not hooks_to_run:
         return
 
+    state.set("hook_point", hook_point)
     parent_span = tracing.tracer.current_span()
     for h in hooks_to_run:
         with _create_hook_span(hook=h, hook_point=hook_point, parent_span=parent_span):

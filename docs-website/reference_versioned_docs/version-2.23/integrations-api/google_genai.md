@@ -216,13 +216,15 @@ To embed a string, like a user query, use the GoogleGenAITextEmbedder.
 
 **1. Gemini Developer API (API Key Authentication)**
 
-````python
+```python
 from haystack_integrations.components.embedders.google_genai import GoogleGenAIMultimodalDocumentEmbedder
 
 # export the environment variable (GOOGLE_API_KEY or GEMINI_API_KEY)
-document_embedder = GoogleGenAIMultimodalDocumentEmbedder(model="gemini-embedding-2-preview")
+document_embedder = GoogleGenAIMultimodalDocumentEmbedder(model="gemini-embedding-2")
+```
 
 **2. Vertex AI (Application Default Credentials)**
+
 ```python
 from haystack_integrations.components.embedders.google_genai import GoogleGenAIMultimodalDocumentEmbedder
 
@@ -231,9 +233,9 @@ document_embedder = GoogleGenAIMultimodalDocumentEmbedder(
     api="vertex",
     vertex_ai_project="my-project",
     vertex_ai_location="us-central1",
-    model="gemini-embedding-2-preview"
+    model="gemini-embedding-2"
 )
-````
+```
 
 **3. Vertex AI (API Key Authentication)**
 
@@ -243,7 +245,7 @@ from haystack_integrations.components.embedders.google_genai import GoogleGenAIM
 # export the environment variable (GOOGLE_API_KEY or GEMINI_API_KEY)
 document_embedder = GoogleGenAIMultimodalDocumentEmbedder(
     api="vertex",
-    model="gemini-embedding-2-preview"
+    model="gemini-embedding-2"
 )
 ```
 
@@ -924,11 +926,12 @@ Run the Google Gen AI chat generator on the given input data.
   keys set only at initialization are kept. Supports `thinking_budget` for Gemini 2.5 series
   thinking configuration.
 - **safety_settings** (<code>list\[dict\[str, Any\]\] | None</code>) – Safety settings for content filtering. If provided, it will override the
-  default settings.
+  default settings. Pass an empty list to send no safety settings for this call.
 - **streaming_callback** (<code>StreamingCallbackT | None</code>) – A callback function that is called when a new token is
   received from the stream.
 - **tools** (<code>ToolsType | None</code>) – A list of Tool and/or Toolset objects, or a single Toolset for which the model can prepare calls.
-  If provided, it will override the tools set during initialization.
+  If provided, it will override the tools set during initialization. Pass an empty list to disable tools for
+  this call.
 
 **Returns:**
 
@@ -965,11 +968,12 @@ Async version of the run method. Run the Google Gen AI chat generator on the giv
   thinking configuration.
   See https://ai.google.dev/gemini-api/docs/thinking for possible values.
 - **safety_settings** (<code>list\[dict\[str, Any\]\] | None</code>) – Safety settings for content filtering. If provided, it will override the
-  default settings.
+  default settings. Pass an empty list to send no safety settings for this call.
 - **streaming_callback** (<code>StreamingCallbackT | None</code>) – A callback function that is called when a new token is
   received from the stream.
 - **tools** (<code>ToolsType | None</code>) – A list of Tool and/or Toolset objects, or a single Toolset for which the model can prepare calls.
-  If provided, it will override the tools set during initialization.
+  If provided, it will override the tools set during initialization. Pass an empty list to disable tools for
+  this call.
 
 **Returns:**
 

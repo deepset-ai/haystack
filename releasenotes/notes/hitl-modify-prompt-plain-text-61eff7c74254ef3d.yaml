@@ -1,0 +1,11 @@
+---
+security:
+  - |
+    When the user chooses to modify tool parameters, ``RichConsoleUI`` and ``SimpleConsoleUI`` now show each
+    parameter key and current value as plain text in the modify prompt as well, the same way the confirmation panel
+    does. Terminal control characters are removed and ``RichConsoleUI`` no longer interprets Rich markup there.
+    The values themselves are not changed: pressing enter still keeps the original parameter.
+fixes:
+  - |
+    ``RichConsoleUI`` no longer raises ``rich.errors.MarkupError`` when the user modifies a tool call whose parameter
+    key contains square-bracket text such as ``[/foo]``.

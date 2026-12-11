@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import functools
 import inspect
 
 import httpx
@@ -137,3 +138,9 @@ def test_callable_deserialization_errors():
     # attribute is not callable
     with pytest.raises(DeserializationError):
         deserialize_callable("os.name")
+
+
+def test_serialize_callable_with_partial_raises_serialization_error() -> None:
+    partial_function = functools.partial(some_random_callable_for_testing, "arg")
+    with pytest.raises(SerializationError, match="partial"):
+        serialize_callable(partial_function)

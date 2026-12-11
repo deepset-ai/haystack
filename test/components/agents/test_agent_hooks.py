@@ -193,6 +193,23 @@ class LifecycleHook:
         self.closed_async += 1
 
 
+_ALL_HOOK_POINTS = ("before_run", "before_llm", "before_tool", "after_tool", "on_exit", "after_run")
+# The hook points a run passes through for one tool step followed by a text answer.
+_TOOL_THEN_TEXT_HOOK_POINTS = [
+    "before_run",
+    "before_llm",
+    "before_tool",
+    "after_tool",
+    "before_llm",
+    "on_exit",
+    "after_run",
+]
+_TOOL_THEN_TEXT_REPLIES = [
+    {"replies": [ChatMessage.from_assistant(tool_calls=[ToolCall("save", {"content": "x"})])]},
+    {"replies": [ChatMessage.from_assistant("done")]},
+]
+
+
 def _agent(generator, **kwargs):
     agent = Agent(chat_generator=generator, **kwargs)
     agent.warm_up()
@@ -722,6 +739,20 @@ class TestHookReuseAcrossHookPoints:
         # once for before_llm, once for on_exit (which appends nothing, so the run still exits)
         assert len(counter) == 2
 
+    def test_hook_reads_current_hook_point_from_state(self):
+        seen: list[str] = []
+
+        @hook
+        def record_hook_point(state: State) -> None:
+            seen.append(state.get("hook_point"))
+
+        agent = _agent(
+            MockChatGenerator(), tools=[save], hooks={point: [record_hook_point] for point in _ALL_HOOK_POINTS}
+        )
+        agent.chat_generator.run = MagicMock(side_effect=_TOOL_THEN_TEXT_REPLIES)
+        agent.run(messages=[ChatMessage.from_user("hi")])
+        assert seen == _TOOL_THEN_TEXT_HOOK_POINTS
+
 
 class TestAgentHooksSerde:
     def test_to_dict_from_dict_roundtrip(self, monkeypatch):
@@ -862,6 +893,21 @@ class TestAgentHooksAsync:
         assert result["seen_reasons"] == ["content_filter", "text"]
         assert result["exit_reason"] == "text"
         assert result["step_count"] == 2
+
+    @pytest.mark.asyncio
+    async def test_hook_reads_current_hook_point_from_state(self):
+        seen: list[str] = []
+
+        @hook
+        def record_hook_point(state: State) -> None:
+            seen.append(state.get("hook_point"))
+
+        agent = _agent(
+            MockChatGenerator(), tools=[save], hooks={point: [record_hook_point] for point in _ALL_HOOK_POINTS}
+        )
+        agent.chat_generator.run_async = AsyncMock(side_effect=_TOOL_THEN_TEXT_REPLIES)
+        await agent.run_async(messages=[ChatMessage.from_user("hi")])
+        assert seen == _TOOL_THEN_TEXT_HOOK_POINTS
 
 
 class TestAgentHookLifecycle:
