@@ -702,3 +702,48 @@ class TestPipeline:
         p.connect("producer.label", "receiver.texts")
 
         assert await p.run_async({}) == {"receiver": {"result": ["a"]}}
+
+
+class TestIncludeOutputsFromValidation:
+    @staticmethod
+    def _pipeline() -> Pipeline:
+        p = Pipeline()
+        p.add_component("producer_a", StringProducer("A"))
+        p.add_component("producer_b", StringProducer("B"))
+        return p
+
+    def test_run_raises_on_unknown_include_outputs_from(self):
+        p = self._pipeline()
+        with pytest.raises(
+            ValueError, match=r"Component named 'producer_c' in `include_outputs_from` not found in the pipeline\."
+        ):
+            p.run({}, include_outputs_from={"producer_c"})
+
+    def test_run_lists_all_unknown_names_sorted(self):
+        p = self._pipeline()
+        with pytest.raises(
+            ValueError, match=r"Components named 'alpha', 'zeta' in `include_outputs_from` not found in the pipeline\."
+        ):
+            p.run({}, include_outputs_from={"zeta", "alpha"})
+
+    def test_run_accepts_known_include_outputs_from(self):
+        p = self._pipeline()
+        result = p.run({}, include_outputs_from={"producer_a"})
+        assert result["producer_a"] == {"text": "A"}
+
+    @pytest.mark.asyncio
+    async def test_run_async_raises_on_unknown_include_outputs_from(self):
+        p = self._pipeline()
+        with pytest.raises(
+            ValueError, match=r"Component named 'producer_c' in `include_outputs_from` not found in the pipeline\."
+        ):
+            await p.run_async({}, include_outputs_from={"producer_c"})
+
+    @pytest.mark.asyncio
+    async def test_run_async_generator_raises_on_unknown_include_outputs_from(self):
+        p = self._pipeline()
+        with pytest.raises(
+            ValueError, match=r"Component named 'producer_c' in `include_outputs_from` not found in the pipeline\."
+        ):
+            async for _ in p.run_async_generator({}, include_outputs_from={"producer_c"}):
+                pass

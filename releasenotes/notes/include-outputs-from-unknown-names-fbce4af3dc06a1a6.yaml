@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    ``Pipeline.run``, ``run_async`` and ``run_async_generator`` now raise a ``ValueError`` when
+    ``include_outputs_from`` contains a name that is not a component in the pipeline. Before, such names
+    (for example a typo) were silently ignored, so the requested intermediate output was missing without any hint.
