@@ -4,6 +4,7 @@
 
 import asyncio
 import contextlib
+import gc
 import logging
 from typing import Any
 
@@ -11,6 +12,7 @@ import pytest
 
 from haystack import Pipeline, component
 from haystack.core.errors import PipelineRuntimeError
+from haystack.core.pipeline.pipeline import PipelineStreamHandle
 from haystack.dataclasses import AsyncStreamingCallbackT, StreamingChunk
 
 
@@ -433,3 +435,148 @@ async def test_cancel_on_abandon_false_lets_pipeline_finish():
     await handle._task
     assert not handle._task.cancelled()
     assert handle.result["streamer"] == {"reply": "s-final"}
+
+
+@component
+class SlowCleanupStreamer:
+    """Streaming component whose async cleanup waits for an explicit release."""
+
+    def __init__(self) -> None:
+        self.started = asyncio.Event()
+        self.cleanup_started = asyncio.Event()
+        self.release = asyncio.Event()
+
+    @component.output_types(value=str)
+    def run(self) -> dict:
+        return {"value": "done"}
+
+    @component.output_types(value=str)
+    async def run_async(self) -> dict:
+        self.started.set()
+        try:
+            await asyncio.Future()
+        finally:
+            self.cleanup_started.set()
+            await self.release.wait()
+        return {"value": "done"}
+
+
+@pytest.mark.asyncio
+async def test_aclose_propagates_caller_cancellation():
+    """Cancelling the task that calls `aclose()` must not be swallowed by cleanup."""
+    release = asyncio.Event()
+
+    async def slow_cleanup():
+        try:
+            await asyncio.Future()
+        except asyncio.CancelledError:
+            # Simulate cleanup that keeps the pipeline task alive for a while.
+            await release.wait()
+            raise
+
+    pipeline_task = asyncio.create_task(slow_cleanup())
+    await asyncio.sleep(0)  # let the producer start, so cancellation enters its cleanup
+    handle = PipelineStreamHandle(queue=asyncio.Queue(), task=pipeline_task)
+
+    caller = asyncio.create_task(handle.aclose())
+    await asyncio.sleep(0)  # let `aclose()` cancel the producer and enter its cleanup wait
+
+    caller.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await caller
+
+    release.set()
+    pipeline_task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await pipeline_task
+
+
+@pytest.mark.asyncio
+async def test_aclose_respects_caller_deadline():
+    """An expired `asyncio.timeout()` must still raise in a caller awaiting `aclose()`."""
+    pipeline = Pipeline()
+    instance = SlowCleanupStreamer()
+    pipeline.add_component("worker", instance)
+
+    handle = pipeline.stream(data={})
+    await asyncio.wait_for(instance.started.wait(), timeout=2)
+
+    loop = asyncio.get_running_loop()
+    deadline = loop.create_future()
+
+    async def request():
+        async with asyncio.timeout(None) as scope:
+            deadline.set_result(scope)
+            await handle.aclose()
+            return "returned normally"
+
+    caller = asyncio.create_task(request())
+    scope = await asyncio.wait_for(deadline, timeout=2)
+    await asyncio.wait_for(instance.cleanup_started.wait(), timeout=2)
+    scope.reschedule(loop.time() - 1)
+    await asyncio.sleep(0)
+
+    try:
+        with pytest.raises(TimeoutError):
+            await caller
+
+        _, pending = await asyncio.wait({handle._task}, timeout=2)
+        assert not pending, "the pipeline task must be cancelled again at the cleanup deadline"
+        assert handle._task.cancelled()
+    finally:
+        instance.release.set()
+        await asyncio.wait({handle._task})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cancel_caller", [True, False], ids=["caller-cancelled", "cleanup-timeout"])
+async def test_aclose_retrieves_late_cleanup_failure(cancel_caller, monkeypatch):
+    if not cancel_caller:
+        monkeypatch.setattr(PipelineStreamHandle, "_CLEANUP_TIMEOUT_SECONDS", 0)
+    loop = asyncio.get_running_loop()
+    reported = []
+    previous_handler = loop.get_exception_handler()
+    release = asyncio.Event()
+    started = asyncio.Event()
+    cleanup_started = asyncio.Event()
+
+    async def failing_cleanup():
+        started.set()
+        try:
+            await asyncio.Future()
+        finally:
+            cleanup_started.set()
+            try:
+                await release.wait()
+            except asyncio.CancelledError:
+                # Keep cleanup pending after the timeout's second cancellation.
+                await release.wait()
+            raise RuntimeError("close failed")
+
+    async def close_stream():
+        task = asyncio.create_task(failing_cleanup())
+        await started.wait()
+        handle = PipelineStreamHandle(queue=asyncio.Queue(), task=task)
+        caller = asyncio.create_task(handle.aclose())
+        try:
+            await cleanup_started.wait()
+            if cancel_caller:
+                caller.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await caller
+            else:
+                await caller
+            assert not task.done()
+        finally:
+            release.set()
+            # Let the task fail without reading its exception from this test.
+            await asyncio.wait({task})
+
+    loop.set_exception_handler(lambda _loop, context: reported.append(context["message"]))
+    try:
+        await close_stream()
+        gc.collect()
+        await asyncio.sleep(0)
+        assert "Task exception was never retrieved" not in reported
+    finally:
+        loop.set_exception_handler(previous_handler)
