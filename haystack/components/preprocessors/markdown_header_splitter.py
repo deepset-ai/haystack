@@ -49,7 +49,7 @@ class MarkdownHeaderSplitter:
         :param page_break_character: Character used to identify page breaks. Defaults to form feed ("\f").
         :param keep_headers: If True, headers are kept in the content. If False, headers are moved to metadata.
             Defaults to True.
-        :param header_split_levels: List of header levels (1-6) to split on. For example, `[1, 2]` splits only
+        :param header_split_levels: List of header levels (1–6) to split on. For example, `[1, 2]` splits only
             on `#` and `##` headers, merging content under deeper headers into the preceding chunk. Ancestor metadata
             includes headings at every level. Defaults to all levels `[1, 2, 3, 4, 5, 6]`.
         :param secondary_split: Optional secondary split condition after header splitting.
