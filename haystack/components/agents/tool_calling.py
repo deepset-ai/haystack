@@ -167,21 +167,21 @@ def _build_tool_result_message(result: Any, tool_call: ToolCall, tool: Tool, *, 
     return ChatMessage.from_tool(tool_result=_result_to_string(tool_result_dict), origin=tool_call)
 
 
-def _create_tool_result_streaming_chunk(tool_message: ChatMessage, tool_call: ToolCall, index: int) -> StreamingChunk:
+def _create_tool_result_streaming_chunk(tool_message: ChatMessage, index: int) -> StreamingChunk:
     """
     Create a streaming chunk that carries a tool result.
 
     :param tool_message: The tool result message to stream.
-    :param tool_call: The ToolCall object that triggered the tool invocation.
     :param index: The position of this tool result in the stream (in execution order).
     :returns: A StreamingChunk containing the tool result and metadata about the tool call.
     """
+    result = tool_message.tool_call_results[0]
     return StreamingChunk(
         content="",
         index=index,
-        tool_call_result=tool_message.tool_call_results[0],
+        tool_call_result=result,
         start=True,
-        meta={"tool_result": tool_message.tool_call_results[0].result, "tool_call": tool_call},
+        meta={"tool_result": result.result, "tool_call": result.origin},
     )
 
 
@@ -578,8 +578,9 @@ def _run_tool(
     tool_calls, resolved_tools, error_messages = _resolve_tool_calls(
         messages_with_tool_calls, tools_with_names, raise_on_failure=raise_on_failure
     )
-    if not tool_calls:
-        return error_messages, state
+    if streaming_callback is not None:
+        for index, message in enumerate(error_messages):
+            streaming_callback(_create_tool_result_streaming_chunk(message, index))
 
     # Group the calls into batches that honor read-after-write dependencies on State (see `_schedule_tool_calls`).
     batches = _schedule_tool_calls(tool_calls, resolved_tools)
@@ -587,7 +588,7 @@ def _run_tool(
     # Results are indexed by call position so the returned messages stay in call order, even though batches may
     # execute the calls in a different order.
     results: list[ChatMessage | None] = [None] * len(tool_calls)
-    stream_index = 0
+    stream_index = len(error_messages)
 
     # Resolved once, before any tool runs, so all per-call spans of this step become siblings under the same parent.
     parent_span = tracing.tracer.current_span()
@@ -626,7 +627,7 @@ def _run_tool(
                 )
                 results[idx] = message
                 if streaming_callback is not None:
-                    streaming_callback(_create_tool_result_streaming_chunk(message, tool_calls[idx], stream_index))
+                    streaming_callback(_create_tool_result_streaming_chunk(message, stream_index))
                     stream_index += 1
 
     tool_messages = error_messages + [m for m in results if m is not None]
@@ -671,8 +672,9 @@ async def _run_tool_async(
     tool_calls, resolved_tools, error_messages = _resolve_tool_calls(
         messages_with_tool_calls, tools_with_names, raise_on_failure=raise_on_failure
     )
-    if not tool_calls:
-        return error_messages, state
+    if streaming_callback is not None:
+        for index, message in enumerate(error_messages):
+            await _invoke_streaming_callback(streaming_callback, _create_tool_result_streaming_chunk(message, index))
 
     # Group the calls into batches that honor read-after-write dependencies on State (see `_schedule_tool_calls`).
     batches = _schedule_tool_calls(tool_calls, resolved_tools)
@@ -680,7 +682,7 @@ async def _run_tool_async(
     # Results are indexed by call position so the returned messages stay in call order, even though batches may
     # execute the calls in a different order.
     results: list[ChatMessage | None] = [None] * len(tool_calls)
-    stream_index = 0
+    stream_index = len(error_messages)
 
     # `max_workers` + Semaphore bounds concurrency for both sync and async tool calls async tools are awaited directly,
     # and sync tools are dispatched to a worker thread inside `Tool.invoke_async`.
@@ -726,7 +728,7 @@ async def _run_tool_async(
             results[idx] = message
             if streaming_callback is not None:
                 await _invoke_streaming_callback(
-                    streaming_callback, _create_tool_result_streaming_chunk(message, tool_calls[idx], stream_index)
+                    streaming_callback, _create_tool_result_streaming_chunk(message, stream_index)
                 )
                 stream_index += 1
 

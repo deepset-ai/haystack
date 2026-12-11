@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    The Agent streaming callback now receives error results for unavailable tools and a tool-results completion event,
+    including when every requested tool is unavailable.

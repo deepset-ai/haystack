@@ -1017,6 +1017,40 @@ class TestAgentRun:
 
 
 class TestAgentStreaming:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("run_async", [False, True], ids=["sync", "async"])
+    @pytest.mark.parametrize("include_known_tool", [False, True], ids=["unknown-only", "mixed"])
+    async def test_streams_unknown_tool_result(self, weather_tool, run_async, include_known_tool):
+        tool_calls = [ToolCall(tool_name="missing_tool", arguments={}, id="missing")]
+        if include_known_tool:
+            tool_calls.append(ToolCall(tool_name="weather_tool", arguments={"location": "Berlin"}, id="weather"))
+
+        agent = Agent(
+            chat_generator=MockChatGenerator(
+                [ChatMessage.from_assistant(tool_calls=tool_calls), ChatMessage.from_assistant("Done.")]
+            ),
+            tools=[weather_tool],
+        )
+        messages = [ChatMessage.from_user("What is the weather?")]
+        chunks: list[StreamingChunk] = []
+        if run_async:
+            result = await agent.run_async(messages, streaming_callback=AsyncMock(side_effect=chunks.append))
+        else:
+            result = agent.run(messages, streaming_callback=chunks.append)
+
+        tool_results = [m.tool_call_result for m in result["messages"] if m.tool_call_result is not None]
+        assert tool_results[0].origin.id == "missing"
+        assert tool_results[0].error
+        assert "not found" in tool_results[0].result
+
+        result_chunks = [chunk for chunk in chunks if chunk.tool_call_result is not None]
+        assert [chunk.tool_call_result for chunk in result_chunks] == tool_results
+        assert [chunk.index for chunk in result_chunks] == list(range(len(tool_calls)))
+        finish_chunks = [chunk for chunk in chunks if chunk.finish_reason == "tool_call_results"]
+        assert len(finish_chunks) == 1
+        assert chunks.index(result_chunks[-1]) < chunks.index(finish_chunks[0])
+        assert result["last_message"].text == "Done."
+
     def test_run_with_params_streaming(self, openai_mock_chat_completion_chunk, weather_tool):
         streaming_callback_called = False
 
