@@ -1,0 +1,25 @@
+---
+upgrade:
+  - |
+    Templates rendered in the Jinja sandbox (``PromptBuilder``, ``ChatPromptBuilder``,
+    ``ConditionalRouter``, ``OutputAdapter`` in default safe mode) can no longer call
+    Haystack-defined callables: calls are now denied by default, covering classmethods such as
+    ``ByteStream.from_file_path`` or ``ChatMessage.from_user`` as well as instance methods such as
+    ``Document.to_dict`` or ``Secret.resolve_value``. Access to ``Tool.function`` and
+    ``Tool.async_function`` is denied as well. Haystack's template extensions (``{% message %}``,
+    ``{% insert %}``, ``{% now %}``), custom filters, and builtin methods like ``{{ name.upper() }}``
+    keep working. A template that does call a
+    Haystack method now raises ``jinja2.exceptions.SecurityError``; move such logic into component
+    code or a registered ``custom_filters`` function. Components configured with ``unsafe=True``
+    are unaffected.
+security:
+  - |
+    Hardened ``HaystackSandboxedEnvironment`` against sandbox escapes through Haystack's own APIs.
+    Previously, template text rendered in the sandbox could call I/O methods reachable from
+    ordinary context objects — for example ``ByteStream.from_file_path`` via ``Document.blob`` or
+    ``FileContent.from_file_path`` — to read arbitrary files, write files via
+    ``ByteStream.to_file``, fetch URLs via ``from_url``, execute tool functions via ``Tool.invoke``
+    or ``Tool.function``, and read environment variables via ``Secret.resolve_value``. The sandbox
+    now denies calls to Haystack-defined callables by default, and refuses access
+    to a ``Tool``'s underlying callable. This matters for applications that render templates from
+    less trusted sources.
