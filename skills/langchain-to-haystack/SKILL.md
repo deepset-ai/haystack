@@ -1,12 +1,12 @@
 ---
 name: langchain-to-haystack
 description: >-
-  Migrate a LangChain or LangGraph agent to Haystack. Use when the user asks to migrate, port, convert or rewrite
-  LangChain or LangGraph code to Haystack, or to move an agent off LangChain. Covers agents built with `create_agent`
-  or `create_react_agent`: their tools, system prompt, model, structured output, limits and human approval. First
-  writes a short spec of what the agent does, with a source in the code for every statement, and waits for the
-  user's approval. Then builds the Haystack `Agent` from the approved spec and reports what was built and what was
-  not.
+  Migrate LangChain or LangGraph code to Haystack. Use when the user asks to migrate, port, convert or rewrite
+  LangChain or LangGraph code to Haystack, or to move off LangChain. Covers agents built with `create_agent` or
+  `create_react_agent`, and graphs built by hand with `StateGraph`: their tools, prompts, models, structured
+  output, limits, human approval, conditions and loops. First writes a short spec of what the code does, with a
+  source in the code for every statement, and waits for the user's approval. Then builds the Haystack `Agent` or
+  `Pipeline` from the approved spec and reports what was built and what was not.
 license: Apache-2.0
 metadata:
   author: deepset
@@ -20,8 +20,8 @@ Moves an agent from LangChain or LangGraph to Haystack 3 in two parts. First, yo
 in a spec, and the user approves it. Then you build the Haystack code from that spec. All paths below are relative to
 this skill's directory.
 
-This version covers agents built with `create_agent` or `create_react_agent`. If the code builds its agent another way
-(a hand-written `StateGraph`, a chain, an `AgentExecutor`), say so and stop after step 1.
+This version covers agents built with `create_agent` or `create_react_agent`, and graphs built by hand with
+`StateGraph`. If the code is something else (a chain, an `AgentExecutor`), say so and stop after step 1.
 
 ## Hard rules
 
@@ -45,8 +45,11 @@ This version covers agents built with `create_agent` or `create_react_agent`. If
 |---|---|
 | `references/agent-or-pipeline.md` | in step 1, before you decide what the code becomes |
 | `references/concept-mapping.md` | in step 1, once you know the code is covered. It says which behavior of LangChain you have to write down, and later how to build it. |
+| `references/graphs.md` | in step 1, when the code builds a `StateGraph`. It says how to read the graph, and later how to build the `Agent` or the `Pipeline`. |
+| `references/gaps.md` | in step 1, when the code uses a `checkpointer`, `interrupt`, `Command`, `Send`, a subgraph or `graph.stream` |
 | `references/spec-format.md` | in step 2, before you write the spec |
-| `references/spec-examples/deep-research-agent.md` | in step 2, as the pattern for a spec written from code. Its labels start at the folder that its `source` field names. Yours start at the root of the repository. |
+| `references/spec-examples/deep-research-agent.md` | in step 2, as the pattern for the spec of an agent written from code. Its labels start at the folder that its `source` field names. Yours start at the root of the repository. |
+| `references/spec-examples/ticket-triage.md` | in step 2, as the pattern for the spec of a workflow. It was not written from code, so it has no labels. Yours needs them. |
 | `references/chat-models.md` | in step 3, when you pick the ChatGenerator for a model |
 
 ## Workflow
@@ -56,6 +59,8 @@ This version covers agents built with `create_agent` or `create_react_agent`. If
     `grep -rnE "create_agent\(|create_react_agent\(|StateGraph\(|AgentExecutor\(|\.invoke\(|\.stream\(" --include='*.py' --exclude-dir=.venv --exclude-dir=venv --exclude-dir=.claude --exclude-dir=.agents .`
   - Note the installed versions of `langchain`, `langgraph` and `haystack-ai`, and the pins in `pyproject.toml` or
     `requirements.txt`.
+  - If `haystack-ai` is not installed in the environment of the project, ask the user now whether you may install
+    it. Step 2 already needs it: the checker for the spec uses two packages that come with Haystack.
   - Decide what the code becomes with `references/agent-or-pipeline.md`. Then load `references/concept-mapping.md`.
   - Follow one real request from the entry point to the answer. Read every function on the way.
   - Write down, each with `file:line`: the model and its parameters, the system prompt, every tool (what it does,
@@ -68,8 +73,10 @@ This version covers agents built with `create_agent` or `create_react_agent`. If
     with a fake model that you script, see "Trying the old agent without a model" there. Call no real model and
     leave no file behind.
 - [ ] **2. Write the spec and stop.** Load `references/spec-format.md`.
-  - Write one spec per agent, as `<name>.md` next to the code of the agent. A sub-agent gets a spec of its own.
-    Name it after what the agent does, in lowercase with hyphens, such as `weather-agent`.
+  - Write one spec per agent or workflow, as `<name>.md` next to its code. A sub-agent gets a spec of its own.
+    Name it after what it does, in lowercase with hyphens, such as `weather-agent`.
+  - For a workflow, the order of the steps, the conditions and the loops go under "Execution logic", and the
+    requirements read "The workflow must ...".
   - End every requirement, every tool entry, every decision and the `Expected:` line of every example with
     `[source: path:line]` or `[inferred]`. Paths start at the root of the repository.
   - Turn the code into statements like this:
@@ -96,48 +103,58 @@ This version covers agents built with `create_agent` or `create_react_agent`. If
     - you can't find something out;
     - something can't be carried over as it is. The usual cases are in `references/concept-mapping.md`: tool errors,
       which Haystack can't keep apart the way LangChain does; tool arguments, which Haystack doesn't check before a
-      tool runs; a limit whose count starts again after an approval; and a text that names the old limit;
+      tool runs; what the model reads about a tool; a reply with no text and no tool call; a limit whose count
+      starts again after an approval; and a text that names the old limit;
     - the code does something that looks unintended.
 
     As the default, take what is closest to what the old code does in a normal run. A question may say what Haystack
     can and can't do, because the user needs that to decide. A limit that converts one to one needs no question.
-  - Run `python -B scripts/check_spec.py --from-code --root <repository root> <spec>` and fix the spec until it
-    reports no error.
+  - Run `python -B scripts/check_spec.py --from-code --root <repository root> <spec>` with the Python of the
+    project, and fix the spec until it reports no error.
   - **Stop.** Give the user the path of the spec, a summary of five lines, the statements you marked `[inferred]`,
     and the open questions. Then wait.
   - When the user answers: write the answers into the spec, delete the answered questions, and change what the
     user wants changed. If an answer changes a decision, write the new value, say in a "Why:" sentence that the
     user chose it, and keep the label that points to the old value. If an answer changes a requirement, rewrite the
-    requirement to what the user chose and keep its label. Repeat until the user approves and
+    requirement to what the user chose and keep its label. An answer that changes nothing in the spec goes into the
+    report. Repeat until the user approves and
     `python -B scripts/check_spec.py --from-code --final --root <repository root> <spec>` reports no error.
 - [ ] **3. Build the Haystack code from the approved spec.**
   - Look up every Haystack API before you use it. Use the `search_haystack_docs` tool if you have it. If not, read
     the installed package (`python -c "import haystack; print(haystack.__version__, haystack.__file__)"`) or
-    `https://docs.haystack.deepset.ai`. If Haystack is not installed, ask before you install it. The reference files
-    were checked with Haystack 3.5. An older version may not have what they name.
+    `https://docs.haystack.deepset.ai`. The reference files were checked with Haystack 3.5. An older version may
+    not have what they name.
   - Put the new code next to the old code, in new modules named `<old module>_haystack.py`. Don't import from the
     old modules, because that imports LangChain. Copy the data that the tools use together with the tools.
   - Keep what callers pass in and what they get back.
   - Copy the text of the system prompt as it is. Copy the tools as they are.
+  - For a `StateGraph`, follow the rules in `references/graphs.md`.
   - Pick the ChatGenerator with `references/chat-models.md` and carry over every model parameter.
-- [ ] **4. Handle what has no direct match.** If `references/concept-mapping.md` has no entry for something the old
-  code does, don't invent a replacement. Leave it out, and list it in the report under "Not built" with the reason.
+- [ ] **4. Handle what has no direct match.** If the spec has rewrites from `references/gaps.md`, build them as the
+  user approved them. If something the old code does is neither there nor in `references/concept-mapping.md`, don't
+  invent a replacement. Leave it out, and list it in the report under "Not built" with the reason.
 - [ ] **5. Check that it runs.**
   - Import the new modules and build the agent.
   - Copy the tests of the tools and point the copy at the new modules. A Haystack tool is called as
-    `my_tool.invoke(city="Berlin")`, not with a dict, see "Tools" in `references/concept-mapping.md`.
+    `my_tool.invoke(city="Berlin")`, not with a dict, see "Tools" in `references/concept-mapping.md`. Tests of the
+    nodes of a graph are written again for the new components.
   - Run the new agent with a scripted fake model, see "Trying the agent without a model" in
     `references/concept-mapping.md`. Try at least: a normal run, the limit, a failing tool, and each answer of an
-    approval. This costs nothing and finds most mistakes.
+    approval. For a workflow, try every path from the start to the end, and every way a loop can end. This costs
+    nothing and finds most mistakes.
   - Compare what can be compared without a model: the name, description and parameters of every tool as the model
-    gets them, the system prompt, and the model ID.
+    gets them, the model ID, and every message of every model call when the old and the new code run on the same
+    scripted replies.
   - If the user allows model calls: run every example of the spec once and read the result against its `Expected:`
     line.
   - This version of the skill does not compare the old and the new agent on a model. Say so in the report.
 - [ ] **6. Report and update the spec.** Use the format below.
-  - Give every requirement one status. "built": the new agent does what the requirement says. "built differently":
+  - Give every requirement one status. "built": the new code does what the requirement says. "built differently":
     it does, but in a way that a caller or a user can notice, such as another error class, another text or no
     second call. "not built": it doesn't.
+  - A requirement that is a rule of a prompt is "built" when the same prompt reaches the model. Say that it was
+    not run on a model. A requirement that you rewrote to the user's answer is "built" too, with a note on what the
+    old code did.
   - Any other statement of the spec that you built differently or not at all gets a row in the same table.
   - If the build changed a technical decision, for example because a model was not available, write the new value
     into the spec.
@@ -164,6 +181,10 @@ This version covers agents built with `create_agent` or `create_react_agent`. If
 - Approval has no pause and resume in Haystack. The run waits inside `ConfirmationHook` for the answer.
 - The system prompt is a Jinja2 template. `{{`, `{%` or `{#` in the text break the run unless the text is between
   `{% raw %}` and `{% endraw %}`.
+- A pipeline has no shared state. In a loop, carry the state as one `dict` through a `BranchJoiner`. If a component
+  in a loop gets a value straight from a component outside the loop, the loop stops after the first round without
+  an error, see `references/graphs.md`.
+- A plain function can't be a step of a pipeline. Write a class with `@component` and a `run` method.
 - Building an `Agent` doesn't check the API key or the tools. Mistakes show up at the first model call, so run the
   agent with a scripted fake model.
 - Don't write `ToolInvoker`, `OpenAIGenerator`, `AsyncPipeline` or `Agent(confirmation_strategies=...)`. Haystack 3

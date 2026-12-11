@@ -4,13 +4,15 @@ Use this in step 1, after you have found where the agent is built.
 
 ## What you can find
 
-| In the old code | It becomes | Covered |
+The last column says whether this version of the skill can migrate that kind of code.
+
+| In the old code | It becomes | Covered by this version of the skill |
 |---|---|---|
 | `create_agent(...)` from `langchain.agents` | one Haystack `Agent` | Yes |
 | `create_react_agent(...)` from `langgraph.prebuilt` | one Haystack `Agent` | Yes |
 | A tool of one agent that calls another agent | two `Agent`s; the first one gets the second one as a tool | Yes |
-| A `StateGraph` with a model node, a tool node and an edge back to the model | one Haystack `Agent` | Not yet |
-| A `StateGraph` whose nodes call models in a fixed order, with conditions between them | a Haystack `Pipeline` | Not yet |
+| A `StateGraph` with a model node, a tool node and an edge back to the model | one Haystack `Agent` | Yes, see `graphs.md` |
+| A `StateGraph` whose nodes call models in a fixed order, with conditions between them | a Haystack `Pipeline` | Yes, see `graphs.md` |
 | A chain: `LLMChain`, or `prompt \| model \| parser` | a Haystack `Pipeline` | Not yet |
 | `AgentExecutor`, `initialize_agent` | one Haystack `Agent` | Not yet |
 
@@ -24,6 +26,8 @@ version of the skill does not cover it.
   `.compile()`.
 - An agent decides at run time which tool it calls next. If the order of the model calls is written in the code, it is
   a workflow, even when the code calls it an agent.
+- A graph can be both: a fixed order of steps, where one step is a loop of a model and its tools. That becomes a
+  `Pipeline` with an `Agent` as one of its components.
 - Don't go by file names or class names. Read the code that runs.
 
 ## What stays plain Python
@@ -37,5 +41,7 @@ One exception: a loop around the agent that answers its interrupts is part of th
 ## The spec
 
 - An agent gets a spec with `type: agent`.
+- A fixed order of model calls gets a spec with `type: workflow`. Its "Execution logic" section holds the order, the
+  conditions and the loops. `spec-examples/ticket-triage.md` is the pattern.
 - An agent that is a tool of another agent gets a spec of its own. The first spec has an entry of the type `agent`
   whose `Location:` is the file name of the second spec.
