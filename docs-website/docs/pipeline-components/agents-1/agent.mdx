@@ -426,7 +426,7 @@ Write a custom callback only if you need a specific transport (for example, SSE/
 
 ## Multimodal Inputs
 
-Agents support multimodal inputs when paired with a vision-capable model such as `gpt-5` (OpenAI) or `gemini-2.5-flash` (Google).
+Agents support multimodal inputs when paired with a vision-capable model such as `gpt-6.2-sol` (OpenAI) or `gemini-4-neon` (Google).
 Pass images alongside text by including `ImageContent` objects in the `content_parts` of a `ChatMessage`:
 
 ```python
@@ -462,7 +462,7 @@ def fetch_image(
 
 
 agent = Agent(
-    chat_generator=OpenAIResponsesChatGenerator(model="gpt-5"),
+    chat_generator=OpenAIResponsesChatGenerator(model="gpt-6.2-sol"),
     tools=[fetch_image],
     system_prompt="You are a helpful assistant that can fetch and analyze images from URLs.",
 )
@@ -487,7 +487,7 @@ When an `Agent` sits inside a pipeline, use `ChatPromptBuilder` with its string 
 from haystack import Pipeline
 from haystack.components.agents import Agent
 from haystack.components.builders import ChatPromptBuilder
-from haystack.components.generators.chat import OpenAIChatGenerator
+from haystack.components.generators.chat import OpenAIResponsesChatGenerator
 from haystack.dataclasses import ImageContent
 
 template = """
@@ -498,7 +498,7 @@ template = """
 """
 
 agent = Agent(
-    chat_generator=OpenAIChatGenerator(model="gpt-5"),
+    chat_generator=OpenAIResponsesChatGenerator(model="gpt-6.2-sol"),
     system_prompt="You are a helpful assistant that can analyze images.",
 )
 prompt_builder = ChatPromptBuilder(
