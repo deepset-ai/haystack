@@ -96,6 +96,7 @@ class RecursiveDocumentSplitter:
             text will be split into sentences using a custom sentence tokenizer based on NLTK.
             See: haystack.components.preprocessors.sentence_tokenizer.SentenceSplitter.
             If no separators are provided, the default separators ["\\n\\n", "sentence", "\\n", " "] are used.
+            A line break ("\\n") in a separator also matches a Windows line break ("\\r\\n").
         :param sentence_splitter_params: Optional parameters to pass to the sentence tokenizer.
             See: haystack.components.preprocessors.sentence_tokenizer.SentenceSplitter for more information.
             The chunks keep the whitespace between sentences whether `keep_white_spaces` is True or False; it only
@@ -397,8 +398,10 @@ class RecursiveDocumentSplitter:
                     split_bounds.append(len(text))
                 splits = [text[start:end] for start, end in zip(split_bounds, split_bounds[1:], strict=False)]
             else:
-                # add escape "\" to the separator and wrapped it in a group so that it's included in the splits as well
-                escaped_separator = re.escape(curr_separator)
+                # add escape "\" to the separator and wrapped it in a group so that it's included in the splits as well.
+                # A line break in the separator also matches a Windows line break ("\r\n"), so that, for example, "\n\n"
+                # finds the blank lines between paragraphs in text with CRLF line endings.
+                escaped_separator = re.escape(curr_separator).replace(re.escape("\n"), r"\r?\n")
                 escaped_separator = f"({escaped_separator})"
 
                 # split the text and merge every two consecutive splits, i.e.: the text and the separator after it
