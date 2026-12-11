@@ -193,7 +193,10 @@ def test_indented_headers_respect_selected_levels_and_code_fences():
 
     docs = MarkdownHeaderSplitter(header_split_levels=[1, 3]).run(documents=[Document(content=text)])["documents"]
 
-    assert [(doc.meta["header"], doc.meta["parent_headers"]) for doc in docs] == [("Guide", []), ("Details", ["Guide"])]
+    assert [(doc.meta["header"], doc.meta["parent_headers"]) for doc in docs] == [
+        ("Guide", []),
+        ("Details", ["Guide", "Unsplit section"]),
+    ]
     assert docs[0].content == text[: text.index("   ### Details")]
     assert docs[1].content == "   ### Details\nDetails text.\n"
     assert "".join(doc.content or "" for doc in docs) == text
@@ -620,6 +623,23 @@ class TestHeaderSplitLevels:
         assert docs[1].content == "### H3 Section\nH3 content.\n"
         assert docs[1].meta["header"] == "H3 Section"
         assert "H2 Ignored" not in [doc.meta["header"] for doc in docs]
+
+    @pytest.mark.parametrize("keep_headers", [True, False])
+    def test_unselected_ancestor_headings_remain_in_metadata(self, keep_headers):
+        text = (
+            "# Apollo\n## Budget\nFirst amount.\n"
+            "```md\n# Inside a code fence\n```\n"
+            "# Borealis\n## Budget\nSecond amount.\n"
+            "## Budget\n"
+        )
+        splitter = MarkdownHeaderSplitter(header_split_levels=[2], keep_headers=keep_headers)
+        docs = splitter.run(documents=[Document(content=text)])["documents"]
+
+        expected_metadata = [("", []), ("Budget", ["Apollo"]), ("Budget", ["Borealis"])]
+        if keep_headers:
+            expected_metadata.append(("Budget", ["Borealis"]))
+            assert docs[-1].content == "## Budget\n"
+        assert [(doc.meta["header"], doc.meta["parent_headers"]) for doc in docs] == expected_metadata
 
     def test_validation_empty_list(self):
         with pytest.raises(ValueError, match="non-empty list"):
