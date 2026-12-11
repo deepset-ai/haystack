@@ -1035,6 +1035,8 @@ and `aws_region_name`.
 
 - `topP`: Nucleus sampling parameter.
 
+- `model`: A model ID sent in place of `model`.
+
 - `cache_control`: A dictionary of cache control options.
   See [Prompt Caching](https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html)
   for more details on cache control options.
@@ -1190,6 +1192,7 @@ Supports both standard and streaming responses depending on whether a streaming 
 - `stopSequences`: List of stop sequences to stop generation.
 - `temperature`: Sampling temperature.
 - `topP`: Nucleus sampling parameter.
+- `model`: A model ID that replaces the `model` set at initialization for this call only.
 - `response_format`: Request structured JSON output validated against a schema.
 - **tools** (<code>ToolsType | None</code>) – A list of Tool and/or Toolset objects, or a single Toolset for which the model can prepare calls.
   Each tool should have a unique name.
@@ -1229,6 +1232,7 @@ Designed for use cases where non-blocking or concurrent execution is desired.
 - `stopSequences`: List of stop sequences to stop generation.
 - `temperature`: Sampling temperature.
 - `topP`: Nucleus sampling parameter.
+- `model`: A model ID that replaces the `model` set at initialization for this call only.
 - `response_format`: Request structured JSON output validated against a schema.
 - **tools** (<code>ToolsType | None</code>) – A list of Tool and/or Toolset objects, or a single Toolset for which the model can prepare calls.
   Each tool should have a unique name.
