@@ -225,6 +225,27 @@ def _pending_tool_call_messages_from_state(state: State) -> list[ChatMessage]:
     return [last_message] if last_message.tool_calls else []
 
 
+def _tool_messages_from_state(state: State, pending_tool_call_messages: list[ChatMessage]) -> list[ChatMessage]:
+    """
+    Return the current step's tool-result messages from `State` after `after_tool` hooks have run.
+
+    `after_tool` hooks may rewrite the freshly produced tool-result messages in `state.data["messages"]` (for example,
+    recovering from a tool error or marking a result as errored) or append follow-up messages. Re-reading the
+    tool-result messages that follow the current step's assistant tool-call message ensures exit-condition checks
+    observe the post-hook results.
+    """
+    if not pending_tool_call_messages:
+        return []
+    messages = state.data.get("messages") or []
+    pending_tool_calls = pending_tool_call_messages[-1].tool_calls
+    for index in range(len(messages) - 1, -1, -1):
+        if messages[index].is_from(ChatRole.ASSISTANT):
+            if messages[index].tool_calls != pending_tool_calls:
+                return []
+            return [msg for msg in messages[index + 1 :] if msg.tool_call_result is not None]
+    return [msg for msg in messages if msg.tool_call_result is not None]
+
+
 def _warn_on_inputs_from_state_missing_from_schema(tools: list[Tool], state_schema: dict[str, Any]) -> None:
     """
     Emit a `FutureWarning` for each `inputs_from_state` key that is not declared in the Agent's state schema.
@@ -1165,6 +1186,12 @@ class Agent:
             exe_context.state.set("messages", tool_messages)
             _record_tool_calls(state=exe_context.state, tool_messages=tool_messages)
             _run_hooks(hooks=self.hooks, hook_point=AFTER_TOOL, state=exe_context.state)
+            if self.hooks.get(AFTER_TOOL):
+                # Re-read the tool results from State so that any rewrites an after_tool hook made (e.g. recovering
+                # from a failed tool call or marking a result as errored) are honored by the exit check.
+                tool_messages = _tool_messages_from_state(
+                    state=exe_context.state, pending_tool_call_messages=pending_tool_call_messages
+                )
 
             exe_context.counter += 1
             exe_context.state.set("step_count", exe_context.counter)
@@ -1240,6 +1267,12 @@ class Agent:
             exe_context.state.set("messages", tool_messages)
             _record_tool_calls(state=exe_context.state, tool_messages=tool_messages)
             await _run_hooks_async(hooks=self.hooks, hook_point=AFTER_TOOL, state=exe_context.state)
+            if self.hooks.get(AFTER_TOOL):
+                # Re-read the tool results from State so that any rewrites an after_tool hook made (e.g. recovering
+                # from a failed tool call or marking a result as errored) are honored by the exit check.
+                tool_messages = _tool_messages_from_state(
+                    state=exe_context.state, pending_tool_call_messages=pending_tool_call_messages
+                )
 
             exe_context.counter += 1
             exe_context.state.set("step_count", exe_context.counter)
@@ -1271,6 +1304,11 @@ class Agent:
         :param tool_messages: List of messages from tool execution.
         :return: The name of the tool that satisfied an exit condition, or None if none did (or one errored).
         """
+        succeeded_tools = {
+            tool_msg.tool_call_result.origin.tool_name
+            for tool_msg in tool_messages
+            if tool_msg.tool_call_result is not None and not tool_msg.tool_call_result.error
+        }
         errored_tools = {
             tool_msg.tool_call_result.origin.tool_name
             for tool_msg in tool_messages
@@ -1282,8 +1320,8 @@ class Agent:
             for tool_call in msg.tool_calls:
                 if tool_call.tool_name not in self.exit_conditions:
                     continue
-                # An errored exit-condition tool cancels the exit, even if another exit-condition tool succeeded.
-                if tool_call.tool_name in errored_tools:
+                # An errored or missing exit-condition tool result cancels the exit, even if another succeeded.
+                if tool_call.tool_name in errored_tools or tool_call.tool_name not in succeeded_tools:
                     return None
                 first_match = first_match or tool_call.tool_name
         return first_match
