@@ -352,6 +352,47 @@ class TestRunTool:
         assert final_chunk.meta["finish_reason"] == "tool_call_results"
         assert final_chunk.content == ""
 
+    @pytest.mark.parametrize("tool_names", [["non_existent_tool"], ["non_existent_tool", "weather_tool"]])
+    def test_run_streams_tool_not_found_results(self, weather_tool, tool_names):
+        streaming_chunks = []
+        tool_calls = [ToolCall(tool_name=name, arguments={"location": "Berlin"}) for name in tool_names]
+        message = ChatMessage.from_assistant(tool_calls=tool_calls)
+
+        tool_messages, _ = _run_tool(
+            messages=[message],
+            state=State(schema={}),
+            tools=[weather_tool],
+            streaming_callback=streaming_chunks.append,
+            raise_on_failure=False,
+        )
+
+        streamed_results = [chunk.tool_call_result for chunk in streaming_chunks if chunk.tool_call_result]
+        assert streamed_results == [message.tool_call_result for message in tool_messages]
+        assert streaming_chunks[-1].finish_reason == "tool_call_results"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("tool_names", [["non_existent_tool"], ["non_existent_tool", "weather_tool"]])
+    async def test_run_async_streams_tool_not_found_results(self, weather_tool, tool_names):
+        streaming_chunks = []
+
+        async def streaming_callback(chunk: StreamingChunk) -> None:
+            streaming_chunks.append(chunk)
+
+        tool_calls = [ToolCall(tool_name=name, arguments={"location": "Berlin"}) for name in tool_names]
+        message = ChatMessage.from_assistant(tool_calls=tool_calls)
+
+        tool_messages, _ = await _run_tool_async(
+            messages=[message],
+            state=State(schema={}),
+            tools=[weather_tool],
+            streaming_callback=streaming_callback,
+            raise_on_failure=False,
+        )
+
+        streamed_results = [chunk.tool_call_result for chunk in streaming_chunks if chunk.tool_call_result]
+        assert streamed_results == [message.tool_call_result for message in tool_messages]
+        assert streaming_chunks[-1].finish_reason == "tool_call_results"
+
     def test_enable_streaming_callback_passthrough(self, monkeypatch):
         monkeypatch.setenv("OPENAI_API_KEY", "test-key")
         llm_tool = ComponentTool(
