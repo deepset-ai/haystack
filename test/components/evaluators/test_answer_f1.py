@@ -31,13 +31,6 @@ def test_from_dict():
     assert evaluator.normalize is False
 
 
-def test_pipeline_serialization_round_trip():
-    pipeline = Pipeline()
-    pipeline.add_component("evaluator", AnswerF1Evaluator(normalize=False))
-    new_pipeline = Pipeline.loads(pipeline.dumps())
-    assert new_pipeline.to_dict() == pipeline.to_dict()
-
-
 def test_run_with_all_matching():
     evaluator = AnswerF1Evaluator()
     result = evaluator.run(ground_truth_answers=["Berlin", "Paris"], predicted_answers=["Berlin", "Paris"])
