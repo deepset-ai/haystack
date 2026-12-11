@@ -3,11 +3,40 @@
 # SPDX-License-Identifier: Apache-2.0
 
 from collections import defaultdict
+from collections.abc import Mapping
+from typing import Any
 
 from haystack import Document, component, logging
 from haystack.utils.misc import _deduplicate_documents
 
 logger = logging.getLogger(__name__)
+
+
+def _canonical_repr(value: Any) -> str:
+    """Return a deterministic string representation independent of mapping or set key order."""
+    if isinstance(value, Mapping):
+        entries = sorted(((_canonical_repr(k), _canonical_repr(v)) for k, v in value.items()), key=lambda pair: pair[0])
+        return "{" + ", ".join(f"{k}: {v}" for k, v in entries) + "}"
+    if isinstance(value, list):
+        return "[" + ", ".join(_canonical_repr(item) for item in value) + "]"
+    if isinstance(value, tuple):
+        joined = ", ".join(_canonical_repr(item) for item in value)
+        return f"({joined},)" if len(value) == 1 else f"({joined})"
+    if isinstance(value, set):
+        sorted_items = sorted(_canonical_repr(item) for item in value)
+        return "set()" if not sorted_items else "{" + ", ".join(sorted_items) + "}"
+    if isinstance(value, frozenset):
+        sorted_items = sorted(_canonical_repr(item) for item in value)
+        return "frozenset()" if not sorted_items else "frozenset({" + ", ".join(sorted_items) + "})"
+    return repr(value)
+
+
+def _group_key(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, (Mapping, list, tuple, set, frozenset)):
+        return _canonical_repr(value)
+    return str(value)
 
 
 @component
@@ -98,8 +127,7 @@ class MetaFieldGroupingRanker:
         deduplicated_documents = _deduplicate_documents(documents)
         for doc in deduplicated_documents:
             # A value of None counts as missing, as it does for `sort_docs_by`
-            raw_group_value = doc.meta.get(self.group_by)
-            group_value = "" if raw_group_value is None else str(raw_group_value)
+            group_value = _group_key(doc.meta.get(self.group_by))
 
             # If no group value, add to no_group_docs and continue
             if not group_value:
@@ -108,8 +136,8 @@ class MetaFieldGroupingRanker:
 
             # Get subgroup value or use a default if not specified
             subgroup_value = "no_subgroup"
-            if self.subgroup_by and doc.meta.get(self.subgroup_by) is not None:
-                subgroup_value = str(doc.meta[self.subgroup_by])
+            if self.subgroup_by and (raw_subgroup_value := doc.meta.get(self.subgroup_by)) is not None:
+                subgroup_value = _group_key(raw_subgroup_value)
 
             document_groups[group_value][subgroup_value].append(doc)
 

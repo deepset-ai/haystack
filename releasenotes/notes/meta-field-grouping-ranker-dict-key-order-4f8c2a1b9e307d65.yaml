@@ -1,0 +1,3 @@
+fixes:
+  - |
+    Fix ``MetaFieldGroupingRanker`` splitting documents with equal dictionary metadata into separate groups when key insertion order differs.
