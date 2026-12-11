@@ -133,7 +133,7 @@ and stop after step 1.
 - [ ] **3. Build the Haystack code from the approved spec.**
   - Look up every Haystack API before you use it. Use the `search_haystack_docs` tool if you have it. If not, read
     the installed package (`python -c "import haystack; print(haystack.__version__, haystack.__file__)"`) or
-    `https://docs.haystack.deepset.ai`. The reference files were checked with Haystack 3.5. An older version may
+    `https://docs.haystack.deepset.ai`. The reference files were checked with Haystack 3.6. An older version may
     not have what they name.
   - Put the new code next to the old code, in new modules named `<old module>_haystack.py`. Don't import from the
     old modules, because that imports LangChain. Copy the data that the tools use together with the tools.

@@ -1,6 +1,6 @@
 # Concept mapping: LangChain and LangGraph to Haystack
 
-For agents built with `create_agent` or `create_react_agent`. Checked against Haystack 3.5, LangChain 1.5 and
+For agents built with `create_agent` or `create_react_agent`. Checked against Haystack 3.6, LangChain 1.5 and
 LangGraph 1.3. APIs change, so look up each one in the installed version before you use it.
 
 Each part says two things: what the old code does, which you write into the spec, and how to build it in Haystack.
@@ -18,7 +18,7 @@ Each part says two things: what the old code does, which you write into the spec
 | `HumanInTheLoopMiddleware`, `Command(resume=...)` | `ConfirmationHook` | Human approval |
 | `recursion_limit`, `GraphRecursionError` | `max_agent_steps`, `result["exit_reason"]` | Limits |
 | `ModelCallLimitMiddleware` | `max_agent_steps` | Limits |
-| `ToolCallLimitMiddleware` | `ToolBudgetHook` from `haystack.hooks.budget`, in Haystack 3.6 and later | look it up |
+| `ToolCallLimitMiddleware` | `ToolBudgetHook` | Tool call limits |
 | `SummarizationMiddleware` | `CompactionHook` with `SummarizationCompactor` from `haystack.hooks.compaction` | look it up |
 | `ModelFallbackMiddleware` | `FallbackChatGenerator` from `haystack.components.generators.chat` | look it up |
 | `MultiServerMCPClient`, `load_mcp_tools` | `MCPToolset` | MCP |
@@ -247,6 +247,33 @@ if result["exit_reason"] == "max_agent_steps":
   `GraphRecursionError` has to catch the new one.
 - The tools of the last model call still run before the agent stops.
 - `on_exit` hooks don't run at the limit, so `structured_output` is missing from the result.
+
+## Tool call limits
+
+`ToolBudgetHook` needs Haystack 3.6 or later.
+
+```python
+from haystack.components.agents import Agent
+from haystack.hooks.budget import ToolBudgetHook
+
+agent = Agent(
+    chat_generator=chat_generator, tools=tools, hooks={"before_tool": [ToolBudgetHook(budgets={"search": 5})]}
+)
+```
+
+| `ToolCallLimitMiddleware` | `ToolBudgetHook` |
+|---|---|
+| `tool_name="search", run_limit=5` | `budgets={"search": 5}`. Both let five calls run in one run and block the later ones. If one reply asks for more calls than are left, the first ones run. |
+| no `tool_name`: one limit for the calls of all tools together | no match. `budgets={"*": 5}` gives every tool five calls of its own. |
+| `thread_limit=...`, which counts over all runs of a thread | no match. The hook counts per run. |
+| `exit_behavior="continue"`, the default: the model gets an error for the blocked call and goes on | the same, with another text |
+| `exit_behavior="error"`, which raises `ToolCallLimitExceededError`, and `"end"`, which stops with a fixed answer | no match |
+
+- For a blocked call the model reads "Tool call limit exceeded. Do not call 'search' again." in LangChain, and "Tool
+  budget for 'search' is used up (5/5). Continue with the results you already have." in Haystack. Name this in the
+  report.
+- For a row with "no match", write what the old code does into the spec, and add an open question with what the
+  hook can do as its default.
 
 ## Trying the agent without a model
 
