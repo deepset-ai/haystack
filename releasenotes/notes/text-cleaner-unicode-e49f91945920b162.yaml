@@ -1,0 +1,8 @@
+---
+fixes:
+  - |
+    ``TextCleaner`` now removes punctuation and digits in any script, not only ASCII ones. With
+    ``remove_punctuation=True``, curly quotes, dashes, ellipses and the Hindi danda ``।`` are removed too, so an
+    LLM answer like ``“Paris”`` now matches ``"Paris"`` after cleaning. With ``remove_numbers=True``, digits such as
+    Devanagari ``२०२६`` are removed as well. ASCII symbols like ``$`` and ``+`` are still removed, as before.
+    Because more characters are removed, scores from evaluations that clean text with ``TextCleaner`` can change.
