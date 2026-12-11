@@ -7,7 +7,7 @@
 | haystack/\_\_init\_\_.py                                                   |       11 |        0 |    100% |           |
 | haystack/components/\_\_init\_\_.py                                        |        0 |        0 |    100% |           |
 | haystack/components/agents/\_\_init\_\_.py                                 |        5 |        0 |    100% |           |
-| haystack/components/agents/agent.py                                        |      411 |        2 |     99% |  222, 847 |
+| haystack/components/agents/agent.py                                        |      417 |        4 |     99% |223, 848, 1201-1202 |
 | haystack/components/agents/state/\_\_init\_\_.py                           |        5 |        0 |    100% |           |
 | haystack/components/agents/state/state.py                                  |       77 |        2 |     97% |    76, 80 |
 | haystack/components/agents/state/state\_utils.py                           |       18 |        0 |    100% |           |
@@ -147,12 +147,12 @@
 | haystack/core/component/types.py                                           |       42 |        3 |     93% |     88-90 |
 | haystack/core/errors.py                                                    |       72 |       10 |     86% |60-67, 127, 142-144, 151-153, 166 |
 | haystack/core/pipeline/\_\_init\_\_.py                                     |        2 |        0 |    100% |           |
-| haystack/core/pipeline/base.py                                             |      658 |       30 |     95% |290-291, 295, 510, 730, 767-777, 967, 1035, 1623, 1790, 1794, 1851-1857, 1869-1877 |
+| haystack/core/pipeline/base.py                                             |      663 |       30 |     95% |290-291, 295, 510, 730, 767-777, 967, 1035, 1635, 1802, 1806, 1863-1869, 1881-1889 |
 | haystack/core/pipeline/breakpoint.py                                       |      110 |       11 |     90% |52, 71, 90, 98, 125-130, 198 |
 | haystack/core/pipeline/component\_checks.py                                |       66 |        0 |    100% |           |
 | haystack/core/pipeline/descriptions.py                                     |        6 |        0 |    100% |           |
 | haystack/core/pipeline/draw.py                                             |      193 |       15 |     92% |148, 151, 154, 156, 164, 168-175, 302, 312 |
-| haystack/core/pipeline/pipeline.py                                         |      328 |        9 |     97% |174, 181, 427, 568, 603, 966, 971, 1005, 1081 |
+| haystack/core/pipeline/pipeline.py                                         |      329 |        9 |     97% |174, 181, 432, 573, 608, 971, 976, 1010, 1086 |
 | haystack/core/pipeline/utils.py                                            |       74 |        1 |     99% |       215 |
 | haystack/core/serialization.py                                             |      129 |        6 |     95% |76, 100, 247, 334, 350-351 |
 | haystack/core/serialization\_security.py                                   |      135 |        0 |    100% |           |
@@ -280,7 +280,7 @@
 | haystack/utils/type\_serialization.py                                      |      144 |        6 |     96% |106, 108, 260-261, 269, 285 |
 | haystack/utils/url\_validation.py                                          |        4 |        0 |    100% |           |
 | haystack/version.py                                                        |        5 |        2 |     60% |      9-10 |
-| **TOTAL**                                                                  | **19301** |  **580** | **97%** |           |
+| **TOTAL**                                                                  | **19313** |  **582** | **97%** |           |
 
 
 ## Setup coverage badge
