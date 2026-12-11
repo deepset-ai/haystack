@@ -1,0 +1,8 @@
+---
+fixes:
+  - |
+    Fixed the type names shown in ``Pipeline.connect()`` error messages, pipeline drawings, and component socket
+    descriptions. A ``Union`` of three or more types that includes ``None``, such as ``Union[int, str, None]``, was
+    displayed as ``Union[int, str]``, which hid the reason why it could not be connected to ``Union[int, str]``.
+    A variable-length tuple such as ``tuple[int, ...]`` was displayed as ``tuple[int, Ellipsis]``. Both are now shown
+    as declared. Which types can be connected does not change.

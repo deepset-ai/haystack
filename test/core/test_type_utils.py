@@ -453,7 +453,10 @@ asymmetric_cases = generate_strict_asymmetric_cases()
         pytest.param((int | None), "int | None", id="pep604-optional"),
         pytest.param((list[int] | None), "list[int] | None", id="pep604-optional-list"),
         pytest.param((dict[str, int] | None), "dict[str, int] | None", id="pep604-optional-dict"),
+        pytest.param((tuple[int, ...]), "tuple[int, ...]", id="variable-length-tuple"),
+        pytest.param((tuple[str | None, ...]), "tuple[str | None, ...]", id="variable-length-tuple-of-optional"),
         pytest.param((int | str | float), "int | str | float", id="pep604-multi-union"),
+        pytest.param((int | str | None), "int | str | None", id="pep604-multi-union-with-none"),
         pytest.param((list[int | str]), "list[int | str]", id="pep604-list-of-union"),
         pytest.param((dict[str, int | None]), "dict[str, int | None]", id="pep604-dict-with-optional-value"),
     ],
@@ -494,6 +497,11 @@ if sys.version_info < (3, 14):
             pytest.param((Optional[int]), "Optional[int]", id="shallow-optional-with-primitive"),
             pytest.param((Optional[Any]), "Optional[Any]", id="shallow-optional-with-any"),
             pytest.param((Optional[Class1]), "Optional[Class1]", id="shallow-optional-with-class"),
+            pytest.param((Union[(int, str, None)]), "Union[int, str, None]", id="union-with-none"),
+            pytest.param((Optional[Union[(int, str)]]), "Union[int, str, None]", id="optional-of-union"),
+            pytest.param(
+                (Union[(List[int], str, None)]), "Union[List[int], str, None]", id="union-of-generic-with-none"
+            ),
             pytest.param(
                 (Tuple[(Optional[Literal["a", "b", "c"]], Union[(Path, Dict[(int, Class1)])])]),
                 "Tuple[Optional[Literal['a', 'b', 'c']], Union[Path, Dict[int, Class1]]]",
