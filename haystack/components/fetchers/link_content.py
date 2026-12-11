@@ -4,8 +4,9 @@
 
 import asyncio
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
 from dataclasses import replace
 from fnmatch import fnmatch
 from typing import Any, cast
@@ -25,6 +26,10 @@ with LazyImport("Run 'pip install httpx[http2]' to use HTTP/2 support") as h2_im
 logger = logging.getLogger(__name__)
 
 DEFAULT_USER_AGENT = f"haystack/LinkContentFetcher/{__version__}"
+
+# A client built without ``limits`` gets httpx's own default of 100 connections. ``httpx.Limits()`` is not that
+# object - it carries no limit at all - so the number is mirrored here rather than read back off a fresh instance.
+DEFAULT_MAX_CONNECTIONS = 100
 
 REQUEST_HEADERS = {
     "accept": "*/*",
@@ -154,6 +159,10 @@ class LinkContentFetcher:
         self._client: httpx.Client | None = None
         self._async_client: httpx.AsyncClient | None = None
 
+        # One gate per async client, not per call: the connection pool is shared by every run_async on this
+        # component, so a gate created per call would let concurrent calls exceed the pool between them.
+        self._async_slots: asyncio.Semaphore | None = None
+
         # register default content handlers that extract data from the response
         self.handlers: dict[str, Callable[[httpx.Response], ByteStream]] = defaultdict(lambda: _text_content_handler)
         self.handlers["text/*"] = _text_content_handler
@@ -221,6 +230,22 @@ class LinkContentFetcher:
 
         return client_kwargs
 
+    def _resolve_max_concurrency(self) -> int | None:
+        """
+        How many URLs `run_async` may have inside the client's connection pool at the same time.
+
+        The bound follows the client's own limit, so URLs wait here instead of queueing inside the pool, where the
+        wait would be charged to the request timeout. A client built without `limits` gets httpx's default of
+        `DEFAULT_MAX_CONNECTIONS`; an explicit `httpx.Limits` is honoured as given, and its
+        `max_connections=None` really does mean the pool is unbounded.
+
+        :returns: The maximum number of concurrent requests, or `None` when the client has no limit.
+        """
+        limits = self.client_kwargs.get("limits")
+        if not isinstance(limits, httpx.Limits):
+            return DEFAULT_MAX_CONNECTIONS
+        return limits.max_connections
+
     def warm_up(self) -> None:
         """
         Initializes the synchronous httpx client.
@@ -231,9 +256,15 @@ class LinkContentFetcher:
     async def warm_up_async(self) -> None:  # noqa: RUF029
         """
         Initializes the asynchronous httpx client on the serving event loop.
+
+        The gate that bounds `run_async` is built here too, next to the pool it protects and on the loop that will
+        wait on it.
         """
         if self._async_client is None:
             self._async_client = httpx.AsyncClient(**self._build_client_kwargs())
+        if self._async_slots is None:
+            max_concurrency = self._resolve_max_concurrency()
+            self._async_slots = asyncio.Semaphore(max_concurrency) if max_concurrency is not None else None
 
     def close(self) -> None:
         """
@@ -245,11 +276,27 @@ class LinkContentFetcher:
 
     async def close_async(self) -> None:
         """
-        Releases the asynchronous httpx client.
+        Releases the asynchronous httpx client and the gate that bounds it.
         """
         if self._async_client is not None:
             await self._async_client.aclose()
             self._async_client = None
+        self._async_slots = None
+
+    @asynccontextmanager
+    async def _connection_slot(self) -> AsyncIterator[None]:
+        """
+        Holds one of the client's connections for the duration of the block.
+
+        Only the request itself takes a slot. A retry waits for its backoff outside the gate, so a URL that is
+        backing off does not sit on a connection its retry cannot use yet.
+        """
+        slots = self._async_slots
+        if slots is None:
+            yield
+            return
+        async with slots:
+            yield
 
     def _get_headers(self, client: httpx.Client | httpx.AsyncClient, user_agent: str) -> dict[str, str]:
         """
@@ -322,8 +369,11 @@ class LinkContentFetcher:
             return {"streams": streams}
 
         assert self._async_client is not None  # mypy: async_client is built by warm_up_async above
-        # Create tasks for all URLs using _fetch_async directly
-        tasks = [self._fetch_async(url, self._async_client) for url in urls]
+        client = self._async_client
+
+        # URLs are all started: each waits on the connection gate inside `_get_response_async` rather than inside
+        # the client's pool, where the wait would be charged to the request timeout.
+        tasks = [self._fetch_async(url, client) for url in urls]
 
         # Only capture exceptions when we have multiple URLs or raise_on_failure=False
         # This ensures errors propagate appropriately for single URLs with raise_on_failure=True
@@ -447,9 +497,10 @@ class LinkContentFetcher:
 
         while attempt <= self.retry_attempts:
             try:
-                response = await client.get(
-                    url, headers=self._get_headers(client=client, user_agent=self.user_agents[user_agent_idx])
-                )
+                async with self._connection_slot():
+                    response = await client.get(
+                        url, headers=self._get_headers(client=client, user_agent=self.user_agents[user_agent_idx])
+                    )
                 response.raise_for_status()
                 return response
             except (httpx.HTTPStatusError, httpx.RequestError) as e:

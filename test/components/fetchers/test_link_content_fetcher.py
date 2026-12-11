@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import asyncio
 import threading
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -91,6 +92,18 @@ class TestLinkContentFetcher:
             "timeout": 10,
             "follow_redirects": True,
         }
+
+    def test_default_concurrency_matches_the_client_connection_limit(self):
+        assert LinkContentFetcher()._resolve_max_concurrency() == 100
+        assert (
+            LinkContentFetcher(client_kwargs={"limits": httpx.Limits(max_connections=7)})._resolve_max_concurrency()
+            == 7
+        )
+        # An explicit httpx.Limits carries its own answer, including "no limit at all".
+        assert (
+            LinkContentFetcher(client_kwargs={"limits": httpx.Limits(max_connections=None)})._resolve_max_concurrency()
+            is None
+        )
 
     def test_run_text(self):
         """Test fetching text content"""
@@ -497,6 +510,84 @@ class TestLinkContentFetcherAsync:
                 assert stream.data == expected_data
                 assert stream.meta["content_type"] == "text/plain"
                 assert stream.mime_type == "text/plain"
+
+    async def test_run_async_bounds_concurrent_fetches(self):
+        """URLs wait on the connection gate instead of piling up inside the client's pool."""
+        active = 0
+        peak = 0
+
+        async def fake_get(self, url, **kwargs):  # noqa: ARG001
+            nonlocal active, peak
+            active += 1
+            peak = max(peak, active)
+            try:
+                await asyncio.sleep(0.01)
+                return Mock(status_code=200, text="ok", headers={"Content-Type": "text/plain"})
+            finally:
+                active -= 1
+
+        urls = [f"https://example.com/{index}" for index in range(6)]
+        fetcher = LinkContentFetcher(client_kwargs={"limits": httpx.Limits(max_connections=2)})
+
+        with patch("haystack.components.fetchers.link_content.httpx.AsyncClient.get", new=fake_get):
+            streams = (await fetcher.run_async(urls=urls))["streams"]
+
+        assert peak == 2
+        assert [stream.meta["url"] for stream in streams] == urls
+
+    async def test_concurrent_run_async_calls_share_one_connection_gate(self):
+        """Two runs at once must not each claim the whole pool."""
+        active = 0
+        peak = 0
+
+        async def fake_get(self, url, **kwargs):  # noqa: ARG001
+            nonlocal active, peak
+            active += 1
+            peak = max(peak, active)
+            try:
+                await asyncio.sleep(0.01)
+                return Mock(status_code=200, text="ok", headers={"Content-Type": "text/plain"})
+            finally:
+                active -= 1
+
+        fetcher = LinkContentFetcher(client_kwargs={"limits": httpx.Limits(max_connections=2)})
+        urls = ["https://example.com/a", "https://example.com/b"]
+
+        with patch("haystack.components.fetchers.link_content.httpx.AsyncClient.get", new=fake_get):
+            await asyncio.gather(fetcher.run_async(urls=urls), fetcher.run_async(urls=urls))
+
+        assert peak == 2
+
+    async def test_a_retry_backoff_does_not_hold_a_connection(self):
+        """A URL waiting to retry must not sit on a connection its retry cannot use yet."""
+        order: list[str] = []
+        attempts = {"fail": 0}
+
+        async def fake_get(self, url, **kwargs):  # noqa: ARG001
+            order.append(url)
+            if url.endswith("/fail"):
+                attempts["fail"] += 1
+                if attempts["fail"] == 1:
+                    raise httpx.RequestError("boom", request=httpx.Request("GET", url))
+            await asyncio.sleep(0.005)
+            return Mock(status_code=200, text="ok", headers={"Content-Type": "text/plain"})
+
+        fetcher = LinkContentFetcher(
+            retry_attempts=1, raise_on_failure=False, client_kwargs={"limits": httpx.Limits(max_connections=1)}
+        )
+        original_sleep = asyncio.sleep
+
+        async def fast_sleep(seconds):
+            await original_sleep(min(seconds, 0.01))
+
+        with (
+            patch("haystack.components.fetchers.link_content.httpx.AsyncClient.get", new=fake_get),
+            patch("haystack.components.fetchers.link_content.asyncio.sleep", new=fast_sleep),
+        ):
+            await fetcher.run_async(urls=["https://example.com/fail", "https://example.com/ok"])
+
+        # The second URL's first attempt ran during the first URL's backoff: the slot went back before the sleep.
+        assert order == ["https://example.com/fail", "https://example.com/ok", "https://example.com/fail"]
 
     async def test_run_async_empty_urls(self):
         """Test async fetching with empty URL list"""
