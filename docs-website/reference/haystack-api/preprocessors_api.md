@@ -17,6 +17,8 @@ for the optional ignoring of a specified number of rows and columns before perfo
 the cleaning operation. Additionally, it provides options to keep document IDs and
 control whether empty rows and columns should be removed.
 
+Nonempty strings such as `NA`, `NULL`, and `NaN` are preserved as text.
+
 #### __init__
 
 ```python
@@ -282,6 +284,7 @@ __init__(
     use_split_rules: bool = True,
     extend_abbreviations: bool = True,
     tokenizer_encoding: str = "o200k_base",
+    skip_empty_documents: bool = True,
     remove_empty_lines: bool = True,
     remove_extra_whitespaces: bool = True,
     remove_repeated_substrings: bool = False,
@@ -289,7 +292,10 @@ __init__(
     remove_substrings: list[str] | None = None,
     remove_regex: str | None = None,
     unicode_normalization: Literal["NFC", "NFKC", "NFD", "NFKD"] | None = None,
-    ascii_only: bool = False
+    ascii_only: bool = False,
+    strip_whitespaces: bool = False,
+    replace_regexes: dict[str, str] | None = None,
+    min_content_length: int = 0
 ) -> None
 ```
 
@@ -314,6 +320,10 @@ Initialize a DocumentPreProcessor that first splits and then cleans documents.
   languages.
 - **tokenizer_encoding** (<code>str</code>) – The tiktoken encoding to use when `split_by="token"`. Defaults to
   `"o200k_base"` (current OpenAI models). Only used when `split_by="token"`.
+- **skip_empty_documents** (<code>bool</code>) – If `True`, skips input documents with empty content. Set to `False` when a
+  downstream component can extract text from non-textual documents, such as `LLMDocumentContentExtractor`.
+  With `False`, text ending in a separator can also produce an empty chunk. Empty documents are still
+  dropped with `split_by="sentence"` or `respect_sentence_boundary=True`.
 
 **Cleaner Parameters**:
 
@@ -325,6 +335,11 @@ Initialize a DocumentPreProcessor that first splits and then cleans documents.
 - **remove_regex** (<code>str | None</code>) – A regex pattern whose matches will be removed from the document content.
 - **unicode_normalization** (<code>Literal['NFC', 'NFKC', 'NFD', 'NFKD'] | None</code>) – Unicode normalization form to apply to the text, for example `"NFC"`.
 - **ascii_only** (<code>bool</code>) – If `True`, converts text to ASCII only.
+- **strip_whitespaces** (<code>bool</code>) – If `True`, removes leading and trailing whitespace from the document content.
+- **replace_regexes** (<code>dict\[str, str\] | None</code>) – A dictionary mapping regex patterns to their replacement strings.
+- **min_content_length** (<code>int</code>) – Minimum length of each cleaned chunk after stripping leading and trailing
+  whitespace. Shorter chunks are dropped, including empty documents kept by
+  `skip_empty_documents=False`. A value of `0` keeps all chunks.
 
 #### to_dict
 
@@ -424,11 +439,12 @@ Initialize DocumentSplitter.
 - `word` for splitting by spaces (" ")
 - `period` for splitting by periods (".")
 - `page` for splitting by form feed ("\\f")
-- `passage` for splitting by double line breaks ("\\n\\n")
+- `passage` for splitting by double line breaks ("\\n\\n" or "\\r\\n\\r\\n")
 - `line` for splitting each line ("\\n")
 - `sentence` for splitting by NLTK sentence tokenizer
 - `token` for splitting by token count using tiktoken (requires `pip install tiktoken`)
-- **split_length** (<code>int</code>) – The maximum number of units in each split.
+- **split_length** (<code>int</code>) – The maximum number of units in each split. When splitting by word with
+  `respect_sentence_boundary=True`, a single sentence longer than this limit is kept whole in its own split.
 - **split_overlap** (<code>int</code>) – The number of overlapping units for each split.
 - **split_threshold** (<code>int</code>) – The minimum number of units per split. If a split has fewer units
   than the threshold, it's attached to the previous split.
@@ -653,6 +669,7 @@ run_async(documents: list[Document]) -> dict[str, list[Document]]
 Asynchronously split documents based on embedding similarity.
 
 This is the asynchronous version of the `run` method with the same parameters and return values.
+If splitting a document fails, pending document tasks are cancelled and awaited before the error is raised.
 
 **Parameters:**
 
@@ -726,8 +743,8 @@ splitter.run([doc])
 # >> Document(id=8dc.., content: 'simple test document', meta: {'block_size': 3, 'parent_id': '3f7..', 'children_ids': ['39d..', 'e23..'], 'level': 1, 'source_id': '3f7..', 'page_number': 1, 'split_id': 1, 'split_idx_start': 10}),
 # >> Document(id=f19.., content: 'This is ', meta: {'block_size': 2, 'parent_id': '5ff..', 'children_ids': [], 'level': 2, 'source_id': '5ff..', 'page_number': 1, 'split_id': 0, 'split_idx_start': 0}),
 # >> Document(id=52c.., content: 'a ', meta: {'block_size': 2, 'parent_id': '5ff..', 'children_ids': [], 'level': 2, 'source_id': '5ff..', 'page_number': 1, 'split_id': 1, 'split_idx_start': 8}),
-# >> Document(id=39d.., content: 'simple test ', meta: {'block_size': 2, 'parent_id': '8dc..', 'children_ids': [], 'level': 2, 'source_id': '8dc..', 'page_number': 1, 'split_id': 0, 'split_idx_start': 0}),
-# >> Document(id=e23.., content: 'document', meta: {'block_size': 2, 'parent_id': '8dc..', 'children_ids': [], 'level': 2, 'source_id': '8dc..', 'page_number': 1, 'split_id': 1, 'split_idx_start': 12})]}
+# >> Document(id=39d.., content: 'simple test ', meta: {'block_size': 2, 'parent_id': '8dc..', 'children_ids': [], 'level': 2, 'source_id': '8dc..', 'page_number': 1, 'split_id': 0, 'split_idx_start': 10}),
+# >> Document(id=e23.., content: 'document', meta: {'block_size': 2, 'parent_id': '8dc..', 'children_ids': [], 'level': 2, 'source_id': '8dc..', 'page_number': 1, 'split_id': 1, 'split_idx_start': 22})]}
 ```
 
 #### __init__
@@ -837,11 +854,13 @@ Deserialize this component from a dictionary.
 Split documents at ATX-style Markdown headers (#), with optional secondary splitting.
 
 Headers may be indented by up to three spaces, following CommonMark; lines indented further are content.
+Header prefixes may be followed by spaces or tabs before the header text.
+Heading-like lines inside fenced code blocks and HTML comment blocks stay in the surrounding content.
 
 This component processes text documents by:
 
 - Splitting them into chunks at Markdown headers (e.g., '#', '##', etc.), preserving header hierarchy as metadata.
-- Optionally applying a secondary split (by word, passage, period, or line) to each chunk
+- Optionally applying a secondary split (by word, passage, period, line or token) to each chunk
   (using haystack's DocumentSplitter).
 - Preserving and propagating metadata such as parent headers, page numbers, and split IDs.
 
@@ -853,11 +872,14 @@ __init__(
     page_break_character: str = "\x0c",
     keep_headers: bool = True,
     header_split_levels: list[int] | None = None,
-    secondary_split: Literal["word", "passage", "period", "line"] | None = None,
+    secondary_split: (
+        Literal["word", "passage", "period", "line", "token"] | None
+    ) = None,
     split_length: int = 200,
     split_overlap: int = 0,
     split_threshold: int = 0,
-    skip_empty_documents: bool = True
+    skip_empty_documents: bool = True,
+    tokenizer_encoding: str = "o200k_base"
 ) -> None
 ```
 
@@ -871,8 +893,10 @@ Initialize the MarkdownHeaderSplitter.
 - **header_split_levels** (<code>list\[int\] | None</code>) – List of header levels (1–6) to split on. For example, `[1, 2]` splits only
   on `#` and `##` headers, merging content under deeper headers into the preceding chunk. Defaults to
   all levels `[1, 2, 3, 4, 5, 6]`.
-- **secondary_split** (<code>Literal['word', 'passage', 'period', 'line'] | None</code>) – Optional secondary split condition after header splitting.
-  Options are None, "word", "passage", "period", "line". Defaults to None.
+- **secondary_split** (<code>Literal['word', 'passage', 'period', 'line', 'token'] | None</code>) – Optional secondary split condition after header splitting.
+  Options are None, "word", "passage", "period", "line", "token". Defaults to None.
+  `token` splits by token count using tiktoken (requires `pip install tiktoken`), so that each chunk fits
+  the token limit of an embedding model or LLM.
 - **split_length** (<code>int</code>) – The maximum number of units in each split when using secondary splitting. Defaults to 200.
 - **split_overlap** (<code>int</code>) – The number of overlapping units for each split when using secondary splitting.
   Defaults to 0.
@@ -880,6 +904,8 @@ Initialize the MarkdownHeaderSplitter.
 - **skip_empty_documents** (<code>bool</code>) – Choose whether to skip documents with empty content. Default is True.
   Set to False when downstream components in the Pipeline (like LLMDocumentContentExtractor) can extract text
   from non-textual documents.
+- **tokenizer_encoding** (<code>str</code>) – The tiktoken encoding to use when `secondary_split="token"`. Defaults to
+  `"o200k_base"` (current OpenAI models). Only used when `secondary_split="token"`.
 
 #### warm_up
 
@@ -888,6 +914,8 @@ warm_up() -> None
 ```
 
 Warm up the MarkdownHeaderSplitter.
+
+Loads the tiktoken encoding when `secondary_split="token"`.
 
 #### run
 
@@ -909,6 +937,8 @@ Run the markdown header splitter with optional secondary splitting.
   - A metadata field `page_number` with the page the chunk starts on, counting
     `page_break_character` occurrences in the original document.
   - A metadata field `split_id` to identify the split chunk index within its parent document.
+  - A metadata field `split_idx_start`, when `secondary_split` is enabled, with the
+    character offset where the chunk starts in the original document.
   - All other metadata copied from the original document.
 
 **Raises:**
@@ -932,7 +962,7 @@ Each separator is applied to the text, it then checks each of the resulting chun
 are within the split_length, for the ones that are larger than the split_length, it applies the next separator in the
 list to the remaining text.
 
-This is done until all chunks are smaller than the split_length parameter.
+When the separators are exhausted, the splitter cuts the remaining text using the configured split unit.
 
 Example:
 
@@ -975,13 +1005,14 @@ Initializes a RecursiveDocumentSplitter.
 
 **Parameters:**
 
-- **split_length** (<code>int</code>) – The maximum length of each chunk by default in words, but can be in characters or tokens.
-  See the `split_units` parameter.
+- **split_length** (<code>int</code>) – The maximum length of each chunk, in units specified by `split_unit`.
 - **split_overlap** (<code>int</code>) – The number of overlapping units (words, characters, or tokens, per
   `split_unit`) between consecutive chunks.
 - **split_unit** (<code>Literal['word', 'char', 'token']</code>) – The unit of the split_length parameter. It can be either "word", "char", or "token".
   If "token" is selected, the text will be split into tokens using tiktoken (see `tokenizer_encoding`).
-  Special-token strings in document content are encoded as ordinary text.
+  Special-token strings are encoded as ordinary text. Token cuts never split a character, so a chunk only
+  exceeds `split_length` when a single character, or the overlap plus one new character, does not fit. An
+  overlap can contain fewer tokens than `split_overlap` when its start falls inside a character.
 - **separators** (<code>list\[str\] | None</code>) – An optional list of separator strings to use for splitting the text. The string
   separators will be treated as regular expressions unless the separator is "sentence", in that case the
   text will be split into sentences using a custom sentence tokenizer based on NLTK.
@@ -1074,6 +1105,8 @@ Initializes the TextCleaner component.
 **Parameters:**
 
 - **remove_regexps** (<code>list\[str\] | None</code>) – A list of regex patterns to remove matching substrings from the text.
+  The patterns are applied one after another, in list order, and match case-insensitively.
+  To match a part of a pattern case-sensitively, use an inline flag group such as `(?-i:[A-Z]+)`.
 - **convert_to_lowercase** (<code>bool</code>) – If `True`, converts all characters to lowercase.
 - **remove_punctuation** (<code>bool</code>) – If `True`, removes punctuation from the text.
 - **remove_numbers** (<code>bool</code>) – If `True`, removes numerical digits from the text.

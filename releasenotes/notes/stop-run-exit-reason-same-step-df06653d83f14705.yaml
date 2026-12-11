@@ -1,0 +1,9 @@
+---
+fixes:
+  - |
+    When a ``before_tool`` or ``after_tool`` hook sets ``stop_run``, the Agent now reports that reason as
+    ``exit_reason`` even if the same step also called an exit-condition tool or used up ``max_agent_steps``.
+    Before, the tool name or ``"max_agent_steps"`` was reported instead, so guardrail hooks such as
+    ``PresidioPIIHook`` could stop a run without the caller seeing why, and ``BackupAnswerHook`` could write a
+    backup answer for a run a guardrail had stopped. As with a stop requested before an LLM call, ``on_exit``
+    hooks don't run in that step.

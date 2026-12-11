@@ -1022,3 +1022,40 @@ html[data-theme='dark'] .navbar-version-badge-dropdown:hover > a::after {
   white-space: nowrap;
   border: 0;
 }
+
+/* Announcement bar (Haystack Wrapped) */
+div[class^='announcementBar_'] {
+  --site-announcement-bar-height: 40px;
+  font-size: 0.9rem;
+}
+
+div[class^='announcementBar_'] a {
+  color: #fff;
+  font-weight: 800;
+  text-decoration: underline;
+}
+
+.wrapped-banner__arrow {
+  display: inline-block;
+  animation: wrapped-banner-nudge 1.4s ease-in-out infinite;
+}
+
+.wrapped-banner__link:hover .wrapped-banner__arrow {
+  animation-duration: 0.7s;
+}
+
+@keyframes wrapped-banner-nudge {
+  0%, 100% { transform: translateX(0); }
+  50% { transform: translateX(5px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wrapped-banner__arrow {
+    animation: none;
+  }
+}
+
+.wrapped-banner__icon {
+  vertical-align: -3px;
+  margin-right: 0.5rem;
+}

@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import re
+from typing import Literal
 from unittest.mock import Mock
 
 import pytest
@@ -216,24 +217,33 @@ class TestSplittingByFunctionOrCharacterRegex:
         assert docs[2].meta["split_id"] == 2
         assert docs[2].meta["split_idx_start"] == text.index(docs[2].content)
 
-    def test_split_by_passage(self):
+    @pytest.mark.parametrize("delimiter", ["\n\n", "\r\n\r\n"], ids=["lf", "crlf"])
+    def test_split_by_passage(self, delimiter):
         splitter = DocumentSplitter(split_by="passage", split_length=1)
-        text = (
-            "This is a text with some words. There is a second sentence.\n\nAnd there is a third sentence.\n\n "
-            "And another passage."
-        )
-        result = splitter.run(documents=[Document(content=text)])
-        docs = result["documents"]
-        assert len(docs) == 3
-        assert docs[0].content == "This is a text with some words. There is a second sentence.\n\n"
-        assert docs[0].meta["split_id"] == 0
-        assert docs[0].meta["split_idx_start"] == text.index(docs[0].content)
-        assert docs[1].content == "And there is a third sentence.\n\n"
-        assert docs[1].meta["split_id"] == 1
-        assert docs[1].meta["split_idx_start"] == text.index(docs[1].content)
-        assert docs[2].content == " And another passage."
-        assert docs[2].meta["split_id"] == 2
-        assert docs[2].meta["split_idx_start"] == text.index(docs[2].content)
+        text = delimiter.join(["First passage.", "Second passage.", " Third passage."])
+        docs = splitter.run(documents=[Document(content=text)])["documents"]
+        assert [doc.content for doc in docs] == [
+            f"First passage.{delimiter}",
+            f"Second passage.{delimiter}",
+            " Third passage.",
+        ]
+        assert [doc.meta["split_id"] for doc in docs] == [0, 1, 2]
+        assert [doc.meta["split_idx_start"] for doc in docs] == [
+            0,
+            text.index("Second passage."),
+            text.index(" Third passage."),
+        ]
+
+    def test_split_by_passage_mixed_line_endings(self):
+        splitter = DocumentSplitter(split_by="passage", split_length=1, split_overlap=0)
+        text = "one\r\n\ntwo\n\r\nthree\r\n\r\nfour"
+        docs = splitter.run(documents=[Document(content=text)])["documents"]
+        assert [doc.content for doc in docs] == ["one\r\n\n", "two\n\r\n", "three\r\n\r\n", "four"]
+        assert [doc.meta["split_idx_start"] for doc in docs] == [0, 6, 12, 21]
+        for doc in docs:
+            assert doc.content is not None
+            start = doc.meta["split_idx_start"]
+            assert text[start : start + len(doc.content)] == doc.content
 
     def test_split_by_page(self):
         splitter = DocumentSplitter(split_by="page", split_length=1)
@@ -732,7 +742,7 @@ class TestSplittingNLTKSentenceSplitter:
     )
     def test_number_of_sentences_to_keep(self, sentences: list[str], expected_num_sentences: int) -> None:
         num_sentences = DocumentSplitter._number_of_sentences_to_keep(
-            sentences=sentences, split_length=5, split_overlap=2
+            sentences=sentences, split_overlap=2, overlap_word_budget=5
         )
         assert num_sentences == expected_num_sentences
 
@@ -743,9 +753,37 @@ class TestSplittingNLTKSentenceSplitter:
             " The moon was full.",
         ]
         num_sentences = DocumentSplitter._number_of_sentences_to_keep(
-            sentences=sentences, split_length=5, split_overlap=0
+            sentences=sentences, split_overlap=0, overlap_word_budget=5
         )
         assert num_sentences == 0
+
+    def test_sentence_overlap_stops_when_word_count_is_exact(self) -> None:
+        # The last sentence is already exactly split_overlap words, so the sentence before it is not kept.
+        text = "Alpha beta. Gamma delta. Epsilon zeta. Eta theta."
+        splitter = DocumentSplitter(split_by="word", split_length=6, split_overlap=2, respect_sentence_boundary=True)
+        documents = splitter.run(documents=[Document(content=text)])["documents"]
+        assert [doc.content for doc in documents] == [
+            "Alpha beta. Gamma delta. Epsilon zeta. ",
+            "Epsilon zeta. Eta theta.",
+        ]
+
+    @pytest.mark.parametrize(
+        "next_sentence, expected_second_chunk",
+        [
+            pytest.param("Night falls.", "Go. Cold rain. Night falls.", id="full-overlap"),
+            pytest.param("Night falls quickly.", "Cold rain. Night falls quickly.", id="reduced-overlap"),
+            pytest.param("We walk into the woods.", "We walk into the woods.", id="no-overlap"),
+            pytest.param(
+                "We walk into the woods together.", "We walk into the woods together.", id="long-sentence-kept-whole"
+            ),
+        ],
+    )
+    def test_sentence_overlap_respects_split_length(self, next_sentence: str, expected_second_chunk: str) -> None:
+        first_chunk = "Blue sky. Go. Cold rain. "
+        text = first_chunk + next_sentence
+        splitter = DocumentSplitter(split_by="word", split_length=5, split_overlap=3, respect_sentence_boundary=True)
+        documents = splitter.run(documents=[Document(content=text)])["documents"]
+        assert [doc.content for doc in documents] == [first_chunk, expected_second_chunk]
 
     def test_run_split_by_sentence_1(self) -> None:
         document_splitter = DocumentSplitter(
@@ -888,6 +926,14 @@ class TestSplittingNLTKSentenceSplitter:
             assert text[start : start + len(document.content)] == document.content
             rebuilt += document.content
         assert rebuilt == text
+
+    @pytest.mark.parametrize("split_by", ["sentence", "word"])
+    def test_run_keeps_trailing_whitespace_on_last_chunk(self, split_by: Literal["sentence", "word"]) -> None:
+        splitter = DocumentSplitter(split_by=split_by, split_length=1, respect_sentence_boundary=split_by == "word")
+
+        documents = splitter.run(documents=[Document(content="One. Two.\n\n")])["documents"]
+
+        assert [doc.content for doc in documents] == ["One. ", "Two.\n\n"]
 
     def test_run_split_by_word_respect_sentence_boundary(self) -> None:
         document_splitter = DocumentSplitter(

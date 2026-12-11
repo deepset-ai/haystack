@@ -5,11 +5,13 @@
 import json
 import logging
 from dataclasses import replace
+from datetime import datetime
 from typing import Any
 
+import pydantic
 import pytest
 
-from haystack import component
+from haystack import Document, component
 from haystack.components.joiners import BranchJoiner, ListJoiner
 from haystack.components.routers import ConditionalRouter
 from haystack.components.routers.conditional_router import Route
@@ -28,6 +30,19 @@ from haystack.dataclasses import ChatMessage
 from haystack.dataclasses.breakpoints import INTERNAL_INPUTS_FORMAT, Breakpoint, PipelineSnapshot, PipelineState
 from haystack.utils import _deserialize_value_with_schema
 from haystack.utils.base_serialization import _serialize_value_with_schema
+
+
+class _Event(pydantic.BaseModel):
+    happened_at: datetime
+
+
+class _JsonSnapshotModel(pydantic.BaseModel):
+    value: pydantic.Json[list[int]]
+
+
+class _NestedJsonSnapshotModel(pydantic.BaseModel):
+    value: _JsonSnapshotModel
+
 
 _EMPTY_OBJECT_PAYLOAD = {"serialization_schema": {"type": "object", "properties": {}}, "serialized_data": {}}
 
@@ -152,11 +167,109 @@ def test_breakpoint_saves_intermediate_outputs(tmp_path, monkeypatch):
     assert loaded_snapshot.break_point.visit_count == 0
 
 
+def test_resume_from_snapshot_file_preserves_non_string_dict_keys(tmp_path, monkeypatch):
+    monkeypatch.setenv(HAYSTACK_PIPELINE_SNAPSHOT_SAVE_ENABLED, "true")
+
+    @component
+    class Src:
+        @component.output_types(v=dict[int, str])
+        def run(self) -> dict[str, dict[int, str]]:
+            return {"v": {1: "a", 2: "b"}}
+
+    @component
+    class Sink:
+        @component.output_types(v=dict[int, str])
+        def run(self, v: dict[int, str]) -> dict[str, dict[int, str]]:
+            return {"v": v}
+
+    pipeline = Pipeline()
+    pipeline.add_component("src", Src())
+    pipeline.add_component("sink", Sink())
+    pipeline.connect("src.v", "sink.v")
+
+    break_point = Breakpoint(component_name="sink", visit_count=0, snapshot_file_path=str(tmp_path))
+    with pytest.raises(BreakpointException):
+        pipeline.run(data={}, break_point=break_point)
+
+    # The snapshot goes through a real JSON file, where json.dump would stringify the int keys
+    # of the dict produced by "src" (the in-memory snapshot in the exception keeps them by
+    # accident). Resuming from the file must return the same result as a run without breakpoint.
+    snapshot_files = list(tmp_path.glob("sink_*.json"))
+    assert len(snapshot_files) == 1
+
+    resumed = pipeline.run(data={}, pipeline_snapshot=load_pipeline_snapshot(snapshot_files[0]))
+    assert resumed == {"sink": {"v": {1: "a", 2: "b"}}}
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        _JsonSnapshotModel.model_validate({"value": "[1,2]"}),
+        _NestedJsonSnapshotModel(value=_JsonSnapshotModel.model_validate({"value": "[1,2]"})),
+        _Event(happened_at=datetime(2024, 1, 2, 3, 4, 5)),
+    ],
+    ids=["json-field", "nested-json-field", "datetime-field"],
+)
+def test_resume_from_snapshot_file_preserves_pydantic_models(value, tmp_path, monkeypatch):
+    monkeypatch.setenv(HAYSTACK_PIPELINE_SNAPSHOT_SAVE_ENABLED, "true")
+
+    @component
+    class EchoModel:
+        @component.output_types(value=pydantic.BaseModel)
+        def run(self, value: pydantic.BaseModel) -> dict[str, pydantic.BaseModel]:
+            return {"value": value}
+
+    pipeline = Pipeline()
+    pipeline.add_component("echo", EchoModel())
+    expected = pipeline.run(data={"echo": {"value": value}})
+    with pytest.raises(BreakpointException, match="echo"):
+        pipeline.run(
+            data={"echo": {"value": value}},
+            break_point=Breakpoint(component_name="echo", snapshot_file_path=str(tmp_path)),
+        )
+    snapshot_files = list(tmp_path.glob("echo_*.json"))
+    assert len(snapshot_files) == 1
+    resumed = pipeline.run(data={}, pipeline_snapshot=load_pipeline_snapshot(snapshot_files[0]))
+    assert resumed == expected
+    assert type(resumed["echo"]["value"]) is type(value)
+
+
 @component
 class _AppendingComponent:
     @component.output_types(result=str)
     def run(self, input_value: str) -> dict[str, str]:
         return {"result": f"{input_value}_processed"}
+
+
+@component
+class _QueryRetriever:
+    @component.output_types(documents=list[Document])
+    def run(self, query: str) -> dict[str, list[Document]]:
+        return {"documents": [Document(content=f"retrieved for: {query}")]}
+
+
+@component
+class _DocumentRanker:
+    @component.output_types(documents=list[Document])
+    def run(self, documents: list[Document]) -> dict[str, list[Document]]:
+        return {"documents": documents}
+
+
+def _retriever_ranker_pipeline() -> Pipeline:
+    """A list socket that receives both a user value and the output of a connected retriever."""
+    pipeline = Pipeline()
+    pipeline.add_component("retriever", _QueryRetriever())
+    pipeline.add_component("ranker", _DocumentRanker())
+    pipeline.connect("retriever.documents", "ranker.documents")
+    return pipeline
+
+
+def _retriever_ranker_data() -> dict[str, Any]:
+    return {"retriever": {"query": "capital of France"}, "ranker": {"documents": [Document(content="user document")]}}
+
+
+def _ranked_contents(result: dict[str, Any]) -> list[str]:
+    return [document.content for document in result["ranker"]["documents"]]
 
 
 @component
@@ -188,6 +301,23 @@ def _looping_pipeline() -> Pipeline:
     pipeline.connect("joiner.value", "counter.value")
     pipeline.connect("counter.retry", "joiner.value")
     return pipeline
+
+
+class TestResumeListInputWithAConnection:
+    @pytest.mark.parametrize("breakpoint_component", ["retriever", "ranker"])
+    def test_resume_keeps_the_external_value_and_the_connected_value(self, breakpoint_component):
+        expected = ["user document", "retrieved for: capital of France"]
+
+        with pytest.raises(BreakpointException) as exc_info:
+            _retriever_ranker_pipeline().run(
+                data=_retriever_ranker_data(), break_point=Breakpoint(component_name=breakpoint_component)
+            )
+        snapshot = exc_info.value.pipeline_snapshot
+        assert snapshot is not None
+        snapshot = PipelineSnapshot.from_dict(snapshot.to_dict())
+
+        result = _retriever_ranker_pipeline().run(data={}, pipeline_snapshot=snapshot)
+        assert _ranked_contents(result) == expected
 
 
 class TestResumeFromPipelineSnapshot:

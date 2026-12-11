@@ -285,6 +285,25 @@ class TestOrderingAndLineRanges:
         assert [(chunk.meta["start_line"], chunk.meta["end_line"]) for chunk in chunks] == [(2, 3), (5, 6)]
         assert "".join(content or "" for content in contents) == source
 
+    @pytest.mark.parametrize(
+        "source",
+        [
+            "def first():\n    return 1\nx = 1; y = 2\n",
+            "import os\nx = 1; y = 2\ndef first():\n    return 1\n",
+            "x = 1; y = dict(\n    a=1,\n)\ndef first():\n    return 1\n",
+            "import os; from json import (\n    dumps,\n)\nx = 1\n",
+        ],
+    )
+    def test_statements_sharing_a_line_stay_in_one_chunk(self, source):
+        splitter = PythonCodeSplitter(min_effective_lines=1, max_effective_lines=1, preserve_class_definition=False)
+        chunks = splitter.run(documents=[Document(content=source)])["documents"]
+
+        assert all(chunk.content for chunk in chunks)
+        assert "".join(chunk.content or "" for chunk in chunks) == source
+        lines = source.splitlines(keepends=True)
+        for chunk in chunks:
+            assert chunk.content == "".join(lines[chunk.meta["start_line"] - 1 : chunk.meta["end_line"]])
+
 
 class TestFileNamePropagation:
     def test_file_name_propagated_to_all_chunks(self, simple_module_source):
@@ -777,6 +796,29 @@ class TestDocstringStripping:
         for chunk in result["documents"]:
             ast.parse(chunk.content or "")
 
+    @pytest.mark.parametrize(
+        "source",
+        [
+            'def f():\n    """Docs."""; return 5\n',
+            'def f():\n    """Docs\n    more."""; x = 1\n    return x\n',
+            'class A:\n    """Docs."""; y = 2\n',
+        ],
+    )
+    def test_strip_docstrings_keeps_docstring_sharing_a_line_with_code(self, source):
+        splitter = PythonCodeSplitter(min_effective_lines=1, max_effective_lines=10, strip_docstrings=True)
+        result = splitter.run(documents=[Document(content=source)])
+
+        assert "".join(chunk.content or "" for chunk in result["documents"]) == source
+        assert all(not chunk.meta.get("docstrings") for chunk in result["documents"])
+
+    def test_strip_docstrings_still_strips_docstring_followed_by_comment(self):
+        source = 'def f():\n    """Docs."""  # noqa: D400\n    return 5\n'
+        splitter = PythonCodeSplitter(min_effective_lines=1, max_effective_lines=10, strip_docstrings=True)
+        result = splitter.run(documents=[Document(content=source)])
+
+        assert [chunk.content for chunk in result["documents"]] == ["def f():\n    return 5\n"]
+        assert result["documents"][0].meta["docstrings"] == ["Docs."]
+
 
 class TestTopLevelStatements:
     @pytest.fixture
@@ -897,6 +939,30 @@ class TestOversizedFallback:
         for chunk in secondary:
             assert chunk.meta["start_line"] >= 1
             assert chunk.meta["end_line"] <= oversized_function_source.count("\n") + 1
+
+    def test_secondary_split_pieces_report_their_own_line_range(self):
+        body = "".join(f"    value_{i} = compute_something_long({i}, factor={i * 3})\n" for i in range(30))
+        source = "import os\n\n# helper\n\ndef big():\n" + body + "\n\ndef small():\n    return 1\n"
+        splitter = PythonCodeSplitter(
+            min_effective_lines=1, max_effective_lines=5, secondary_split_length=8, secondary_split_overlap=2
+        )
+        result = splitter.run(documents=[Document(content=source)])
+        secondary = [c for c in result["documents"] if c.meta.get("secondary_split")]
+        assert len(secondary) > 1
+
+        lines = source.splitlines(keepends=True)
+        for chunk in secondary:
+            start, end = chunk.meta["start_line"], chunk.meta["end_line"]
+            assert 5 <= start <= end <= 35
+            # The lines the metadata points at are the code in the chunk.
+            assert chunk.content is not None
+            assert chunk.content.strip().endswith("".join(lines[start - 1 : end]).strip())
+
+        starts = [c.meta["start_line"] for c in secondary]
+        assert starts[0] == 5
+        assert starts == sorted(starts)
+        assert len(set(starts)) == len(starts)
+        assert secondary[-1].meta["end_line"] == 35
 
     def test_small_function_does_not_trigger_secondary(self, simple_module_source):
         splitter = PythonCodeSplitter(min_effective_lines=2, max_effective_lines=50, oversized_factor=3)

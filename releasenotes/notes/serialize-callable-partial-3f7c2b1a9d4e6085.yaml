@@ -1,0 +1,5 @@
+fixes:
+  - |
+    ``serialize_callable`` now raises a clear ``SerializationError`` for
+    ``functools.partial`` callables instead of leaking a bare ``AttributeError``
+    when a pipeline or component init parameter holds a partial function.

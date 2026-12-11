@@ -46,7 +46,8 @@ class PythonCodeSplitter:
     A function whose effective length exceeds ``oversized_factor * max_effective_lines``
     is the only case where chunks may overlap: it is broken down with a line-based
     secondary split (:class:`DocumentSplitter`, ``split_by="line"``) and the resulting
-    pieces carry ``secondary_split=True`` along with the originating function's metadata.
+    pieces carry ``secondary_split=True`` along with the originating function's metadata,
+    with ``start_line`` and ``end_line`` narrowed to the lines each piece covers.
     The primary split never adds overlap.
 
     Per-chunk metadata: ``source_id``, ``split_id``, ``start_line``, ``end_line``,
@@ -157,6 +158,11 @@ class PythonCodeSplitter:
         return self._effective_lines(unit.source) > self.oversized_factor * self.max_effective_lines
 
     @staticmethod
+    def _count_lines(text: str) -> int:
+        """Count lines in `text` the way `ast` does (only \\n, \\r\\n and \\r end a line)."""
+        return len(io.StringIO(text, newline="").readlines())
+
+    @staticmethod
     def _slice_lines(source_lines: list[str], start: int, end: int) -> str:
         """Slice ``source_lines`` between the 1-indexed ``start`` and ``end`` (inclusive)."""
         start = max(start, 1)
@@ -196,6 +202,12 @@ class PythonCodeSplitter:
         ds_start = first.lineno
         ds_end = first.end_lineno or first.lineno
         if ds_start <= node.lineno or ds_end > unit_end:
+            return self._slice_lines(source_lines, unit_start, unit_end), None
+
+        # Stripping removes whole lines, so also skip it when the next statement
+        # starts on the docstring's last line (``"""Docs."""; return 5``); otherwise
+        # that statement would be silently dropped.
+        if len(body) > 1 and body[1].lineno == ds_end:
             return self._slice_lines(source_lines, unit_start, unit_end), None
 
         before = source_lines[unit_start - 1 : ds_start - 1]
@@ -322,7 +334,7 @@ class PythonCodeSplitter:
 
         return class_end + 1
 
-    def _extract_units(self, source: str) -> list[_CodeUnit]:
+    def _extract_units(self, source: str) -> list[_CodeUnit]:  # noqa: PLR0915
         """Parse ``source`` and produce the ordered list of syntactic split units."""
         tree = ast.parse(source)
         # Match ast line numbers: split only on \n / \r\n / \r, not form feed etc.
@@ -337,6 +349,16 @@ class PythonCodeSplitter:
 
         while node_idx < node_count:
             node = body[node_idx]
+
+            # Statement sharing a line with the previous unit (`x = 1; y = 2`): the previous unit absorbs it.
+            if node.lineno < cursor:
+                end = node.end_lineno or node.lineno
+                if end >= cursor:
+                    units[-1].source += self._slice_lines(source_lines, cursor, end)
+                    units[-1].end_line = end
+                    cursor = end + 1
+                node_idx += 1
+                continue
 
             # Module docstring (only valid as the very first statement).
             if (
@@ -562,14 +584,26 @@ class PythonCodeSplitter:
         intermediate = splitter.run(documents=[Document(content=unit.source)])["documents"]
 
         base_meta = self._build_chunk_meta([unit], parent_doc)
+        # The unit source ends at ``unit.end_line`` but may start earlier (blank lines and comments
+        # before the definition). Map each piece back to the physical lines it covers. When the
+        # docstring was stripped, the source no longer lines up with the file, so keep the unit range.
+        source_first_line = unit.end_line - self._count_lines(unit.source) + 1
         results: list[Document] = []
         for idx, piece in enumerate(intermediate):
             meta = deepcopy(base_meta)
+            piece_content = piece.content or ""
+            piece_offset = piece.meta.get("split_idx_start")
+            if unit.docstring is None and piece_offset is not None and piece_content:
+                piece_start = source_first_line + self._count_lines(unit.source[:piece_offset])
+                piece_end = piece_start + self._count_lines(piece_content) - 1
+                # The clamp trims leading blank lines and comments to match primary chunks.
+                meta["start_line"] = min(max(piece_start, unit.start_line), unit.end_line)
+                meta["end_line"] = max(min(piece_end, unit.end_line), meta["start_line"])
             meta["secondary_split"] = True
             meta["secondary_split_index"] = idx
             meta["secondary_split_total"] = len(intermediate)
             meta["qualified_name"] = qualified_name
-            results.append(Document(content=piece.content or "", meta=meta))
+            results.append(Document(content=piece_content, meta=meta))
 
         return results
 
