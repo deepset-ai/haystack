@@ -55,6 +55,7 @@
 | haystack/components/embedders/types/protocol.py                            |        6 |        0 |    100% |           |
 | haystack/components/evaluators/\_\_init\_\_.py                             |        5 |        0 |    100% |           |
 | haystack/components/evaluators/answer\_exact\_match.py                     |       17 |        0 |    100% |           |
+| haystack/components/evaluators/answer\_f1.py                               |       38 |        0 |    100% |           |
 | haystack/components/evaluators/context\_relevance.py                       |       55 |        0 |    100% |           |
 | haystack/components/evaluators/document\_map.py                            |       64 |        4 |     94% |87, 90-94, 160 |
 | haystack/components/evaluators/document\_mrr.py                            |       57 |        4 |     93% |83, 86-90, 150 |
@@ -280,7 +281,7 @@
 | haystack/utils/type\_serialization.py                                      |      144 |        6 |     96% |106, 108, 260-261, 269, 285 |
 | haystack/utils/url\_validation.py                                          |        4 |        0 |    100% |           |
 | haystack/version.py                                                        |        5 |        2 |     60% |      9-10 |
-| **TOTAL**                                                                  | **19313** |  **582** | **97%** |           |
+| **TOTAL**                                                                  | **19351** |  **582** | **97%** |           |
 
 
 ## Setup coverage badge
