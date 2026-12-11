@@ -507,6 +507,358 @@ Asynchronously embed a string into a token-level multivector.
 - <code>TypeError</code> – `text` is not a string.
 - <code>httpx.HTTPError</code> – A request fails.
 
+## haystack_integrations.components.embedders.vllm.sparse_document_embedder
+
+### VLLMSparseDocumentEmbedder
+
+A component for computing sparse Document embeddings using models served with [vLLM](https://docs.vllm.ai/).
+
+The sparse embedding of each Document is stored in the `sparse_embedding` field of the Document.
+It expects a vLLM server to be running and accessible at the `api_base_url` parameter and uses the
+OpenAI-compatible Embeddings API exposed by vLLM.
+The model must be a SPLADE model served with vLLM's `BertSpladeSparseEmbeddingModel` architecture, which returns
+one weight per vocabulary token. The component keeps the nonzero weights as a `SparseEmbedding`.
+
+### Starting the vLLM server
+
+Before using this component, start a vLLM server with a SPLADE model:
+
+```bash
+vllm serve prithivida/Splade_PP_en_v1 --runner pooling \
+    --hf-overrides '{"architectures": ["BertSpladeSparseEmbeddingModel"]}'
+```
+
+For details on server options, see the [vLLM CLI docs](https://docs.vllm.ai/en/stable/cli/serve/).
+
+### Usage example
+
+```python
+from haystack import Document
+from haystack_integrations.components.embedders.vllm import VLLMSparseDocumentEmbedder
+
+doc = Document(content="I love pizza!")
+
+document_embedder = VLLMSparseDocumentEmbedder(model="prithivida/Splade_PP_en_v1")
+
+result = document_embedder.run([doc])
+print(result["documents"][0].sparse_embedding)
+
+# SparseEmbedding(indices=[...], values=[...])
+```
+
+### Usage example with vLLM-specific parameters
+
+Pass vLLM-specific parameters via the `extra_parameters` dictionary. They are forwarded as `extra_body`
+to the OpenAI-compatible endpoint.
+
+vLLM rejects texts longer than the model's context length, which is 512 tokens for BERT-based SPLADE models.
+Set `truncate_prompt_tokens` to truncate longer texts instead:
+
+```python
+document_embedder = VLLMSparseDocumentEmbedder(
+    model="prithivida/Splade_PP_en_v1",
+    extra_parameters={"truncate_prompt_tokens": 256},
+)
+```
+
+#### __init__
+
+```python
+__init__(
+    *,
+    model: str,
+    api_key: Secret | None = Secret.from_env_var("VLLM_API_KEY", strict=False),
+    api_base_url: str = "http://localhost:8000/v1",
+    prefix: str = "",
+    suffix: str = "",
+    batch_size: int = 32,
+    progress_bar: bool = True,
+    meta_fields_to_embed: list[str] | None = None,
+    embedding_separator: str = "\n",
+    timeout: float | None = None,
+    max_retries: int | None = None,
+    http_client_kwargs: dict[str, Any] | None = None,
+    raise_on_failure: bool = False,
+    extra_parameters: dict[str, Any] | None = None
+) -> None
+```
+
+Creates an instance of VLLMSparseDocumentEmbedder.
+
+**Parameters:**
+
+- **model** (<code>str</code>) – The name of the SPLADE model served by vLLM (e.g., "prithivida/Splade_PP_en_v1").
+- **api_key** (<code>Secret | None</code>) – The vLLM API key. Defaults to the `VLLM_API_KEY` environment variable.
+  Only required if the vLLM server was started with `--api-key`.
+- **api_base_url** (<code>str</code>) – The base URL of the vLLM server.
+- **prefix** (<code>str</code>) – A string to add at the beginning of each text.
+- **suffix** (<code>str</code>) – A string to add at the end of each text.
+- **batch_size** (<code>int</code>) – Number of documents to encode at once.
+- **progress_bar** (<code>bool</code>) – Whether to show a progress bar.
+- **meta_fields_to_embed** (<code>list\[str\] | None</code>) – List of meta fields to embed along with the document text.
+- **embedding_separator** (<code>str</code>) – Separator used to concatenate the meta fields to the document text.
+- **timeout** (<code>float | None</code>) – Timeout in seconds for vLLM client calls. If not set, the OpenAI client default applies.
+- **max_retries** (<code>int | None</code>) – Maximum number of retries for failed requests. If not set, the OpenAI client
+  default applies.
+- **http_client_kwargs** (<code>dict\[str, Any\] | None</code>) – A dictionary of keyword arguments to configure a custom `httpx.Client` or
+  `httpx.AsyncClient`. For more information, see the
+  [HTTPX documentation](https://www.python-httpx.org/api/#client).
+- **raise_on_failure** (<code>bool</code>) – Whether to raise an exception if the embedding request fails. If `False`,
+  the component logs the error and continues processing the remaining documents. Documents of a
+  failed batch are returned without a sparse embedding.
+- **extra_parameters** (<code>dict\[str, Any\] | None</code>) – Additional parameters forwarded as `extra_body` to the vLLM embeddings
+  endpoint. Use this to pass parameters not part of the standard OpenAI Embeddings API, such as
+  `truncate_prompt_tokens`. Leave `truncation_side` unset: with it, vLLM truncates after adding the
+  special tokens, and a SPLADE model returns weights unrelated to the text once the final `[SEP]`
+  token is cut off. See the
+  [vLLM Embeddings API docs](https://docs.vllm.ai/en/stable/models/pooling_models/embed/#openai-compatible-embeddings-api).
+
+#### warm_up
+
+```python
+warm_up() -> None
+```
+
+Create the synchronous OpenAI client.
+
+#### warm_up_async
+
+```python
+warm_up_async() -> None
+```
+
+Create the asynchronous OpenAI client.
+
+#### close
+
+```python
+close() -> None
+```
+
+Close the synchronous OpenAI client.
+
+#### close_async
+
+```python
+close_async() -> None
+```
+
+Close the asynchronous OpenAI client.
+
+#### run
+
+```python
+run(documents: list[Document]) -> dict[str, list[Document] | dict[str, Any]]
+```
+
+Compute sparse embeddings for a list of Documents.
+
+**Parameters:**
+
+- **documents** (<code>list\[Document\]</code>) – Documents to embed.
+
+**Returns:**
+
+- <code>dict\[str, list\[Document\] | dict\[str, Any\]\]</code> – A dictionary with:
+- `documents`: The input documents with their `sparse_embedding` field populated.
+- `meta`: Information about the usage of the model.
+
+**Raises:**
+
+- <code>TypeError</code> – `documents` is not a list of Documents.
+- <code>openai.APIError</code> – An embedding request fails and `raise_on_failure` is `True`.
+
+#### run_async
+
+```python
+run_async(
+    documents: list[Document],
+) -> dict[str, list[Document] | dict[str, Any]]
+```
+
+Asynchronously compute sparse embeddings for a list of Documents.
+
+**Parameters:**
+
+- **documents** (<code>list\[Document\]</code>) – Documents to embed.
+
+**Returns:**
+
+- <code>dict\[str, list\[Document\] | dict\[str, Any\]\]</code> – A dictionary with:
+- `documents`: The input documents with their `sparse_embedding` field populated.
+- `meta`: Information about the usage of the model.
+
+**Raises:**
+
+- <code>TypeError</code> – `documents` is not a list of Documents.
+- <code>openai.APIError</code> – An embedding request fails and `raise_on_failure` is `True`.
+
+## haystack_integrations.components.embedders.vllm.sparse_text_embedder
+
+### VLLMSparseTextEmbedder
+
+A component for computing sparse embeddings of strings using models served with [vLLM](https://docs.vllm.ai/).
+
+It expects a vLLM server to be running and accessible at the `api_base_url` parameter and uses the
+OpenAI-compatible Embeddings API exposed by vLLM.
+The model must be a SPLADE model served with vLLM's `BertSpladeSparseEmbeddingModel` architecture, which returns
+one weight per vocabulary token. The component keeps the nonzero weights as a `SparseEmbedding`.
+
+### Starting the vLLM server
+
+Before using this component, start a vLLM server with a SPLADE model:
+
+```bash
+vllm serve prithivida/Splade_PP_en_v1 --runner pooling \
+    --hf-overrides '{"architectures": ["BertSpladeSparseEmbeddingModel"]}'
+```
+
+For details on server options, see the [vLLM CLI docs](https://docs.vllm.ai/en/stable/cli/serve/).
+
+### Usage example
+
+```python
+from haystack_integrations.components.embedders.vllm import VLLMSparseTextEmbedder
+
+text_embedder = VLLMSparseTextEmbedder(model="prithivida/Splade_PP_en_v1")
+print(text_embedder.run("I love pizza!"))
+
+# {'sparse_embedding': SparseEmbedding(indices=[...], values=[...]), 'meta': {...}}
+```
+
+### Usage example with vLLM-specific parameters
+
+Pass vLLM-specific parameters via the `extra_parameters` dictionary. They are forwarded as `extra_body`
+to the OpenAI-compatible endpoint.
+
+vLLM rejects texts longer than the model's context length, which is 512 tokens for BERT-based SPLADE models.
+Set `truncate_prompt_tokens` to truncate longer texts instead:
+
+```python
+text_embedder = VLLMSparseTextEmbedder(
+    model="prithivida/Splade_PP_en_v1",
+    extra_parameters={"truncate_prompt_tokens": 256},
+)
+```
+
+#### __init__
+
+```python
+__init__(
+    *,
+    model: str,
+    api_key: Secret | None = Secret.from_env_var("VLLM_API_KEY", strict=False),
+    api_base_url: str = "http://localhost:8000/v1",
+    prefix: str = "",
+    suffix: str = "",
+    timeout: float | None = None,
+    max_retries: int | None = None,
+    http_client_kwargs: dict[str, Any] | None = None,
+    extra_parameters: dict[str, Any] | None = None
+) -> None
+```
+
+Creates an instance of VLLMSparseTextEmbedder.
+
+**Parameters:**
+
+- **model** (<code>str</code>) – The name of the SPLADE model served by vLLM (e.g., "prithivida/Splade_PP_en_v1").
+- **api_key** (<code>Secret | None</code>) – The vLLM API key. Defaults to the `VLLM_API_KEY` environment variable.
+  Only required if the vLLM server was started with `--api-key`.
+- **api_base_url** (<code>str</code>) – The base URL of the vLLM server.
+- **prefix** (<code>str</code>) – A string to add at the beginning of each text to embed.
+- **suffix** (<code>str</code>) – A string to add at the end of each text to embed.
+- **timeout** (<code>float | None</code>) – Timeout in seconds for vLLM client calls. If not set, the OpenAI client default applies.
+- **max_retries** (<code>int | None</code>) – Maximum number of retries for failed requests. If not set, the OpenAI client
+  default applies.
+- **http_client_kwargs** (<code>dict\[str, Any\] | None</code>) – A dictionary of keyword arguments to configure a custom `httpx.Client` or
+  `httpx.AsyncClient`. For more information, see the
+  [HTTPX documentation](https://www.python-httpx.org/api/#client).
+- **extra_parameters** (<code>dict\[str, Any\] | None</code>) – Additional parameters forwarded as `extra_body` to the vLLM embeddings
+  endpoint. Use this to pass parameters not part of the standard OpenAI Embeddings API, such as
+  `truncate_prompt_tokens`. Leave `truncation_side` unset: with it, vLLM truncates after adding the
+  special tokens, and a SPLADE model returns weights unrelated to the text once the final `[SEP]`
+  token is cut off. See the
+  [vLLM Embeddings API docs](https://docs.vllm.ai/en/stable/models/pooling_models/embed/#openai-compatible-embeddings-api).
+
+#### warm_up
+
+```python
+warm_up() -> None
+```
+
+Create the synchronous OpenAI client.
+
+#### warm_up_async
+
+```python
+warm_up_async() -> None
+```
+
+Create the asynchronous OpenAI client.
+
+#### close
+
+```python
+close() -> None
+```
+
+Close the synchronous OpenAI client.
+
+#### close_async
+
+```python
+close_async() -> None
+```
+
+Close the asynchronous OpenAI client.
+
+#### run
+
+```python
+run(text: str) -> dict[str, SparseEmbedding | dict[str, Any]]
+```
+
+Embed a single string into a sparse vector.
+
+**Parameters:**
+
+- **text** (<code>str</code>) – Text to embed.
+
+**Returns:**
+
+- <code>dict\[str, SparseEmbedding | dict\[str, Any\]\]</code> – A dictionary with:
+- `sparse_embedding`: The sparse embedding of the input text.
+- `meta`: Information about the usage of the model.
+
+**Raises:**
+
+- <code>TypeError</code> – `text` is not a string.
+- <code>openai.APIError</code> – The embedding request fails.
+
+#### run_async
+
+```python
+run_async(text: str) -> dict[str, SparseEmbedding | dict[str, Any]]
+```
+
+Asynchronously embed a single string into a sparse vector.
+
+**Parameters:**
+
+- **text** (<code>str</code>) – Text to embed.
+
+**Returns:**
+
+- <code>dict\[str, SparseEmbedding | dict\[str, Any\]\]</code> – A dictionary with:
+- `sparse_embedding`: The sparse embedding of the input text.
+- `meta`: Information about the usage of the model.
+
+**Raises:**
+
+- <code>TypeError</code> – `text` is not a string.
+- <code>openai.APIError</code> – The embedding request fails.
+
 ## haystack_integrations.components.embedders.vllm.text_embedder
 
 ### VLLMTextEmbedder

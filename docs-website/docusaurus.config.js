@@ -90,12 +90,12 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
           beforeDefaultRemarkPlugins: [require('./src/remark/versionedReferenceLinks')],
           versions: {
             current: {
-              label: '3.6-unstable',
+              label: '3.7-unstable',
               path: 'next',
               banner: 'unreleased',
             },
           },
-          lastVersion: '3.5',
+          lastVersion: '3.6',
         },
         theme: {
           customCss: require.resolve('./src/css/custom.css'),
@@ -146,12 +146,12 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
         exclude: ['**/_templates/**'],
         versions: {
           current: {
-            label: '3.6-unstable',
+            label: '3.7-unstable',
             path: 'next',
             banner: 'unreleased',
           },
         },
-        lastVersion: '3.5',
+        lastVersion: '3.6',
       },
     ],
     [
