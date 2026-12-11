@@ -162,7 +162,8 @@ Run the text generation model on the given list of ChatMessages.
   [llama.cpp documentation](https://llama-cpp-python.readthedocs.io/en/latest/api-reference/#llama_cpp.Llama.create_chat_completion).
 - **tools** (<code>ToolsType | None</code>) – A list of Tool and/or Toolset objects, or a single Toolset for which the model can prepare calls.
   Each tool should have a unique name. If set, it will override the `tools` parameter set during
-  component initialization.
+  component initialization. Pass an empty list to disable tools for this call; `None` uses the tools
+  set during component initialization.
 - **streaming_callback** (<code>StreamingCallbackT | None</code>) – A callback function that is called when a new token is received from the stream.
   If set, it will override the `streaming_callback` parameter set during component initialization.
 
@@ -199,7 +200,8 @@ only synchronous inference.
   [llama.cpp documentation](https://llama-cpp-python.readthedocs.io/en/latest/api-reference/#llama_cpp.Llama.create_chat_completion).
 - **tools** (<code>ToolsType | None</code>) – A list of Tool and/or Toolset objects, or a single Toolset for which the model can prepare calls.
   Each tool should have a unique name. If set, it will override the `tools` parameter set during
-  component initialization.
+  component initialization. Pass an empty list to disable tools for this call; `None` uses the tools
+  set during component initialization.
 - **streaming_callback** (<code>StreamingCallbackT | None</code>) – A callback function that is called when a new token is received from the stream.
   If set, it will override the `streaming_callback` parameter set during component initialization.
 
