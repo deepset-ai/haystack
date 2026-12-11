@@ -71,9 +71,8 @@ def test_run_normalizes_case_punctuation_articles_and_whitespace():
 
 def test_run_does_not_remove_articles_inside_words():
     evaluator = AnswerF1Evaluator()
-    result = evaluator.run(ground_truth_answers=["theme park"], predicted_answers=["theme park"])
-    assert result["individual_scores"] == [1.0]
-    assert evaluator._tokenize("theme an apple") == ["theme", "apple"]
+    result = evaluator.run(ground_truth_answers=["theme park"], predicted_answers=["me park"])
+    assert result["individual_scores"] == [0.5]
 
 
 def test_run_without_normalization():
