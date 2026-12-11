@@ -14,13 +14,13 @@ Embeds documents using Hugging Face APIs.
 
 Use it with the following Hugging Face APIs:
 
-- [Free Serverless Inference API](https://huggingface.co/inference-api)
-- [Paid Inference Endpoints](https://huggingface.co/inference-endpoints)
+- [Inference Providers](https://huggingface.co/docs/inference-providers/index)
+- [Inference Endpoints](https://huggingface.co/inference-endpoints)
 - [Self-hosted Text Embeddings Inference](https://github.com/huggingface/text-embeddings-inference)
 
 ### Usage examples
 
-#### With free serverless inference API
+#### With Inference Providers
 
 ```python
 from haystack_integrations.components.embedders.huggingface_api import HuggingFaceAPIDocumentEmbedder
@@ -39,7 +39,7 @@ print(result["documents"][0].embedding)
 # [0.017020374536514282, -0.023255806416273117, ...]
 ```
 
-#### With paid inference endpoints
+#### With Inference Endpoints
 
 ```python
 from haystack_integrations.components.embedders.huggingface_api import HuggingFaceAPIDocumentEmbedder
@@ -512,13 +512,13 @@ Embeds strings using Hugging Face APIs.
 
 Use it with the following Hugging Face APIs:
 
-- [Free Serverless Inference API](https://huggingface.co/inference-api)
-- [Paid Inference Endpoints](https://huggingface.co/inference-endpoints)
+- [Inference Providers](https://huggingface.co/docs/inference-providers/index)
+- [Inference Endpoints](https://huggingface.co/inference-endpoints)
 - [Self-hosted Text Embeddings Inference](https://github.com/huggingface/text-embeddings-inference)
 
 ### Usage examples
 
-#### With free serverless inference API
+#### With Inference Providers
 
 ```python
 from haystack_integrations.components.embedders.huggingface_api import HuggingFaceAPITextEmbedder
@@ -533,7 +533,7 @@ print(text_embedder.run("I love pizza!"))
 # {'embedding': [0.017020374536514282, -0.023255806416273117, ...],
 ```
 
-#### With paid inference endpoints
+#### With Inference Endpoints
 
 ```python
 from haystack_integrations.components.embedders.huggingface_api import HuggingFaceAPITextEmbedder
@@ -719,13 +719,13 @@ Completes chats using Hugging Face APIs.
 HuggingFaceAPIChatGenerator uses the [ChatMessage](https://docs.haystack.deepset.ai/docs/chatmessage)
 format for input and output. Use it to generate text with Hugging Face APIs:
 
-- [Serverless Inference API (Inference Providers)](https://huggingface.co/docs/inference-providers)
-- [Paid Inference Endpoints](https://huggingface.co/inference-endpoints)
+- [Inference Providers](https://huggingface.co/docs/inference-providers/index)
+- [Inference Endpoints](https://huggingface.co/inference-endpoints)
 - [Self-hosted Text Generation Inference](https://github.com/huggingface/text-generation-inference)
 
 ### Usage examples
 
-#### With the serverless inference API (Inference Providers) - free tier available
+#### With Inference Providers
 
 ```python
 from haystack_integrations.components.generators.huggingface_api import HuggingFaceAPIChatGenerator
@@ -741,15 +741,14 @@ api_type = HFGenerationAPIType.SERVERLESS_INFERENCE_API
 api_type = "serverless_inference_api" # this is equivalent to the above
 
 generator = HuggingFaceAPIChatGenerator(api_type=api_type,
-                                        api_params={"model": "Qwen/Qwen3.5-9B",
-                                                    "provider": "together"},
+                                        api_params={"model": "Qwen/Qwen3.5-9B"},
                                         token=Secret.from_token("<your-api-key>"))
 
 result = generator.run(messages)
 print(result)
 ```
 
-#### With the serverless inference API (Inference Providers) and text+image input
+#### With Inference Providers and text and image input
 
 ```python
 from haystack_integrations.components.generators.huggingface_api import HuggingFaceAPIChatGenerator
@@ -767,7 +766,6 @@ generator = HuggingFaceAPIChatGenerator(
     api_type=HFGenerationAPIType.SERVERLESS_INFERENCE_API,
     api_params={
         "model": "Qwen/Qwen3.5-9B",  # Vision Language Model
-        "provider": "together"
     },
     token=Secret.from_token("<your-api-key>")
 )
@@ -776,7 +774,7 @@ result = generator.run(messages)
 print(result)
 ```
 
-#### With paid inference endpoints
+#### With Inference Endpoints
 
 ```python
 from haystack_integrations.components.generators.huggingface_api import HuggingFaceAPIChatGenerator
@@ -815,7 +813,7 @@ print(result)
 ```python
 __init__(
     api_type: HFGenerationAPIType | str,
-    api_params: dict[str, str],
+    api_params: dict[str, Any],
     token: Secret | None = Secret.from_env_var(
         ["HF_API_TOKEN", "HF_TOKEN"], strict=False
     ),
@@ -823,6 +821,8 @@ __init__(
     stop_words: list[str] | None = None,
     streaming_callback: StreamingCallbackT | None = None,
     tools: ToolsType | None = None,
+    *,
+    timeout: float | None = None
 ) -> None
 ```
 
@@ -834,13 +834,15 @@ Initialize the HuggingFaceAPIChatGenerator instance.
 - `text_generation_inference`: See [TGI](https://github.com/huggingface/text-generation-inference).
 - `inference_endpoints`: See [Inference Endpoints](https://huggingface.co/inference-endpoints).
 - `serverless_inference_api`: See
-  [Serverless Inference API - Inference Providers](https://huggingface.co/docs/inference-providers).
-- **api_params** (<code>dict\[str, str\]</code>) – A dictionary with the following keys:
+  [Inference Providers](https://huggingface.co/docs/inference-providers/index).
+- **api_params** (<code>dict\[str, Any\]</code>) – A dictionary with the following keys:
 - `model`: Hugging Face model ID. Required when `api_type` is `SERVERLESS_INFERENCE_API`.
-- `provider`: Provider name. Recommended when `api_type` is `SERVERLESS_INFERENCE_API`.
+  A routing suffix such as `model:provider` or `model:fastest` is supported.
+- `provider`: Optional serverless provider name. Omit it or use `"auto"` for automatic routing.
 - `url`: URL of the inference endpoint. Required when `api_type` is `INFERENCE_ENDPOINTS` or
   `TEXT_GENERATION_INFERENCE`.
 - Other parameters specific to the chosen API type, such as `timeout`, `headers`, etc.
+- **timeout** (<code>float | None</code>) – Inference request timeout in seconds. `None` disables the timeout.
 - **token** (<code>Secret | None</code>) – The Hugging Face token to use as HTTP bearer authorization.
   Check your HF token in your [account settings](https://huggingface.co/settings/tokens).
 - **generation_kwargs** (<code>dict\[str, Any\] | None</code>) – A dictionary with keyword arguments to customize text generation.
