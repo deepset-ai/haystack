@@ -110,6 +110,17 @@ class TestDocumentCleaner:
             "This is a text with some words. There is a second sentence. And there is a third sentence.\f"
         )
 
+    @pytest.mark.parametrize("remove_empty_lines", [True, False])
+    def test_remove_whitespaces_crlf_matches_lf(self, remove_empty_lines):
+        lf_text = "Line one.\nLine two.  \n\nLine \n three.\n \nLine four.\f Line five.\n"
+        cleaner = DocumentCleaner(remove_empty_lines=remove_empty_lines)
+
+        lf_result = cleaner.run(documents=[Document(content=lf_text)])["documents"][0].content
+        crlf_result = cleaner.run(documents=[Document(content=lf_text.replace("\n", "\r\n"))])["documents"][0].content
+
+        assert "Line one.\nLine two." in lf_result
+        assert crlf_result == lf_result.replace("\n", "\r\n")
+
     def test_remove_substrings(self):
         cleaner = DocumentCleaner(remove_substrings=["This", "A", "words", "🪲"])
         result = cleaner.run(documents=[Document(content="This is a text with some words.\f🪲")])
