@@ -1,0 +1,247 @@
+---
+title: "A2ATool"
+id: a2atool
+slug: "/a2atool"
+description: "`A2ATool` sends messages to a remote agent over the A2A (Agent2Agent) protocol, so a Haystack Agent can delegate work to agents built with other frameworks or run by other teams."
+---
+
+# A2ATool
+
+`A2ATool` sends messages to a remote agent over the A2A (Agent2Agent) protocol, so a Haystack Agent can delegate work to agents built with other frameworks or run by other teams.
+
+<div className="key-value-table">
+
+|  |  |
+| --- | --- |
+| **Mandatory init variables** | `name`: The name of the tool<br />`url`: The base URL of the remote agent, or the URL of its Agent Card |
+| **API reference**            | [A2A](/reference/integrations-a2a)                                                                   |
+| **GitHub link**              | https://github.com/deepset-ai/haystack-core-integrations/tree/main/integrations/a2a         |
+| **Package name**             | `a2a-haystack` |
+
+</div>
+
+## Overview
+
+[A2A (Agent2Agent)](https://a2a-protocol.org) is an open protocol that lets agents talk to each other, whichever framework they are built with and whoever runs them. Each A2A agent publishes an Agent Card that describes what it can do, and other agents send it messages over HTTP.
+
+`A2ATool` wraps one remote A2A agent as a Haystack `Tool`. It loads the Agent Card in `warm_up()` or on the first call, and describes itself to the LLM with the card's description and skills, so the LLM knows when to call it. The `Agent` warms up its tools before a run.
+
+The LLM sees two parameters:
+
+- `message`: The message for the remote agent.
+- `task_id` (optional): The ID of a remote task that waits for an answer. A call without `task_id` starts a new request.
+
+When the remote agent needs more input, its task pauses and the LLM gets the question together with the `task_id` to answer it. The question can be answered in the same run or in a later one. To have the user answer instead of the LLM, pass an `input_handler`. See [Let the User Answer](#let-the-user-answer).
+
+To use several remote agents, use [`A2AToolset`](a2atoolset.mdx). To serve a Haystack pipeline or Agent over A2A, use [Hayhooks](https://deepset-ai.github.io/hayhooks/features/a2a-support/).
+
+### Parameters
+
+- `name` is _mandatory_ and specifies the name of the tool as the LLM sees it. It can contain letters, digits, `_` and `-`, up to 64 characters.
+- `url` is _mandatory_ and is the base URL of the remote agent, such as `https://agent.example.com`, or the full URL of its Agent Card, such as `https://agent.example.com/.well-known/agent-card.json`.
+- `description` is _optional_ and replaces the description the tool takes from the Agent Card.
+- `headers` is _optional_ and sets HTTP headers sent with every request, for example credentials. Use `Secret` for sensitive values. See [Authentication](#authentication).
+- `input_handler` is _optional_ and is a function that answers questions from the remote agent within the same call, for example by asking the user.
+- `connection_timeout` is _optional_ and sets the seconds allowed for connecting to the remote agent and loading its Agent Card. Defaults to `30.0`.
+- `invocation_timeout` is _optional_ and sets the seconds allowed for one exchange with the remote agent, from sending a message until the task finishes or asks a question. When the time runs out, the tool cancels the remote task. Time spent in `input_handler` is not counted. Defaults to `300.0`.
+- `eager_connect` is _optional_ and loads the Agent Card when the tool is created, instead of in `warm_up()`. Defaults to `False`.
+
+### Results
+
+The tool returns a dictionary with two keys:
+
+- `reply`: The text the LLM sees. It contains the remote agent's answer, its question, or what happened to the request, for example that the remote task failed or timed out.
+- `a2a_state`: The remote conversation and the tasks waiting for an answer. The Agent stores it in its [State](../pipeline-components/agents-1/state.mdx) under `a2a_<tool name>`, with `-` in the name replaced by `_`.
+
+Add `state_schema()` to the Agent's `state_schema`, so the Agent keeps this value.
+
+## Usage
+
+Install the A2A-Haystack integration to use `A2ATool`:
+
+```shell
+pip install a2a-haystack
+```
+
+### Start the Example Agents
+
+The examples on this page call two example agents from the integration's repository. They follow fixed rules, so they need no LLM of their own: a flights agent asks for a seat preference before it books a flight, and a hotels agent asks for approval of the charge before it books a hotel.
+
+```shell
+git clone https://github.com/deepset-ai/haystack-core-integrations.git
+cd haystack-core-integrations/integrations/a2a
+pip install a2a-haystack "a2a-sdk[http-server]" uvicorn
+python examples/common.py
+# >> Serving the flights and hotels agents at http://127.0.0.1:9999
+```
+
+### On Its Own
+
+Invoke the tool directly to see what the LLM gets:
+
+```python
+from haystack_integrations.tools.a2a import A2ATool
+
+flights = A2ATool(name="flights", url="http://127.0.0.1:9999/flights")
+
+# Loads the Agent Card. Without a `description`, the tool takes its description from the card.
+flights.warm_up()
+print(flights.description)
+# >> Flights Agent: Books flights and answers baggage questions. Send one request per passenger.
+# >> Skills:
+# >> - Book a flight: Books a flight for one passenger. Asks for the seat preference before it confirms.
+# >> - Baggage rules: Tells the baggage allowance.
+
+result = flights.invoke(message="What is the baggage allowance?")
+print(result["reply"])
+# >> Every ticket includes one 23 kg checked bag and one cabin bag.
+```
+
+### With the Agent
+
+```python
+from haystack.components.agents import Agent
+from haystack.components.generators.chat import OpenAIChatGenerator
+from haystack.dataclasses import ChatMessage
+from haystack_integrations.tools.a2a import A2ATool
+
+# Requires the OPENAI_API_KEY environment variable
+flights = A2ATool(name="flights", url="http://127.0.0.1:9999/flights")
+agent = Agent(
+    chat_generator=OpenAIChatGenerator(),
+    tools=[flights],
+    state_schema=flights.state_schema(),
+)
+
+result = agent.run(
+    messages=[
+        ChatMessage.from_user("What is the baggage allowance on a flight to Rome?")
+    ]
+)
+print(result["last_message"].text)
+# >> Each ticket includes one 23 kg checked bag and one cabin bag.
+```
+
+### Answer Questions in a Later Run
+
+When the remote agent asks a question, the LLM gets it as the tool result:
+
+```text
+For the request 'Book a flight for Alice from Berlin to Rome on December 3.': window or aisle seat?
+
+(flights is waiting for this answer. To answer, call flights again with task_id "b6c3e8da-6b3c-4fc7-9b0f-0e4fb0214f6b".)
+```
+
+The Agent returns the State key `a2a_flights` in its result. To answer in a later run, pass it back with the messages:
+
+```python
+from haystack.components.agents import Agent
+from haystack.components.generators.chat import OpenAIChatGenerator
+from haystack.dataclasses import ChatMessage
+from haystack_integrations.tools.a2a import A2ATool
+
+# Requires the OPENAI_API_KEY environment variable
+flights = A2ATool(name="flights", url="http://127.0.0.1:9999/flights")
+agent = Agent(
+    chat_generator=OpenAIChatGenerator(),
+    tools=[flights],
+    state_schema=flights.state_schema(),
+)
+
+result = agent.run(
+    messages=[
+        ChatMessage.from_user(
+            "Book a flight from Berlin to Rome on December 3 for Alice."
+        )
+    ]
+)
+print(result["last_message"].text)
+# >> Would Alice prefer a window or aisle seat?
+
+result = agent.run(
+    messages=[*result["messages"], ChatMessage.from_user("Aisle")],
+    a2a_flights=result["a2a_flights"],
+)
+print(result["last_message"].text)
+# >> Booked Alice's flight from Berlin to Rome on December 3 with an aisle seat. Confirmation: FL-B6C3
+```
+
+While a question waits, the LLM can still start new requests by calling the tool without `task_id`. The Agent runs calls to the same remote agent one after another, so each call sees the State the previous one left.
+
+The `task_id` check guards against mistakes, not against misuse: the remote agent must authorize access to its tasks.
+
+### Let the User Answer
+
+Some answers, such as the approval of a payment, must come from the user and not from the LLM. Pass an `input_handler`: the tool calls it while the remote task waits, sends the answer to the same task, and the LLM sees only the final result.
+
+The handler gets an `A2AInputRequest` and the `hook_context` of the Agent run. It returns the answer, or `None` to cancel the remote task. It can also be an async function.
+
+```python
+from typing import Any
+
+from haystack.components.agents import Agent
+from haystack.components.generators.chat import OpenAIChatGenerator
+from haystack.dataclasses import ChatMessage
+from haystack_integrations.tools.a2a import A2AInputRequest, A2ATool
+
+
+def ask_user(request: A2AInputRequest, hook_context: dict[str, Any]) -> str | None:
+    print(f"{hook_context['user']}, the hotels agent asks: {request.text}")
+    return input("Your answer (leave empty to cancel): ").strip() or None
+
+
+# Requires the OPENAI_API_KEY environment variable
+hotels = A2ATool(
+    name="hotels", url="http://127.0.0.1:9999/hotels", input_handler=ask_user
+)
+agent = Agent(
+    chat_generator=OpenAIChatGenerator(),
+    tools=[hotels],
+    # The example agents follow fixed rules, so the LLM must not rephrase the request
+    system_prompt="Pass the user's request to the hotels tool as it is.",
+    state_schema=hotels.state_schema(),
+)
+
+result = agent.run(
+    messages=[ChatMessage.from_user("Book Hotel Roma for two nights.")],
+    hook_context={"user": "Alice"},
+)
+# >> Alice, the hotels agent asks: Hotel Roma, 2 nights. Approve the charge of EUR 240? (yes/no)
+# >> Your answer (leave empty to cancel): yes
+print(result["last_message"].text)
+# >> Hotel Roma is booked for 2 nights. Confirmation: HT-8391.
+```
+
+When the remote agent asks for structured input with a JSON Schema, `request.schema` holds the schema, and the handler can return a JSON value. The tool cancels the remote task after 20 questions in one call.
+
+With an `input_handler`, the Agent runs the calls of all tools that use State one at a time.
+
+### Authentication
+
+Pass credentials as headers, with `Secret` for sensitive values. Secrets are serialized as references to their environment variables:
+
+```python
+from haystack.utils import Secret
+from haystack_integrations.tools.a2a import A2ATool
+
+travel = A2ATool(
+    name="travel_planner",
+    url="https://travel.example.com",
+    headers={"X-API-Key": Secret.from_env_var("TRAVEL_API_KEY")},
+)
+```
+
+The tool sends headers only to the origin of `url`. When headers are set, it doesn't use interfaces on other origins listed in the Agent Card.
+
+### Errors
+
+A failed, rejected, cancelled, or timed-out remote task is returned to the LLM as the tool result, so the LLM can react to it. The tool raises an error in these cases:
+
+- `A2AConnectionError`: With `eager_connect=True` or in `warm_up()`, the Agent Card can't be loaded or names no interface the tool can use.
+- `A2AInvocationError`: The remote agent can't be reached, doesn't reply with valid A2A data, or `input_handler` fails. It's a subclass of Haystack's `ToolInvocationError`.
+
+When `Agent.run_async()` is cancelled during a call, the tool cancels the remote task.
+
+### Serialization
+
+`A2ATool` can be serialized, so pipelines that use it can be saved to and loaded from YAML. To serialize an `input_handler`, it must be an importable function, and loading the pipeline must allow its module, for example with `Pipeline.loads(..., allowed_modules=["my_app.*"])`.
