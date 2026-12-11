@@ -205,7 +205,7 @@
 | haystack/hooks/human\_in\_the\_loop/strategies.py                          |      189 |        5 |     97% |340, 388, 432, 501, 694 |
 | haystack/hooks/human\_in\_the\_loop/types/\_\_init\_\_.py                  |        2 |        0 |    100% |           |
 | haystack/hooks/human\_in\_the\_loop/types/protocol.py                      |       25 |        0 |    100% |           |
-| haystack/hooks/human\_in\_the\_loop/user\_interfaces.py                    |      102 |        2 |     98% |   80, 118 |
+| haystack/hooks/human\_in\_the\_loop/user\_interfaces.py                    |      106 |        1 |     99% |        80 |
 | haystack/hooks/invocation.py                                               |       42 |        0 |    100% |           |
 | haystack/hooks/protocol.py                                                 |       15 |        0 |    100% |           |
 | haystack/hooks/structured\_output/\_\_init\_\_.py                          |        5 |        0 |    100% |           |
@@ -280,7 +280,7 @@
 | haystack/utils/type\_serialization.py                                      |      144 |        6 |     96% |106, 108, 260-261, 269, 285 |
 | haystack/utils/url\_validation.py                                          |        4 |        0 |    100% |           |
 | haystack/version.py                                                        |        5 |        2 |     60% |      9-10 |
-| **TOTAL**                                                                  | **19293** |  **583** | **97%** |           |
+| **TOTAL**                                                                  | **19297** |  **582** | **97%** |           |
 
 
 ## Setup coverage badge
