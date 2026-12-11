@@ -17,7 +17,7 @@ This directory contains the Docusaurus-powered documentation website for [Haysta
 - [CI/CD and Automation](#cicd-and-automation)
   - [Versioning](#versioning)
 - [Deployment](#deployment)
-- [llms.txt for AI tools](#llmstxt-for-ai-tools)
+- [llms.txt for AI tools](#llmstxt-and-markdown-pages-for-ai-tools)
 
 ## About
 
@@ -156,10 +156,12 @@ The documentation site is automatically deployed to **https://docs.haystack.deep
 
 The local plugin `plugins/markdownForAgents.js` runs after `npm run build` and makes the site easy for AI agents to read:
 
-- **`/llms.txt`**: An index of the latest stable docs and API reference in the [llms.txt format](https://llmstxt.org), linking to the Markdown copy of each page. Older versions are not listed.
-- **`.md` copies**: Every docs page is also written as Markdown next to its HTML, for example `/docs/intro` and `/docs/intro.md`. The Markdown is converted from the built HTML.
-- **Content negotiation**: `vercel.json` rewrites `/docs/*` and `/reference/*` to the `.md` copy when the request has an `Accept: text/markdown` header.
-- **Discoverability**: Each HTML page has a `<link rel="alternate" type="text/markdown">` tag and a visually hidden pointer to `llms.txt` (see `src/theme/DocItem/Content`).
-- **Sitemap**: `sitemap.xml` only lists the latest stable pages, so it matches `llms.txt`.
+- **`/llms.txt`**: An index of the latest stable docs and API reference in the [llms.txt format](https://llmstxt.org), with absolute links to Markdown pages. The stable API reference has a separate index at `/reference-index.txt`. The “Other versions” section links to a docs and API index for each published older version and for Next.
+- **`.md` copies**: Every published page is also written as Markdown next to its HTML, for example `/docs/intro` and `/docs/intro.md`. The plugin converts the rendered content, including code blocks and tab panels. Tables use Markdown pipe syntax, with inline formatting and `<br>` for line breaks inside cells.
+- **Content negotiation**: `vercel.json` issues a temporary redirect to the Markdown copy for an explicit `Accept: text/markdown` (optionally with a positive quality weight). Requests with mixed media types use HTML. Clients can follow the redirect or request the `.md` URL directly.
+- **Discoverability**: Each HTML page has a `<link rel="alternate" type="text/markdown">` tag and a link to `llms.txt`.
+- **Sitemap**: Docusaurus lists indexable pages across published versions.
+
+When renaming a docs page, add its permanent alias to `vercel.json` before the Markdown redirects. Use the existing `{/}?` suffix to accept either trailing-slash form. Docusaurus reads these aliases to generate redirect pages for static hosts.
 
 These files only exist in the build output. To check them locally, run `npm run build` and look in `build/`.

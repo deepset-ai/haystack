@@ -2,253 +2,131 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-// Makes the built site readable by AI agents:
-//  - writes a Markdown copy of every docs page next to its HTML (`/docs/intro` -> `/docs/intro.md`),
-//  - writes `/llms.txt` (https://llmstxt.org) as an index of the latest stable docs, linking the `.md` copies.
-// Markdown is produced from the built HTML, so MDX components, tabs and admonitions are already resolved.
-
-const fs = require('fs');
-const path = require('path');
+const fs = require('node:fs');
+const path = require('node:path');
 const cheerio = require('cheerio');
 const TurndownService = require('turndown');
 
-const DOCS_PLUGIN = 'docusaurus-plugin-content-docs';
-const AGENT_NOTICE_CLASS = 'agent-markdown-notice';
-// Elements that are page chrome, not content.
-const STRIP_SELECTOR = [
-  'script',
-  'style',
-  'nav',
-  'button',
-  'svg',
-  '.hash-link',
-  '.code-block-language-badge',
-  '.theme-doc-footer',
-  '.copy-dropdown-container',
-  '.copy-dropdown-sticky',
-  '.table-of-contents',
-  '.pagination-nav',
-  '.theme-doc-breadcrumbs',
-  '.theme-doc-version-badge',
-  '.theme-doc-version-banner',
-  `.${AGENT_NOTICE_CLASS}`,
-].join(',');
-
-function createTurndown() {
-  const turndown = new TurndownService({
-    headingStyle: 'atx',
-    codeBlockStyle: 'fenced',
-    bulletListMarker: '-',
-    emDelimiter: '*',
-    strongDelimiter: '**',
-  });
-
-  turndown.addRule('fencedCodeBlock', {
-    filter: (node) => node.nodeName === 'PRE' && node.querySelector('code'),
-    replacement: (_content, node) => {
-      const language = (node.className.match(/language-(\S+)/) || [])[1] || '';
-      // Token lines are <div>s ending in <br>, so rebuild the newlines from them.
-      const lines = node.querySelectorAll('.token-line');
-      const code = lines.length
-        ? Array.from(lines, (line) => line.textContent.replace(/\n$/, '')).join('\n')
-        : node.textContent;
-      return `\n\`\`\`${language}\n${code.replace(/\n+$/, '')}\n\`\`\`\n\n`;
-    },
-  });
-
-  turndown.addRule('admonition', {
-    filter: (node) => node.nodeName === 'DIV' && node.classList.contains('theme-admonition'),
-    replacement: (content, node) => {
-      const type = (node.className.match(/theme-admonition-(\w+)/) || [])[1] || 'note';
-      const quoted = content.trim().replace(/\n/g, '\n> ');
-      return `\n> **${type.toUpperCase()}:** ${quoted}\n\n`;
-    },
-  });
-
-  return turndown;
+function markdownPath(route) {
+  return (route.replace(/\/$/, '') || '/index') + '.md';
 }
 
-// Inactive tab panels are in the HTML but hidden; turn every tab into a labelled section.
-function flattenTabs($) {
-  $('.tabs-container').each((_, container) => {
-    const $container = $(container);
-    const labels = $container
-      .find('[role="tab"]')
-      .map((__, tab) => $(tab).text().trim())
-      .get();
-    const sections = $container
-      .find('[role="tabpanel"]')
-      .map((index, panel) => {
-        const $panel = $(panel).removeAttr('hidden');
-        return `<div><p><strong>${labels[index] || `Tab ${index + 1}`}</strong></p>${$panel.html()}</div>`;
-      })
-      .get();
-    $container.replaceWith(sections.join(''));
-  });
+function renderTable(table, turndown) {
+  const rows = Array.from(table.rows, row => Array.from(row.cells, cell =>
+    turndown.turndown(cell).replace(/\|/g, '\\|').replace(/ *\n+/g, '<br>')
+  ));
+  if (!rows.length) return '';
+  const width = Math.max(...rows.map(row => row.length));
+  // Markdown requires a header even when the source table contains only data rows.
+  if (!table.rows[0].querySelector('th')) rows.unshift([]);
+  rows.splice(1, 0, Array(width).fill('---'));
+  return rows.map(row => '| ' + Array.from({length: width}, (_, i) => row[i] || '').join(' | ') + ' |').join('\n');
 }
 
-function htmlToMarkdown(html, turndown, siteUrl) {
+function renderPage(html, pageUrl, routes, turndown) {
   const $ = cheerio.load(html);
-  const $article = $('article').first();
-  if (!$article.length) {
-    return null;
-  }
-  $article.find(STRIP_SELECTOR).remove();
-  flattenTabs($);
-  // Agents read the file out of context, so site-relative links must be absolute; doc links point at the .md copy.
-  $article.find('a[href^="/"], img[src^="/"]').each((_, el) => {
-    const attr = el.name === 'a' ? 'href' : 'src';
-    const value = $(el).attr(attr);
-    const [, pathname, suffix] = value.match(/^([^#?]*)(.*)$/);
-    const isDocPage = el.name === 'a' && /^\/(docs|reference)\/(.*\/)?[^/.]+$/.test(pathname);
-    $(el).attr(attr, `${siteUrl}${pathname}${isDocPage ? '.md' : ''}${suffix}`);
+  const version = $('.theme-doc-version-badge').first().text();
+  const title = $('h1').first().text() || $('title').text().split(' | ')[0];
+  const article = $('.theme-doc-markdown').first();
+  const content = article.length ? article : $('main').first();
+  content.find('nav, button, svg, script, style, .hash-link, .code-block-language-badge, .theme-doc-footer').remove();
+
+  // Prism renders one div per line. Give Turndown plain code so it can choose a safe fence.
+  content.find('pre > code').each((_, code) => {
+    const lines = $(code).find('.token-line');
+    if (lines.length) {
+      $(code).text(lines.toArray().map(line => $(line).text().replace(/\n$/, '')).join('\n'));
+    }
+    const language = $(code).closest('[class*="language-"]').attr('class')?.match(/\blanguage-([\w+-]+)/)?.[0];
+    if (language) $(code).addClass(language);
   });
-  const body = turndown.turndown($article.find('.theme-doc-markdown').html() || $article.html());
-  return body.replace(/\n{3,}/g, '\n\n').trim();
-}
 
-function htmlFileFor(outDir, permalink) {
-  const clean = permalink.replace(/\/+$/, '');
-  return [path.join(outDir, clean, 'index.html'), path.join(outDir, `${clean}.html`)].find((file) =>
-    fs.existsSync(file),
-  );
-}
+  // Markdown has no tab switcher. Label each panel, keeping nested tab groups independent.
+  content.find('.tabs-container').each((_, container) => {
+    const tablist = $(container).children('[role="tablist"]');
+    const labels = tablist.find('[role="tab"]');
+    $(container).children().children('[role="tabpanel"]').each((i, panel) => {
+      $(panel).before($('<p>').append($('<strong>').text(labels.eq(i).text())));
+    });
+    tablist.remove();
+  });
 
-function markdownFileFor(outDir, permalink) {
-  const clean = permalink.replace(/\/+$/, '');
-  return path.join(outDir, clean ? `${clean}.md` : 'index.md');
-}
-
-function cleanDescription(description) {
-  return (description || '').replace(/\s+/g, ' ').trim();
-}
-
-function truncate(text, max) {
-  return text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
-}
-
-// Walks a sidebar into [{title, docs: [doc, ...]}], one section per top-level category.
-function sectionsFromSidebar(version) {
-  const docsById = new Map(version.docs.map((doc) => [doc.id, doc]));
-  const seen = new Set();
-  const collect = (items, into) => {
-    for (const item of items) {
-      const docId = item.type === 'category' ? item.link && item.link.id : item.docId || item.id;
-      const doc = docId && docsById.get(docId);
-      if (doc && !seen.has(doc.id)) {
-        seen.add(doc.id);
-        into.push(doc);
-      }
-      if (item.type === 'category') {
-        collect(item.items, into);
-      }
+  // Only published page routes have Markdown copies. Assets and redirect aliases keep their URLs.
+  content.find('a[href], img[src]').each((_, el) => {
+    const attr = el.name === 'a' ? 'href' : 'src';
+    const href = $(el).attr(attr);
+    if (href.startsWith('#')) return;
+    const url = new URL(href, pageUrl);
+    const route = url.pathname.replace(/\/$/, '') || '/';
+    if (el.name === 'a' && url.origin === pageUrl.origin && routes.has(route)) {
+      url.pathname = markdownPath(route);
     }
-  };
+    $(el).attr(attr, url.href);
+  });
 
-  const sections = [];
-  const topLevel = Object.values(version.sidebars || {}).flat();
-  const loose = { title: null, docs: [] };
-  for (const item of topLevel) {
-    if (item.type === 'category') {
-      const section = { title: item.label, docs: [] };
-      collect([item], section.docs);
-      sections.push(section);
-    } else {
-      collect([item], loose.docs);
-    }
-  }
-  if (loose.docs.length) {
-    sections.unshift({ title: 'Overview', docs: loose.docs });
-  }
-  const unlisted = version.docs.filter((doc) => !seen.has(doc.id) && !doc.unlisted);
-  return { sections, unlisted };
+  content.find('.theme-admonition').each((_, el) => {
+    $(el).replaceWith($('<blockquote>').append($(el).contents()));
+  });
+  // Keep cell breaks inline so Turndown preserves the spaces around them.
+  content.find('table br').replaceWith('&lt;br&gt;');
+  const body = turndown.turndown(content.html() || '');
+  return { title, version, body: content.find('h1').length ? body : `# ${title}\n\n${body}`.trimEnd() };
 }
 
-function buildLlmsTxt({ siteConfig, latest }) {
-  const lines = [
-    `# ${siteConfig.title}`,
-    '',
-    '> Haystack is an open-source Python framework by deepset for building production-ready LLM applications: ' +
-      'agents, retrieval-augmented generation (RAG), question answering and semantic search. ' +
-      'This index lists the documentation of the latest stable version. ' +
-      'Every page is also available as Markdown by appending `.md` to its URL ' +
-      'or by requesting it with the `Accept: text/markdown` header.',
-    '',
-  ];
-
-  for (const { label, version, withDescriptions } of latest) {
-    const { sections, unlisted } = sectionsFromSidebar(version);
-    if (unlisted.length) {
-      sections.push({ title: 'Other', docs: unlisted });
-    }
-    for (const section of sections.filter((s) => s.docs.length)) {
-      lines.push(`## ${label}: ${section.title}`, '');
-      for (const doc of section.docs) {
-        const description = withDescriptions ? cleanDescription(doc.description) : '';
-        const suffix = description ? `: ${truncate(description, 90)}` : '';
-        lines.push(`- [${doc.title}](${siteConfig.url}${markdownPermalink(doc.permalink)})${suffix}`);
-      }
-      lines.push('');
-    }
-  }
-  return `${lines.join('\n').trimEnd()}\n`;
-}
-
-function markdownPermalink(permalink) {
-  const clean = permalink.replace(/\/+$/, '');
-  return clean ? `${clean}.md` : '/index.md';
-}
-
-module.exports = function markdownForAgents() {
-  let allContent = {};
+module.exports = function markdownForAgents(_context, { versionSegments }) {
   return {
     name: 'markdown-for-agents',
+    postBuild({ outDir, routesPaths, routesBuildMetadata, siteConfig }) {
+      const turndown = new TurndownService({ headingStyle: 'atx', codeBlockStyle: 'fenced', bulletListMarker: '-' });
+      turndown.addRule('table', {
+        filter: 'table',
+        replacement: (_, node) => '\n\n' + renderTable(node, turndown) + '\n\n',
+      });
+      const pages = routesPaths.filter(route => !route.endsWith('/404.html'));
+      const routes = new Set(pages.map(route => route.replace(/\/$/, '') || '/'));
+      const reference = 'reference-index.txt';
+      const referenceLinks = [];
+      const versionLinks = {};
+      const sections = {
+        Overview: [],
+        Documentation: [],
+        'API reference': [`- [API reference index](${siteConfig.url}/${reference})`],
+      };
 
-    // postBuild does not receive other plugins' content, so capture it here.
-    allContentLoaded({ allContent: loaded }) {
-      allContent = loaded;
-    },
-
-    async postBuild({ outDir, siteConfig }) {
-      const turndown = createTurndown();
-      const docsContent = allContent[DOCS_PLUGIN] || {};
-      const latest = [];
-
-      let written = 0;
-      for (const [pluginId, content] of Object.entries(docsContent)) {
-        for (const version of content.loadedVersions) {
-          for (const doc of version.docs) {
-            const htmlFile = htmlFileFor(outDir, doc.permalink);
-            if (!htmlFile) {
-              continue;
-            }
-            const body = htmlToMarkdown(fs.readFileSync(htmlFile, 'utf8'), turndown, siteConfig.url);
-            if (!body) {
-              continue;
-            }
-            const pageUrl = `${siteConfig.url}${doc.permalink}`;
-            const markdown =
-              `> Documentation index: ${siteConfig.url}/llms.txt\n\n` +
-              `Source: ${pageUrl}\n\n${body}\n`;
-            const target = markdownFileFor(outDir, doc.permalink);
-            fs.mkdirSync(path.dirname(target), { recursive: true });
-            fs.writeFileSync(target, markdown);
-            written += 1;
-          }
-        }
-        const last = content.loadedVersions.find((version) => version.isLast);
-        if (last) {
-          latest.push({
-            label: pluginId === 'default' ? 'Docs' : 'API reference',
-            version: last,
-            // API reference descriptions are boilerplate and would push llms.txt past agent size limits.
-            withDescriptions: pluginId === 'default',
-          });
-        }
+      for (const route of pages) {
+        const stem = path.join(outDir, route);
+        const file = fs.existsSync(path.join(stem, 'index.html')) ? path.join(stem, 'index.html') : stem + '.html';
+        const url = new URL(route, siteConfig.url);
+        const { title, version, body } = renderPage(fs.readFileSync(file, 'utf8'), url, routes, turndown);
+        const target = markdownPath(route);
+        const header = [`> Documentation index: ${siteConfig.url}/llms.txt`, `Source: ${url.href}`, version].filter(Boolean);
+        fs.writeFileSync(path.join(outDir, target), [...header, body].join('\n\n') + '\n');
+        if (routesBuildMetadata[route]?.noIndex) continue;
+        const label = title.replace(/[[\]]/g, '\\$&');
+        const link = `- [${label}](${siteConfig.url}${target})`;
+        const [, area, segment] = route.split('/');
+        if ((area === 'docs' || area === 'reference') && versionSegments.includes(segment)) {
+          // Vercel redirects numbered unstable snapshots to stable; Next has its own public routes.
+          if (segment.endsWith('-unstable')) continue;
+          (versionLinks[segment] ??= []).push(link);
+        } else if (area === 'reference') referenceLinks.push(link);
+        else if (area === 'docs') sections.Documentation.push(link);
+        else if (route === '/' || route === '/versions') sections.Overview.push(link);
       }
 
-      fs.writeFileSync(path.join(outDir, 'llms.txt'), buildLlmsTxt({ siteConfig, latest }));
-      console.log(`[markdown-for-agents] wrote ${written} Markdown pages and llms.txt`);
+      // Keep the main discovery index small while retaining every stable API page in a linked index.
+      fs.writeFileSync(path.join(outDir, reference), '# Haystack API reference\n\n' + referenceLinks.sort().join('\n') + '\n');
+      for (const [segment, links] of Object.entries(versionLinks)) {
+        const name = segment === 'next' ? 'Next (unreleased)' : segment;
+        const file = `version-${segment}.txt`;
+        fs.writeFileSync(path.join(outDir, file), `# Haystack ${name}\n\n${links.sort().join('\n')}\n`);
+        (sections['Other versions'] ??= []).push(`- [${name}](${siteConfig.url}/${file})`);
+      }
+      const index = [`# ${siteConfig.title}`, '> Haystack documentation and API reference for the latest stable release.'];
+      for (const [section, links] of Object.entries(sections)) {
+        index.push(`## ${section}`, links.sort().join('\n'));
+      }
+      fs.writeFileSync(path.join(outDir, 'llms.txt'), index.join('\n\n') + '\n');
     },
   };
 };

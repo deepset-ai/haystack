@@ -5,19 +5,26 @@
 // @ts-check
 
 import {themes as prismThemes} from 'prism-react-renderer';
+import vercel from './vercel.json' with { type: 'json' };
 import versions from './versions.json' with { type: 'json' };
+
+// The optional trailing slash is a Vercel pattern; Docusaurus expects a literal route.
+const docAliases = vercel.redirects
+  .filter(rule => rule.permanent && rule.source.endsWith('{/}?') &&
+    (rule.destination.startsWith('/docs/') || rule.destination.startsWith('/:docs/')))
+  .map(rule => ({from: rule.source.slice(0, -4), to: rule.destination}));
 
 // Keep the total number of built versions constant to keep memory/build time reasonable
 // Build the current version (docs/), the unstable version (e.g. 3.x-unstable, only present during the release process)
 // and fill the remaining slots with the most recent stable versions (e.g. 3.x)
 const MAX_TOTAL_VERSIONS = 5;
-const LAST_VERSION = '3.6';
 const unstableVersions = versions.filter(v => v.endsWith('-unstable'));
 const activeVersions = [
   'current',
   ...unstableVersions,
   ...versions.filter(v => !v.endsWith('-unstable')),
 ].slice(0, MAX_TOTAL_VERSIONS);
+const versionSegments = activeVersions.map(version => version === 'current' ? 'next' : version);
 
 // This runs in Node.js - Don't use client-side code here (browser APIs, JSX...)
 
@@ -36,7 +43,8 @@ const config = {
   onDuplicateRoutes: 'throw',
 
   future: {
-    faster: true,
+    // Keep explicit HTML end tags so document readers can reliably locate main and article.
+    faster: { swcHtmlMinimizer: false },
     v4: true,
   },
 
@@ -96,17 +104,7 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
               banner: 'unreleased',
             },
           },
-          lastVersion: LAST_VERSION,
-        },
-        // Only list the canonical (latest stable) pages; older versions redirect or are archived
-        sitemap: {
-          ignorePatterns: [
-            ...activeVersions
-              .filter(v => v !== 'current' && v !== 'next' && v !== LAST_VERSION)
-              .flatMap(v => [`/docs/${v}/**`, `/reference/${v}/**`]),
-            '/docs/next/**',
-            '/reference/next/**',
-          ],
+          lastVersion: '3.6',
         },
         theme: {
           customCss: require.resolve('./src/css/custom.css'),
@@ -162,152 +160,22 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
             banner: 'unreleased',
           },
         },
-        lastVersion: LAST_VERSION,
+        lastVersion: '3.6',
       },
     ],
     // Writes llms.txt and a Markdown copy of every docs page for AI agents
-    require.resolve('./plugins/markdownForAgents'),
+    [require.resolve('./plugins/markdownForAgents'), { versionSegments }],
     [
       '@docusaurus/plugin-client-redirects',
       {
-        redirects: [
-          {
-            from: '/docs',
-            to: '/docs/intro',
-          },
-          {
-            from: '/docs/get_started',
-            to: '/docs/get-started',
-          },
-          {
-            from: '/docs/document_store',
-            to: '/docs/document-store',
-          },
-          {
-            from: '/docs/components_overview',
-            to: '/docs/components',
-          },
-          {
-            from: '/docs/nodes_overview',
-            to: '/docs/components',
-          },
-          {
-            from: '/docs/retriever',
-            to: '/docs/retrievers',
-          },
-          {
-            from: '/docs/ranker',
-            to: '/docs/rankers',
-          },
-          {
-            from: '/docs/pipeline',
-            to: '/docs/pipelines',
-          },
-          {
-            from: '/docs/prompt_node',
-            to: '/docs/promptbuilder',
-          },
-          {
-            from: '/docs/join_documents',
-            to: '/docs/documentjoiner',
-          },
-          {
-            from: '/docs/dynamicchatpromptbuilder',
-            to: '/docs/chatpromptbuilder',
-          },
-          {
-            from: '/docs/dynamicpromptbuilder',
-            to: '/docs/promptbuilder',
-          },
-          {
-            from: '/docs/generators-vs-chat-generators',
-            to: '/docs/choosing-the-right-generator#generators-vs-chatgenerators',
-          },
-          {
-            from: '/docs/sentencewindowretrieval',
-            to: '/docs/sentencewindowretriever',
-          },
-          // Components removed or renamed in Haystack 3.0
-          {
-            from: '/docs/openaigenerator',
-            to: '/docs/openaichatgenerator',
-          },
-          {
-            from: '/docs/azureopenaigenerator',
-            to: '/docs/azureopenaichatgenerator',
-          },
-          {
-            from: '/docs/huggingfaceapigenerator',
-            to: '/docs/huggingfaceapichatgenerator',
-          },
-          {
-            from: '/docs/huggingfacelocalgenerator',
-            to: '/docs/transformerschatgenerator',
-          },
-          {
-            from: '/docs/huggingfacelocalchatgenerator',
-            to: '/docs/transformerschatgenerator',
-          },
-          {
-            from: '/docs/dalleimagegenerator',
-            to: '/docs/openaiimagegenerator',
-          },
-          {
-            from: '/docs/extractivereader',
-            to: '/docs/transformersextractivereader',
-          },
-          {
-            from: '/docs/namedentityextractor',
-            to: '/docs/transformersnamedentityextractor',
-          },
-          {
-            from: '/docs/transformerssimilarityranker',
-            to: '/docs/sentencetransformerssimilarityranker',
-          },
-          {
-            from: '/docs/toolinvoker',
-            to: '/docs/agent',
-          },
-          {
-            from: '/docs/asyncpipeline',
-            to: '/docs/pipelines',
-          },
-          {
-            from: '/docs/function-calling',
-            to: '/docs/tool',
-          },
-          {
-            from: '/docs/fastembedcolbertranker',
-            to: '/docs/fastembedlateinteractionranker',
-          },
-          {
-            from: '/docs/pipeline-templates',
-            to: '/docs/pipelines',
-          },
-          {
-            from: '/docs/external-integrations-converters',
-            to: '/docs/converters',
-          },
-          // Redirects after docs sidebar reorganization
-          {
-            from: '/docs/next/external-integrations-development',
-            to: '/docs/next/production-usage',
-          },
-          {
-            from: '/docs/external-integrations-development',
-            to: '/docs/production-usage',
-          },
-        ],
-        // Non-chat Generators removed from core integrations: redirect the old pages of every built docs
-        // version (unprefixed, /docs/<version>/ and /docs/next/) to the corresponding ChatGenerator page.
+        // Use the CDN aliases for static HTML redirects as well, including on non-Vercel hosts.
+        redirects: docAliases.filter(alias => !alias.from.includes(':')),
         createRedirects(existingPath) {
-          const match = existingPath.match(
-            /^(\/docs\/(?:[\w.-]+\/)?)(amazonbedrock|anthropic|cohere|llamacpp|nvidia|ollama|togetherai|watsonx)chatgenerator$/,
-          );
-          if (match) {
-            return [`${match[1]}${match[2]}generator`];
-          }
-          return undefined;
+          const match = existingPath.match(/^(\/docs(?:\/[\w.-]+)?)\/([^/]+)$/);
+          if (!match) return [];
+          const [, prefix, slug] = match;
+          return docAliases.filter(alias => alias.to === `/:docs/${slug}`)
+            .map(alias => prefix + '/' + alias.from.split('/').pop());
         },
       },
     ],
