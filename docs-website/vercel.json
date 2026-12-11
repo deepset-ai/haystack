@@ -409,13 +409,13 @@
     },
     {
       "source": "/",
-      "has": [{ "type": "header", "key": "accept", "value": "^\\s*[Tt][Ee][Xx][Tt]/[Mm][Aa][Rr][Kk][Dd][Oo][Ww][Nn](?:\\s*;\\s*[Qq]=(?:1(?:\\.0{0,3})?|0\\.(?!0{1,3}\\s*$)[0-9]{1,3}))?\\s*$" }],
+      "has": [{ "type": "header", "key": "accept", "value": "^\\s*(?i:text/markdown(?:\\s*;\\s*q=(?:1(?:\\.0*)?|0\\.0*[1-9]\\d*))?)\\s*$" }],
       "destination": "/index.md",
       "permanent": false
     },
     {
       "source": "/:page((?!.*\\.[a-zA-Z][\\w-]*/?$)(?:docs|reference)(?:/[^/]+)*|blog|markdown-page|versions){/}?",
-      "has": [{ "type": "header", "key": "accept", "value": "^\\s*[Tt][Ee][Xx][Tt]/[Mm][Aa][Rr][Kk][Dd][Oo][Ww][Nn](?:\\s*;\\s*[Qq]=(?:1(?:\\.0{0,3})?|0\\.(?!0{1,3}\\s*$)[0-9]{1,3}))?\\s*$" }],
+      "has": [{ "type": "header", "key": "accept", "value": "^\\s*(?i:text/markdown(?:\\s*;\\s*q=(?:1(?:\\.0*)?|0\\.0*[1-9]\\d*))?)\\s*$" }],
       "destination": "/:page.md",
       "permanent": false
     }
