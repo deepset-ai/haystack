@@ -426,7 +426,7 @@ Write a custom callback only if you need a specific transport (for example, SSE/
 
 ## Multimodal Inputs
 
-Agents support multimodal inputs when paired with a vision-capable model such as `gpt-5` (OpenAI) or `gemini-2.5-flash` (Google).
+Agents support multimodal inputs when paired with a vision-capable model such as `gpt-6.1-terra` (OpenAI) or `gemini-3.5-flash-lite` (Google).
 Pass images alongside text by including `ImageContent` objects in the `content_parts` of a `ChatMessage`:
 
 ```python
@@ -462,7 +462,7 @@ def fetch_image(
 
 
 agent = Agent(
-    chat_generator=OpenAIResponsesChatGenerator(model="gpt-5"),
+    chat_generator=OpenAIResponsesChatGenerator(model="gpt-6.1-terra"),
     tools=[fetch_image],
     system_prompt="You are a helpful assistant that can fetch and analyze images from URLs.",
 )
@@ -498,7 +498,7 @@ template = """
 """
 
 agent = Agent(
-    chat_generator=OpenAIChatGenerator(model="gpt-5"),
+    chat_generator=OpenAIChatGenerator(model="gpt-6.1-terra"),
     system_prompt="You are a helpful assistant that can analyze images.",
 )
 prompt_builder = ChatPromptBuilder(
