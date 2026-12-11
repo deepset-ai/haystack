@@ -35,7 +35,7 @@
     { "source": "/docs/join_documents{/}?", "destination": "/docs/documentjoiner", "permanent": true },
     { "source": "/docs/dynamicchatpromptbuilder{/}?", "destination": "/docs/chatpromptbuilder", "permanent": true },
     { "source": "/docs/dynamicpromptbuilder{/}?", "destination": "/docs/promptbuilder", "permanent": true },
-    { "source": "/docs/generators-vs-chat-generators{/}?", "destination": "/docs/choosing-the-right-generator#generators-vs-chatgenerators", "permanent": true },
+    { "source": "/docs/generators-vs-chat-generators{/}?", "destination": "/docs/choosing-the-right-generator", "permanent": true },
     { "source": "/docs/sentencewindowretrieval{/}?", "destination": "/docs/sentencewindowretriever", "permanent": true },
     { "source": "/docs/openaigenerator{/}?", "destination": "/docs/openaichatgenerator", "permanent": true },
     { "source": "/docs/azureopenaigenerator{/}?", "destination": "/docs/azureopenaichatgenerator", "permanent": true },
@@ -149,12 +149,12 @@
     },
     {
       "source": "/reference/websearch-api",
-      "destination": "/reference/integrations-api",
+      "destination": "/reference/category/integrations-api",
       "permanent": true
     },
     {
       "source": "/reference/integrations",
-      "destination": "/reference/integrations-api",
+      "destination": "/reference/category/integrations-api",
       "permanent": true
     },
     {
