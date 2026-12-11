@@ -121,16 +121,17 @@ if __name__ == "__main__":
     existing_redirects = vercel_config.get("redirects", [])
     existing_sources = {r.get("source") for r in existing_redirects}
 
-    added = 0
+    new_redirects = []
     for v in inactive_versions:
         for base in ("docs", "reference"):
             source = f"/{base}/{v}/:slug*"
             if source not in existing_sources:
-                existing_redirects.append({"source": source, "destination": f"/{base}/:slug*", "permanent": True})
-                added += 1
+                new_redirects.append({"source": source, "destination": f"/{base}/:slug*", "permanent": True})
 
-    vercel_config["redirects"] = existing_redirects
+    # Redirect retired versions to stable first so page renames still apply
+    # Example: /docs/3.3/openaigenerator -> /docs/openaigenerator -> /docs/openaichatgenerator
+    vercel_config["redirects"] = new_redirects + existing_redirects
     with open("docs-website/vercel.json", "w") as f:
         json.dump(vercel_config, f, indent=2)
         f.write("\n")
-    print(f"Updated vercel.json with {added} redirect(s) for inactive versions: {inactive_versions}")
+    print(f"Updated vercel.json with {len(new_redirects)} redirect(s) for inactive versions: {inactive_versions}")
