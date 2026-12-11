@@ -390,6 +390,8 @@ export default {
             'pipeline-components/embedders/vllmtextembedder',
             'pipeline-components/embedders/vllmmultivectordocumentembedder',
             'pipeline-components/embedders/vllmmultivectortextembedder',
+            'pipeline-components/embedders/vllmsparsedocumentembedder',
+            'pipeline-components/embedders/vllmsparsetextembedder',
             'pipeline-components/embedders/watsonxdocumentembedder',
             'pipeline-components/embedders/watsonxtextembedder',
             'pipeline-components/embedders/external-integrations-embedders',
@@ -404,6 +406,7 @@ export default {
           },
           items: [
             'pipeline-components/evaluators/answerexactmatchevaluator',
+            'pipeline-components/evaluators/answerf1evaluator',
             'pipeline-components/evaluators/contextrelevanceevaluator',
             'pipeline-components/evaluators/deepevalevaluator',
             'pipeline-components/evaluators/documentmapevaluator',
