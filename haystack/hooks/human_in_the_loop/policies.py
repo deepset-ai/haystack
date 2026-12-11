@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+from copy import deepcopy
 from typing import Any
 
 from haystack.hooks.human_in_the_loop import ConfirmationUIResult
@@ -43,7 +44,7 @@ class AskOncePolicy(ConfirmationPolicy):
 
     def __init__(self) -> None:
         """Creates an instance of AskOncePolicy."""
-        self._asked_tools: dict[str, Any] = {}
+        self._asked_tools: dict[str, list[dict[str, Any]]] = {}
 
     def should_ask(self, tool_name: str, tool_description: str, tool_params: dict[str, Any]) -> bool:  # noqa: ARG002
         """
@@ -55,7 +56,7 @@ class AskOncePolicy(ConfirmationPolicy):
         :returns: True if confirmation is needed, False if already asked with the same parameters.
         """
         # Don't ask again if we've already asked for this tool with the same parameters
-        return not (tool_name in self._asked_tools and self._asked_tools[tool_name] == tool_params)
+        return tool_params not in self._asked_tools.get(tool_name, [])
 
     def update_after_confirmation(
         self,
@@ -76,4 +77,4 @@ class AskOncePolicy(ConfirmationPolicy):
         :param confirmation_result: The result from the confirmation UI.
         """
         if confirmation_result.action == "confirm":
-            self._asked_tools[tool_name] = tool_params
+            self._asked_tools.setdefault(tool_name, []).append(deepcopy(tool_params))

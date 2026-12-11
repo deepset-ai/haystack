@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    Preserve Unicode characters when ``RecursiveDocumentSplitter`` splits or overlaps text by token.
+    If a token boundary falls within a character, the splitter cuts before that character so chunks stay within
+    ``split_length``. This can reduce the overlap.

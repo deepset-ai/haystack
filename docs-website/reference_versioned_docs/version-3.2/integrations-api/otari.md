@@ -229,7 +229,7 @@ and usage tracking. By default, this component calls the otari.ai gateway. For a
 region, whose API keys start with `otk_v1_eu_`, set `api_base_url` to `"https://eu.api.otari.ai/api/v1"`.
 To call a gateway you run yourself, set `api_base_url`, for example to `"http://localhost:8000/api/v1"`.
 
-Name models with a selector the gateway accepts, such as `provider:model` (`"openai:gpt-5-mini"`,
+Name models with a selector the gateway accepts, such as `provider:model` (`"openai:gpt-6.1-terra"`,
 `"anthropic:claude-sonnet-4-6"`), a model alias, or a routing policy name. For details, see the
 [Otari model docs](https://github.com/mozilla-ai/otari/blob/main/docs/models.md).
 
@@ -267,7 +267,7 @@ print(response["replies"][0].meta["usage"]["cost_usd"])
 __init__(
     *,
     api_key: Secret = Secret.from_env_var("OTARI_API_KEY"),
-    model: str = "openai:gpt-5-mini",
+    model: str = "openai:gpt-6.1-terra",
     streaming_callback: StreamingCallbackT | None = None,
     api_base_url: str = "https://api.otari.ai/api/v1",
     generation_kwargs: dict[str, Any] | None = None,
@@ -285,7 +285,7 @@ Creates an instance of OtariChatGenerator.
 
 - **api_key** (<code>Secret</code>) – The Otari API key: a key issued by your gateway, or an otari.ai API key.
   Defaults to the `OTARI_API_KEY` environment variable.
-- **model** (<code>str</code>) – The model selector, for example `"openai:gpt-5-mini"`. The gateway must have the provider configured.
+- **model** (<code>str</code>) – The model selector, for example `"openai:gpt-6.1-terra"`. The gateway must have the provider configured.
 - **streaming_callback** (<code>StreamingCallbackT | None</code>) – A callback function that is called when a new token is received from the stream.
   The callback function accepts StreamingChunk as an argument.
 - **api_base_url** (<code>str</code>) – The OpenAI-compatible API root of the Otari gateway, including the `/api/v1` path.

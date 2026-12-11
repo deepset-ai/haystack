@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import inspect
+import warnings
 from collections import Counter
 from dataclasses import dataclass
 from typing import Any, Literal, cast
@@ -102,6 +103,7 @@ _RUN_METADATA_STATE_KEYS: dict[str, dict[str, Any]] = {
 #   (e.g. a `before_llm` hook that triggers compaction once the context grows too large). Kept internal rather than
 #   exposed as an output because it is a best-effort snapshot; see `_record_context_tokens`.
 # - `max_agent_steps`: the Agent's step limit, for hooks to read alongside `step_count`.
+# - `hook_point`: the hook point whose hooks are running, so a hook registered at several points can tell them apart.
 _INTERNAL_STATE_KEYS: dict[str, dict[str, Any]] = {
     "continue_run": {"type": bool, "handler": replace_values},
     "stop_run": {"type": str, "handler": replace_values},
@@ -109,7 +111,17 @@ _INTERNAL_STATE_KEYS: dict[str, dict[str, Any]] = {
     "hook_context": {"type": dict[str, Any], "handler": replace_values},
     "context_tokens": {"type": int, "handler": replace_values},
     "max_agent_steps": {"type": int, "handler": replace_values},
+    "hook_point": {"type": str, "handler": replace_values},
 }
+
+
+class _InputOmitted:
+    """
+    Sentinel used as the default for optional Agent state and prompt variable input sockets.
+
+    When the pipeline supplies this default, the Agent excludes the corresponding
+    key from its run inputs. Explicitly provided values, including `None`, are preserved.
+    """
 
 
 def _get_run_method_params(instance: "Agent") -> set[str]:
@@ -210,6 +222,25 @@ def _pending_tool_call_messages_from_state(state: State) -> list[ChatMessage]:
         return []
     last_message = messages[-1]
     return [last_message] if last_message.tool_calls else []
+
+
+def _warn_on_inputs_from_state_missing_from_schema(tools: list[Tool], state_schema: dict[str, Any]) -> None:
+    """
+    Emit a `FutureWarning` for each `inputs_from_state` key that is not declared in the Agent's state schema.
+
+    State only holds keys from the schema, so such a key is never injected and the tool runs without it.
+    """
+    for tool in tools:
+        for state_key in tool.inputs_from_state or {}:
+            if state_key in state_schema:
+                continue
+            warnings.warn(
+                f"Tool '{tool.name}' reads state key '{state_key}' through `inputs_from_state`, but '{state_key}' is "
+                f"not in the Agent's `state_schema`, so the tool will never receive it. Add '{state_key}' to "
+                "`state_schema` to fix this. Starting with Haystack 3.7, this will raise a `ValueError`.",
+                FutureWarning,
+                stacklevel=2,
+            )
 
 
 def _get_tool_telemetry_data(tool: Tool) -> dict[str, Any]:
@@ -567,7 +598,7 @@ class Agent:
             output_types[param] = config["type"]
             # Run-metadata keys are populated by the Agent itself and exposed as outputs only, not inputs.
             if param not in self._run_method_params and param not in _RUN_METADATA_STATE_KEYS:
-                component.set_input_type(self, name=param, type=config["type"], default=None)
+                component.set_input_type(self, name=param, type=config["type"], default=_InputOmitted)
         component.set_output_types(self, **output_types)
 
         # --- Prompt builders ---
@@ -634,7 +665,9 @@ class Agent:
             if required_variables == "*" or (isinstance(required_variables, list) and var_name in required_variables):
                 component.set_input_type(self, name=var_name, type=Any)
             else:
-                component.set_input_type(self, name=var_name, type=Any, default=None)
+                # Use the sentinel so a variable the Pipeline did not provide is left out of the prompt variables,
+                # as when calling `run` directly, instead of being rendered as "None".
+                component.set_input_type(self, name=var_name, type=Any, default=_InputOmitted)
 
     def warm_up(self) -> None:
         """Warm up the tools, hooks, and the underlying chat generator."""
@@ -815,6 +848,7 @@ class Agent:
                 f"{type(self.chat_generator).__name__} does not accept tools parameter in its run method. "
                 "The Agent component requires a chat generator that supports tools when tools are provided."
             )
+        _warn_on_inputs_from_state_missing_from_schema(tools=flat_tools, state_schema=self.resolved_state_schema)
 
         state_kwargs: dict[str, Any] = {key: kwargs[key] for key in self.resolved_state_schema.keys() if key in kwargs}
         state = State(schema=self.resolved_state_schema, data=state_kwargs)
@@ -868,6 +902,10 @@ class Agent:
         if tools is None:
             return _spawn_tools(tools=self.tools)
 
+        # Handle explicit empty overrides before all() treats them as lists of names.
+        if isinstance(tools, list) and not tools:
+            return []
+
         if isinstance(tools, list) and all(isinstance(t, str) for t in tools):
             return _select_tools_by_name(self.tools, cast(list[str], tools))
 
@@ -900,6 +938,7 @@ class Agent:
             precedence, keys set only at initialization are kept.
         :param tools: Optional list of Tool objects, a Toolset, or list of tool names to use for this run.
             When passing tool names, tools are selected from the Agent's originally configured tools.
+            Pass an empty list to run without tools.
             Tool and Toolset objects passed here are warmed up automatically; the caller is responsible for
             closing them if they hold resources.
         :param hook_context: Optional dictionary of request-scoped resources made available to hooks via
@@ -925,8 +964,9 @@ class Agent:
               `messages` whose `tool_call_result.origin.tool_name` matches it, which may not be `last_message` when
               the model called several tools at once), or `"max_agent_steps"` (the Agent hit `max_agent_steps` before
               meeting an exit condition), or a custom reason a hook supplied through the `stop_run` state key.
-            - Any additional keys defined in the `state_schema`.
+            - Additional keys from `state_schema` passed as inputs or set during the run.
         """
+        kwargs = {key: value for key, value in kwargs.items() if value is not _InputOmitted}
         agent_inputs = {"messages": messages, "streaming_callback": streaming_callback, **kwargs}
         self.warm_up()
         # warm up tools passed at runtime
@@ -996,6 +1036,7 @@ class Agent:
             precedence, keys set only at initialization are kept.
         :param tools: Optional list of Tool objects, a Toolset, or list of tool names to use for this run.
             When passing tool names, tools are selected from the Agent's originally configured tools.
+            Pass an empty list to run without tools.
             Tool and Toolset objects passed here are warmed up automatically; the caller is responsible for
             closing them if they hold resources.
         :param hook_context: Optional dictionary of request-scoped resources made available to hooks via
@@ -1021,8 +1062,9 @@ class Agent:
               `messages` whose `tool_call_result.origin.tool_name` matches it, which may not be `last_message` when
               the model called several tools at once), or `"max_agent_steps"` (the Agent hit `max_agent_steps` before
               meeting an exit condition), or a custom reason a hook supplied through the `stop_run` state key.
-            - Any additional keys defined in the `state_schema`.
+            - Additional keys from `state_schema` passed as inputs or set during the run.
         """
+        kwargs = {key: value for key, value in kwargs.items() if value is not _InputOmitted}
         agent_inputs = {"messages": messages, "streaming_callback": streaming_callback, **kwargs}
         await self.warm_up_async()
         # warm up tools passed at runtime
