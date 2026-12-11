@@ -89,7 +89,6 @@ prompt_builder = ChatPromptBuilder(
 
 llm = OpenAIChatGenerator(
     api_key=Secret.from_env_var("OPENAI_API_KEY"),
-    model="gpt-5-nano",
 )
 
 pipe = Pipeline()
