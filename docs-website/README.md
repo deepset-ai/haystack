@@ -25,7 +25,7 @@ This documentation site is built with Docusaurus 3 and provides comprehensive gu
 
 ## Prerequisites
 
-- **Node.js** 18 or higher
+- **Node.js** 22.x (used in CI)
 - **npm** (included with Node.js) or Yarn
 
 ## Quick Start
@@ -74,7 +74,7 @@ docs-website/
 │   └── theme/                   # Docusaurus theme customizations
 ├── static/                       # Static assets (images, files)
 ├── scripts/                      # Build and test scripts
-│   ├── generate_requirements.py # Generates Python dependencies
+│   ├── extract_sidebar.mjs    # Exports a sidebar as JSON during branch-off
 │   ├── setup-dev.sh             # Development environment setup
 │   └── test_python_snippets.py  # Tests Python code in docs
 ├── sidebars.js                   # Navigation for docs/
@@ -89,10 +89,10 @@ docs-website/
 
 | Technology | Version | Purpose |
 |------------|---------|---------|
-| [Docusaurus](https://docusaurus.io/) | 3.8.1 | Static site generator |
+| [Docusaurus](https://docusaurus.io/) | 3.10.2 | Static site generator |
 | [React](https://react.dev/) | 19.0.0 | UI framework |
 | [MDX](https://mdxjs.com/) | 3.0.0 | Markdown with JSX |
-| [Node.js](https://nodejs.org/) | ≥18.0 | Runtime environment |
+| [Node.js](https://nodejs.org/) | 22.x (used in CI) | Runtime environment |
 
 **Key Docusaurus Plugins:**
 - `@docusaurus/plugin-content-docs` — Two separate instances of this plugin run simultaneously:
@@ -144,7 +144,7 @@ Documentation versions are released alongside Haystack releases and are fully au
 
 **Automated Workflows:**
 - `promote_unstable_docs.yml` - Automatically triggered during Haystack releases
-- `minor_version_release.yml` - Creates new version directories and updates version configuration
+- `branch_off.yml` - Creates the unstable documentation snapshot for the upcoming release
 
 These workflows automatically create versioned documentation snapshots and pull requests during the release process.
 
@@ -162,6 +162,6 @@ The local plugin `plugins/markdownForAgents.js` runs after `npm run build` and m
 - **Discoverability**: Each HTML page has a `<link rel="alternate" type="text/markdown">` tag and a link to `llms.txt`.
 - **Sitemap**: Docusaurus lists indexable pages across published versions.
 
-When renaming a docs page, add its permanent alias to `vercel.json` before the Markdown redirects. Use the existing `{/}?` suffix to accept either trailing-slash form. Docusaurus reads these aliases to generate redirect pages for static hosts.
+When renaming a docs page, add its permanent redirect to `vercel.json` before the Markdown redirects. Test redirects on a Vercel preview or with a local server that applies the Vercel rules.
 
 These files only exist in the build output. To check them locally, run `npm run build` and look in `build/`.

@@ -5,14 +5,7 @@
 // @ts-check
 
 import {themes as prismThemes} from 'prism-react-renderer';
-import vercel from './vercel.json' with { type: 'json' };
 import versions from './versions.json' with { type: 'json' };
-
-// The optional trailing slash is a Vercel pattern; Docusaurus expects a literal route.
-const docAliases = vercel.redirects
-  .filter(rule => rule.permanent && rule.source.endsWith('{/}?') &&
-    (rule.destination.startsWith('/docs/') || rule.destination.startsWith('/:docs/')))
-  .map(rule => ({from: rule.source.slice(0, -4), to: rule.destination}));
 
 // Keep the total number of built versions constant to keep memory/build time reasonable
 // Build the current version (docs/), the unstable version (e.g. 3.x-unstable, only present during the release process)
@@ -165,20 +158,6 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     ],
     // Writes llms.txt and a Markdown copy of every docs page for AI agents
     [require.resolve('./plugins/markdownForAgents'), { versionSegments }],
-    [
-      '@docusaurus/plugin-client-redirects',
-      {
-        // Use the CDN aliases for static HTML redirects as well, including on non-Vercel hosts.
-        redirects: docAliases.filter(alias => !alias.from.includes(':')),
-        createRedirects(existingPath) {
-          const match = existingPath.match(/^(\/docs(?:\/[\w.-]+)?)\/([^/]+)$/);
-          if (!match) return [];
-          const [, prefix, slug] = match;
-          return docAliases.filter(alias => alias.to === `/:docs/${slug}`)
-            .map(alias => prefix + '/' + alias.from.split('/').pop());
-        },
-      },
-    ],
     [
       '@docusaurus/plugin-vercel-analytics',
       {

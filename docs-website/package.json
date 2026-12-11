@@ -19,7 +19,6 @@
   "dependencies": {
     "@docusaurus/core": "3.10.2",
     "@docusaurus/faster": "3.10.2",
-    "@docusaurus/plugin-client-redirects": "3.10.2",
     "@docusaurus/plugin-content-docs": "3.10.2",
     "@docusaurus/plugin-ideal-image": "3.10.2",
     "@docusaurus/plugin-vercel-analytics": "3.10.2",
