@@ -384,12 +384,19 @@ def _is_module_allowed(module_name: str) -> bool:
     return any(_module_matches(module_name, p) for p in patterns)
 
 
-def _check_module_allowed(module_name: str) -> None:
-    """Raise :class:`DeserializationError` if `module_name` is not on the allowlist."""
+def _check_module_allowed(module_name: str, *, subject: str = "a class") -> None:
+    """
+    Raise :class:`DeserializationError` if `module_name` is not on the allowlist.
+
+    :param module_name:
+        The module to check.
+    :param subject:
+        What is being deserialized from the module, used only for the error message.
+    """
     if _is_module_allowed(module_name):
         return
     raise DeserializationError(
-        f"Refusing to deserialize a class from module '{module_name}': the module is not on the "
+        f"Refusing to deserialize {subject} from module '{module_name}': the module is not on the "
         f"trusted-module allowlist. If you trust the source of this serialized data, you can either:\n"
         f"  - extend the allowlist for this call: "
         f"Pipeline.load(..., allowed_modules=['{module_name}']),\n"

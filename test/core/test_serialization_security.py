@@ -2,12 +2,14 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import email.utils
 import functools
 import io
 import json
 import logging
 import operator
 import os
+import re
 import subprocess
 import types
 from collections.abc import Callable
@@ -403,6 +405,20 @@ class TestDeserializeCallableAllowlist:
         with _deserialization_context(allowed_modules=["unrelated"]):
             with pytest.raises(DeserializationError, match="not on the trusted-module allowlist"):
                 deserialize_callable("subprocess.Popen")
+
+    def test_untrusted_callable_error_names_a_module_that_can_be_allowed(self):
+        # The handle is the path of a callable, not of a module: allowing the handle itself would not
+        # let it resolve, so the error has to name a module that does.
+        handle = "email.utils.formatdate"
+        with pytest.raises(DeserializationError, match="not on the trusted-module allowlist") as exc_info:
+            deserialize_callable(handle)
+        message = str(exc_info.value)
+        assert handle in message
+        suggested = re.search(r"allowed_modules=\['([^']+)'\]", message)
+        assert suggested is not None
+
+        with _deserialization_context(allowed_modules=[suggested.group(1)]):
+            assert deserialize_callable(handle) is email.utils.formatdate
 
 
 class TestDeniedBuiltins:
