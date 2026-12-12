@@ -24,7 +24,7 @@ npm start
 
 **Note:** All subsequent commands in this guide should be run from the `haystack/docs-website` directory unless otherwise specified.
 
-4. Edit under `docs/` for the unstable version, and under `versioned_docs/version-<highest>/` for the latest stable release. If you add a new page, include its ID in `sidebars.js` or the appropriate versioned sidebar.
+4. Edit under `docs/` for the unstable version, and under `versioned_docs/version-<latest-stable>/` for the latest stable release. If you add a new page, include its ID in `sidebars.js` or the appropriate versioned sidebar.
 
 5. Optional production check:
 
@@ -77,7 +77,7 @@ git push -u origin HEAD
 | Your change | Edit here | Also edit here |
 |---|---|---|
 | New feature on Haystack `main` | `docs/` | — |
-| Fix in current stable docs | `docs/` | `versioned_docs/version-<highest>/` (for example, `version-2.20`) |
+| Fix in current stable docs | `docs/` | `versioned_docs/version-<latest-stable>/` (for example, `version-2.20`) |
 | API reference content | Edit Python docstrings in main repo | — |
 
 ### Page Frontmatter
@@ -140,10 +140,10 @@ Because `docs/` and `reference/` are separate Docusaurus plugin instances, you m
 
 ```md
 <!-- From docs/ to reference/ -->
-See the [Pipeline API Reference](/reference/haystack-api/pipelines/pipeline)
+See the [Pipeline API Reference](/reference/pipeline-api)
 
 <!-- From reference/ to docs/ -->
-See the [Pipeline Concepts Guide](/docs/concepts/pipelines)
+See the [Pipeline Concepts Guide](/docs/pipelines)
 ```
 
 **Note:** Always use `/docs/` or `/reference/` as the path prefix when linking across sections, not relative paths like `../../reference/`.
@@ -256,11 +256,11 @@ If you're fixing an error in the current release documentation (for example, inc
 
 ✅ Edit files in BOTH locations:
 1. `docs/` (so the fix persists in future versions)
-2. `versioned_docs/version-<highest>/` (the highest-numbered version directory)
+2. `versioned_docs/version-<latest-stable>/`
 
 Example: A code example has a bug in the Pipelines guide → fix it in both `docs/concepts/pipelines.mdx` AND `versioned_docs/version-2.20/concepts/pipelines.mdx` (if 2.20 is the current stable release)
 
-**Pro tip:** When fixing bugs in current release docs, make the change in `docs/` first, then copy it to the highest-numbered versioned directory to ensure consistency.
+**Pro tip:** When fixing bugs in current release docs, make the change in `docs/` first, then copy it to the latest stable version directory to ensure consistency.
 
 ## Preview Deployments
 

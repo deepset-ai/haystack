@@ -1,4 +1,21 @@
 {
+  "routes": [
+    {
+      "src": "^/(?:docs(?:/.*)?|reference(?:/.*)?|blog/?|markdown-page/?|versions/?)?$",
+      "headers": { "Vary": "Accept", "Cache-Control": "public, max-age=0, must-revalidate" },
+      "continue": true
+    }
+  ],
+  "headers": [
+    {
+      "source": "/:path*.md",
+      "headers": [{ "key": "Content-Type", "value": "text/markdown; charset=utf-8" }]
+    },
+    {
+      "source": "/(llms.txt|reference-index.txt)",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }]
+    }
+  ],
   "rewrites": [
     {
       "source": "/.well-known/:path*",
@@ -6,6 +23,45 @@
     }
   ],
   "redirects": [
+    { "source": "/docs{/}?", "destination": "/docs/intro", "permanent": true },
+    { "source": "/docs/get_started{/}?", "destination": "/docs/get-started", "permanent": true },
+    { "source": "/docs/document_store{/}?", "destination": "/docs/document-store", "permanent": true },
+    { "source": "/docs/components_overview{/}?", "destination": "/docs/components", "permanent": true },
+    { "source": "/docs/nodes_overview{/}?", "destination": "/docs/components", "permanent": true },
+    { "source": "/docs/retriever{/}?", "destination": "/docs/retrievers", "permanent": true },
+    { "source": "/docs/ranker{/}?", "destination": "/docs/rankers", "permanent": true },
+    { "source": "/docs/pipeline{/}?", "destination": "/docs/pipelines", "permanent": true },
+    { "source": "/docs/prompt_node{/}?", "destination": "/docs/promptbuilder", "permanent": true },
+    { "source": "/docs/join_documents{/}?", "destination": "/docs/documentjoiner", "permanent": true },
+    { "source": "/docs/dynamicchatpromptbuilder{/}?", "destination": "/docs/chatpromptbuilder", "permanent": true },
+    { "source": "/docs/dynamicpromptbuilder{/}?", "destination": "/docs/promptbuilder", "permanent": true },
+    { "source": "/docs/generators-vs-chat-generators{/}?", "destination": "/docs/choosing-the-right-generator", "permanent": true },
+    { "source": "/docs/sentencewindowretrieval{/}?", "destination": "/docs/sentencewindowretriever", "permanent": true },
+    { "source": "/docs/openaigenerator{/}?", "destination": "/docs/openaichatgenerator", "permanent": true },
+    { "source": "/docs/azureopenaigenerator{/}?", "destination": "/docs/azureopenaichatgenerator", "permanent": true },
+    { "source": "/docs/huggingfaceapigenerator{/}?", "destination": "/docs/huggingfaceapichatgenerator", "permanent": true },
+    { "source": "/docs/huggingfacelocalgenerator{/}?", "destination": "/docs/transformerschatgenerator", "permanent": true },
+    { "source": "/docs/huggingfacelocalchatgenerator{/}?", "destination": "/docs/transformerschatgenerator", "permanent": true },
+    { "source": "/docs/dalleimagegenerator{/}?", "destination": "/docs/openaiimagegenerator", "permanent": true },
+    { "source": "/docs/extractivereader{/}?", "destination": "/docs/transformersextractivereader", "permanent": true },
+    { "source": "/docs/namedentityextractor{/}?", "destination": "/docs/transformersnamedentityextractor", "permanent": true },
+    { "source": "/docs/transformerssimilarityranker{/}?", "destination": "/docs/sentencetransformerssimilarityranker", "permanent": true },
+    { "source": "/docs/toolinvoker{/}?", "destination": "/docs/agent", "permanent": true },
+    { "source": "/docs/asyncpipeline{/}?", "destination": "/docs/pipelines", "permanent": true },
+    { "source": "/docs/function-calling{/}?", "destination": "/docs/tool", "permanent": true },
+    { "source": "/docs/fastembedcolbertranker{/}?", "destination": "/docs/fastembedlateinteractionranker", "permanent": true },
+    { "source": "/docs/pipeline-templates{/}?", "destination": "/docs/pipelines", "permanent": true },
+    { "source": "/docs/external-integrations-converters{/}?", "destination": "/docs/converters", "permanent": true },
+    { "source": "/docs/next/external-integrations-development{/}?", "destination": "/docs/next/production-usage", "permanent": true },
+    { "source": "/docs/external-integrations-development{/}?", "destination": "/docs/production-usage", "permanent": true },
+    { "source": "/:docs(docs(?:/[\\w.-]+)?)/amazonbedrockgenerator{/}?", "destination": "/:docs/amazonbedrockchatgenerator", "permanent": true },
+    { "source": "/:docs(docs(?:/[\\w.-]+)?)/anthropicgenerator{/}?", "destination": "/:docs/anthropicchatgenerator", "permanent": true },
+    { "source": "/:docs(docs(?:/[\\w.-]+)?)/coheregenerator{/}?", "destination": "/:docs/coherechatgenerator", "permanent": true },
+    { "source": "/:docs(docs(?:/[\\w.-]+)?)/llamacppgenerator{/}?", "destination": "/:docs/llamacppchatgenerator", "permanent": true },
+    { "source": "/:docs(docs(?:/[\\w.-]+)?)/nvidiagenerator{/}?", "destination": "/:docs/nvidiachatgenerator", "permanent": true },
+    { "source": "/:docs(docs(?:/[\\w.-]+)?)/ollamagenerator{/}?", "destination": "/:docs/ollamachatgenerator", "permanent": true },
+    { "source": "/:docs(docs(?:/[\\w.-]+)?)/togetheraigenerator{/}?", "destination": "/:docs/togetheraichatgenerator", "permanent": true },
+    { "source": "/:docs(docs(?:/[\\w.-]+)?)/watsonxgenerator{/}?", "destination": "/:docs/watsonxchatgenerator", "permanent": true },
     {
       "source": "/docs/experimental-package",
       "destination": "/docs/intro",
@@ -43,16 +99,6 @@
     },
     {
       "source": "/reference/:ver-unstable/:slug*",
-      "destination": "/reference/:slug*",
-      "permanent": true
-    },
-    {
-      "source": "/docs/next/:slug*",
-      "destination": "/docs/:slug*",
-      "permanent": true
-    },
-    {
-      "source": "/reference/next/:slug*",
       "destination": "/reference/:slug*",
       "permanent": true
     },
@@ -97,23 +143,18 @@
       "permanent": true
     },
     {
-      "source": "/reference/classifiers-api",
-      "destination": "/reference/routers-api",
-      "permanent": true
-    },
-    {
       "source": "/reference/connectors-api",
       "destination": "/reference/tools-api",
       "permanent": true
     },
     {
       "source": "/reference/websearch-api",
-      "destination": "/reference/integrations-api",
+      "destination": "/reference/category/integrations-api",
       "permanent": true
     },
     {
       "source": "/reference/integrations",
-      "destination": "/reference/integrations-api",
+      "destination": "/reference/category/integrations-api",
       "permanent": true
     },
     {
@@ -365,6 +406,18 @@
       "source": "/reference/3.2/:slug*",
       "destination": "/reference/:slug*",
       "permanent": true
+    },
+    {
+      "source": "/",
+      "has": [{ "type": "header", "key": "accept", "value": "^\\s*(?i:text/markdown(?:\\s*;\\s*q=(?:1(?:\\.0*)?|0\\.0*[1-9]\\d*))?)\\s*$" }],
+      "destination": "/index.md",
+      "permanent": false
+    },
+    {
+      "source": "/:page((?!.*\\.[a-zA-Z][\\w-]*/?$)(?:docs|reference)(?:/[^/]+)*|blog|markdown-page|versions){/}?",
+      "has": [{ "type": "header", "key": "accept", "value": "^\\s*(?i:text/markdown(?:\\s*;\\s*q=(?:1(?:\\.0*)?|0\\.0*[1-9]\\d*))?)\\s*$" }],
+      "destination": "/:page.md",
+      "permanent": false
     }
   ]
 }

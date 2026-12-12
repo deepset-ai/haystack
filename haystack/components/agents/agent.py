@@ -96,7 +96,8 @@ _RUN_METADATA_STATE_KEYS: dict[str, dict[str, Any]] = {
 # Internal state keys the Agent manages for run control and hooks. Like run-metadata keys they are reserved and cannot
 # be redefined by users, but unlike them they are NOT exposed as Agent inputs or outputs (purely internal state):
 # - `continue_run`: set by an `on_exit` hook to keep the Agent running instead of stopping (re-read each exit attempt).
-# - `stop_run`: set by a hook to stop the run, read before each LLM call and used as the `exit_reason`.
+# - `stop_run`: set by a hook to stop the run, read after the `before_llm` and `after_tool` hooks and used as the
+#   `exit_reason`, even when the same step also meets an exit condition or reaches `max_agent_steps`.
 # - `tools`: the flattened tools available in the current step, so a hook can inspect them (e.g. HITL confirmation).
 # - `hook_context`: per-run request-scoped resources passed to `run`/`run_async` for hooks to read.
 # - `context_tokens`: approximate current context-window size, refreshed after each LLM call, for hooks to read
@@ -1167,6 +1168,11 @@ class Agent:
 
             exe_context.counter += 1
             exe_context.state.set("step_count", exe_context.counter)
+            # A before_tool or after_tool hook requested a stop: end the run here so its reason wins over an exit
+            # condition or the step limit reached in this same step.
+            if (reason := exe_context.state.data.get("stop_run")) is not None:
+                exe_context.state.set("exit_reason", reason)
+                return False
             exit_condition_tool = (
                 None
                 if self.exit_conditions == ["text"]
@@ -1237,6 +1243,11 @@ class Agent:
 
             exe_context.counter += 1
             exe_context.state.set("step_count", exe_context.counter)
+            # A before_tool or after_tool hook requested a stop: end the run here so its reason wins over an exit
+            # condition or the step limit reached in this same step.
+            if (reason := exe_context.state.data.get("stop_run")) is not None:
+                exe_context.state.set("exit_reason", reason)
+                return False
             exit_condition_tool = (
                 None
                 if self.exit_conditions == ["text"]
