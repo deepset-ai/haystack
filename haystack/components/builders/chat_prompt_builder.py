@@ -11,13 +11,15 @@ from haystack.dataclasses.chat_message import ChatMessage, ChatRole, TextContent
 from haystack.lazy_imports import LazyImport
 from haystack.utils import Jinja2TimeExtension
 from haystack.utils.jinja2_chat_extension import ChatMessageExtension
-from haystack.utils.jinja2_extensions import _extract_template_variables_and_assignments
+from haystack.utils.jinja2_extensions import _extract_prompt_variables
 from haystack.utils.jinja2_sandbox import HaystackSandboxedEnvironment
 
 logger = logging.getLogger(__name__)
 
 with LazyImport("Run 'pip install \"arrow>=1.3.0\"'") as arrow_import:
     import arrow  # noqa: F401
+
+_TEMPLATE_ROLES = (ChatRole.USER, ChatRole.SYSTEM)
 
 NO_TEXT_ERROR_MESSAGE = "ChatMessages from {role} role must contain text. Received ChatMessage with no text: {message}"
 
@@ -94,7 +96,7 @@ class ChatPromptBuilder:
 
     messages = [system_message, ChatMessage.from_user("What's the weather forecast for {{location}} in the next {{day_count}} days?")]
 
-    res = pipe.run(data={"prompt_builder": {"template_variables": {"location": location, "day_count": "5"},
+    res = pipe.run(data={"prompt_builder": {"template_variables": {"location": location, "language": language, "day_count": "5"},
                                         "template": messages}})
 
     print(res["llm"]["replies"][0].text)
@@ -160,29 +162,7 @@ class ChatPromptBuilder:
         if arrow_import.is_successful():
             self._env.add_extension(Jinja2TimeExtension)
 
-        extracted_variables = []
-        if template and not variables:
-            if isinstance(template, list):
-                for message in template:
-                    if message.is_from(ChatRole.USER) or message.is_from(ChatRole.SYSTEM):
-                        # infer variables from template
-                        if message.text is None:
-                            raise ValueError(NO_TEXT_ERROR_MESSAGE.format(role=message.role.value, message=message))
-                        for text in message.texts:
-                            if "templatize_part" in text:
-                                raise ValueError(FILTER_NOT_ALLOWED_ERROR_MESSAGE)
-                            assigned_variables, template_variables = _extract_template_variables_and_assignments(
-                                env=self._env, template=text
-                            )
-                            extracted_variables += list(template_variables - assigned_variables)
-            elif isinstance(template, str):
-                assigned_variables, template_variables = _extract_template_variables_and_assignments(
-                    env=self._env, template=template
-                )
-                extracted_variables = list(template_variables - assigned_variables)
-
-        extracted_variables = extracted_variables or []
-        self.variables = variables or extracted_variables
+        self.variables = variables or (self._extract_variables(template) if template else [])
         self.required_variables = required_variables or []
 
         if len(self.variables) > 0 and required_variables is None:
@@ -200,6 +180,25 @@ class ChatPromptBuilder:
                 component.set_input_type(self, var, Any)
             else:
                 component.set_input_type(self, var, Any, "")
+
+    def _extract_variables(self, template: list[ChatMessage] | str, *, runtime: bool = False) -> list[str]:
+        if isinstance(template, str):
+            texts = [template]
+        else:
+            texts = []
+            for message in template:
+                if message.role not in _TEMPLATE_ROLES:
+                    continue
+                if message.text is None:
+                    raise ValueError(NO_TEXT_ERROR_MESSAGE.format(role=message.role.value, message=message))
+                texts.extend(message.texts)
+
+        variables: list[str] = []
+        for text in texts:
+            if isinstance(template, list) and "templatize_part" in text:
+                raise ValueError(FILTER_NOT_ALLOWED_ERROR_MESSAGE)
+            variables.extend(_extract_prompt_variables(env=self._env, template=text, runtime=runtime))
+        return variables
 
     @component.output_types(prompt=list[ChatMessage])
     def run(
@@ -227,12 +226,13 @@ class ChatPromptBuilder:
         :returns: A dictionary with the following keys:
             - `prompt`: The updated list of `ChatMessage` objects after rendering the templates.
         :raises ValueError:
-            If `template` is empty or contains elements that are not instances of `ChatMessage`.
+            If the template is empty, contains invalid messages, or a required variable is missing.
         """
         kwargs = kwargs or {}
         template_variables = template_variables or {}
         template_variables_combined = {**kwargs, **template_variables}
 
+        runtime_template = template
         if template is None:
             template = self.template
 
@@ -249,11 +249,13 @@ class ChatPromptBuilder:
                 f"are ChatMessage instances."
             )
 
+        if isinstance(template, str) or any(message.role in _TEMPLATE_ROLES for message in template):
+            self._validate_variables(set(template_variables_combined), template=runtime_template)
+
         processed_messages = []
         if isinstance(template, list):
             for message in template:
-                if message.is_from(ChatRole.USER) or message.is_from(ChatRole.SYSTEM):
-                    self._validate_variables(set(template_variables_combined.keys()))
+                if message.role in _TEMPLATE_ROLES:
                     if message.text is None:
                         raise ValueError(NO_TEXT_ERROR_MESSAGE.format(role=message.role.value, message=message))
                     rendered_content = list(message._content)
@@ -269,7 +271,6 @@ class ChatPromptBuilder:
                 else:
                     processed_messages.append(message)
         elif isinstance(template, str):
-            self._validate_variables(set(template_variables_combined.keys()))
             processed_messages = self._render_chat_messages_from_str_template(template, template_variables_combined)
 
         return {"prompt": processed_messages}
@@ -294,17 +295,24 @@ class ChatPromptBuilder:
 
         return messages
 
-    def _validate_variables(self, provided_variables: set[str]) -> None:
+    def _validate_variables(
+        self, provided_variables: set[str], *, template: list[ChatMessage] | str | None = None
+    ) -> None:
         """
         Checks if all the required template variables are provided.
 
         :param provided_variables:
             A set of provided template variables.
+        :param template:
+            The runtime template, if provided.
         :raises ValueError:
-            If no template is provided or if all the required template variables are not provided.
+            If any of the required template variables is not provided.
         """
         if self.required_variables == "*":
-            required_variables = sorted(self.variables)
+            variables = self.variables
+            if template is not None and self._variables is None:
+                variables = self._extract_variables(template, runtime=True)
+            required_variables = sorted(variables)
         else:
             required_variables = self.required_variables
         missing_variables = [var for var in required_variables if var not in provided_variables]
