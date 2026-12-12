@@ -51,3 +51,18 @@ Exact match measures the proportion of cases where the predicted Answer is ident
 ### [AnswerF1Evaluator](../../pipeline-components/evaluators/answerf1evaluator.mdx)
 
 The F1 score gives partial credit when a predicted Answer shares some, but not all, of its words with the correct Answer. It is the harmonic mean of precision (the share of predicted words that are in the correct Answer) and recall (the share of correct words that are in the predicted Answer). For the example above, the predicted answer “A Python question answering library” gets an F1 score of about 0.89 instead of zero, because it contains four of the five words of the correct answer, ignoring the article “a”.
+
+## Aggregating Results Across Groups
+
+Evaluation sets often combine groups of different sizes, such as languages or document types. The same arithmetic applies to every metric on this page, including recall and exact match: a pooled score and the mean of per-group scores answer different questions, so state which one a reported number represents.
+
+For example, suppose an evaluation has 100 English questions with 90 correct answers and 10 Chinese questions with 5 correct answers:
+
+| Aggregation | Calculation | Result |
+|---|---|---|
+| Pooled (per example) | 95 correct / 110 questions | 86.4% |
+| Mean of group rates (per group) | (90% + 50%) / 2 | 70% |
+
+Both numbers are valid, but they describe different populations. The pooled rate reflects the whole evaluation set, where English examples dominate because there are more of them. The group-mean rate weights each language equally, regardless of sample size, so it answers “how well does this work per language on average?”
+
+Report the sample count with each rate and name the aggregation. For example, write “pooled accuracy (95/110 examples)” or “unweighted mean of per-language accuracy.” When per-group performance matters, show the per-group rates and counts before the aggregate so readers can see both the individual results and how they were combined.
