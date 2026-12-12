@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    ``DocumentSplitter`` now applies ``split_threshold`` to the final chunk when splitting by word with
+    ``respect_sentence_boundary=True``. Short final chunks are merged into the preceding chunk without duplicating
+    overlapping text.

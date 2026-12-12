@@ -32,7 +32,7 @@ hep_available: true
 - `split_overlap` is an integer indicating the number of overlapping words, sentences, or passages between chunks.
 - `split_threshold` is an integer indicating the minimum number of words, sentences, or passages that the document fragment should have. If the fragment is below the threshold, it will be attached to the previous one.
 
-With `split_by="word"` and `respect_sentence_boundary=True`, `DocumentSplitter` keeps sentences whole. It reduces or skips overlap when repeating sentences would push the next chunk over `split_length`. A sentence that exceeds `split_length` on its own gets its own chunk.
+With `split_by="word"` and `respect_sentence_boundary=True`, `DocumentSplitter` keeps sentences whole. It reduces or skips overlap when repeating sentences would push the next chunk over `split_length`. A sentence that exceeds `split_length` on its own gets its own chunk. If the final chunk is below `split_threshold`, it is merged into the previous chunk, which can then exceed `split_length`.
 
 When `split_by="token"`, strings such as `<|endoftext|>` in the source document are tokenized as ordinary text. They are preserved in the chunks and count toward the token limit.
 
