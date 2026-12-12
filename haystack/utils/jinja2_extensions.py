@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+from collections.abc import Iterable
 from typing import Any
 
 from jinja2 import Environment, meta, nodes
@@ -144,3 +145,83 @@ def _extract_template_variables_and_assignments(env: Environment, template: str)
     template_variables = meta.find_undeclared_variables(jinja2_ast)
     assigned_variables = _collect_assigned_variables(jinja2_ast)
     return assigned_variables, template_variables
+
+
+def _extract_prompt_variables(env: Environment, template: str, *, runtime: bool = False) -> list[str]:
+    """Keep the original input sockets at initialization, but check external reads in runtime templates."""
+    if not runtime:
+        assigned, referenced = _extract_template_variables_and_assignments(env=env, template=template)
+        return list(referenced - assigned)
+
+    ast = env.parse(template)
+    referenced = meta.find_undeclared_variables(ast)
+    # Jinja tracks reads before assignments, but also reports names assigned in every
+    # branch of an if as undeclared. Only disambiguate those conditional templates.
+    if ast.find(nodes.If) is None:
+        return list(referenced)
+    # Jinja marks each name in a nested unpacking target as a store. Macro
+    # declarations bind their name directly on the macro node.
+    bindings = {node.name for node in ast.find_all(nodes.Name) if node.ctx == "store"}
+    bindings.update(macro.name for macro in ast.find_all(nodes.Macro))
+    ambiguous = referenced & bindings
+    if ambiguous:
+        inputs = _reads_before_assignment(ast, ambiguous)
+        return list((referenced - ambiguous) | inputs)
+    return list(referenced)
+
+
+def _reads_before_assignment(ast: nodes.Template, names: set[str]) -> set[str]:
+    """Find names read on a path where the template has not yet bound them."""
+    inputs: set[str] = set()
+
+    def visit_body(body: Iterable[nodes.Node], bound: set[str]) -> set[str]:
+        scope = bound.copy()
+        for statement in body:
+            visit(statement, scope)
+        return scope
+
+    def visit(node: nodes.Node, bound: set[str]) -> None:
+        if isinstance(node, nodes.Name):
+            if node.ctx == "load" and node.name in names and node.name not in bound:
+                inputs.add(node.name)
+            elif node.ctx in ("store", "param"):
+                bound.add(node.name)
+        elif isinstance(node, nodes.Assign):
+            # The right-hand side reads the old value before the target is bound.
+            visit(node.node, bound)
+            visit(node.target, bound)
+        elif isinstance(node, (nodes.AssignBlock, nodes.FilterBlock)):
+            scope = visit_body(node.body, bound)
+            if node.filter is not None:
+                visit(node.filter, scope)
+            if isinstance(node, nodes.AssignBlock):
+                visit(node.target, bound)
+        elif isinstance(node, nodes.If):
+            branches = (node, *node.elif_)
+            for branch in branches:
+                visit(branch.test, bound)
+            scopes = [visit_body(branch.body, bound) for branch in branches]
+            scopes.append(visit_body(node.else_, bound))
+            bound.update(set.intersection(*scopes))
+        elif isinstance(node, nodes.For):
+            visit(node.iter, bound)
+            scope = bound.copy()
+            visit(node.target, scope)
+            if node.test is not None:
+                visit(node.test, scope)
+            visit_body(node.body, scope)
+            visit_body(node.else_, bound)
+        elif isinstance(node, nodes.With):
+            visit_body(node.values, bound)
+            scope = visit_body(node.targets, bound)
+            visit_body(node.body, scope)
+        else:
+            if isinstance(node, nodes.Macro):
+                bound.add(node.name)
+            if isinstance(node, (nodes.Macro, nodes.CallBlock, nodes.Scope, nodes.Block)):
+                bound = bound.copy()
+            for child in node.iter_child_nodes():
+                visit(child, bound)
+
+    visit_body(ast.body, set())
+    return inputs

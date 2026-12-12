@@ -12,6 +12,7 @@ from jinja2 import TemplateSyntaxError
 
 from haystack import component
 from haystack.components.builders.prompt_builder import PromptBuilder
+from haystack.core.errors import PipelineRuntimeError
 from haystack.core.pipeline.pipeline import Pipeline
 from haystack.dataclasses.document import Document
 
@@ -157,9 +158,62 @@ class TestPromptBuilder:
         builder = PromptBuilder(template=template, variables=variables, required_variables=["name", "var1"])
         assert builder.run(name="John", var1="How are you?") == {"prompt": "Hello, John! How are you?"}
 
-    def test_run_overwriting_default_template(self):
-        builder = PromptBuilder(template="Hello, {{ name }}!")
+    def test_runtime_template_with_optional_variable(self):
+        builder = PromptBuilder(template="Hello, {{ name }}!", required_variables=["name"])
         assert builder.run("Hello, {{ var1 }}{{ name }}!!", name="John") == {"prompt": "Hello, John!!"}
+
+    def test_runtime_template_requires_new_variables_in_pipeline(self):
+        pipe = Pipeline()
+        pipe.add_component("builder", PromptBuilder(template="{{ question }}"))
+        template = "Evidence: {{ evidence }} | Question: {{ question }}"
+        with pytest.raises(PipelineRuntimeError, match="Missing required input variables in PromptBuilder: evidence"):
+            pipe.run({"builder": {"template": template, "question": "Q"}})
+
+    def test_runtime_template_replaces_inferred_variables_for_one_run(self):
+        builder = PromptBuilder(template="{{ question }}")
+        assert builder.run(template="{{ evidence }}", template_variables={"evidence": "E"}) == {"prompt": "E"}
+        assert builder.run(question="Q") == {"prompt": "Q"}
+
+    def test_runtime_template_respects_explicit_variables(self):
+        builder = PromptBuilder(template="", variables=["question"])
+        assert builder.run(template="{{ question }}{{ extra }}", question="Q") == {"prompt": "Q"}
+
+    @pytest.mark.parametrize(
+        "template",
+        [
+            "{% set query = query | trim %}Question: {{ query }}",
+            "{% if normalize %}{% set query = query | trim %}{% else %}{% set query = '' %}{% endif %}"
+            "Question: {{ query }}",
+        ],
+    )
+    def test_runtime_template_requires_input_read_before_assignment(self, template):
+        builder = PromptBuilder(template="{{ query }}")
+        with pytest.raises(ValueError, match="Missing required input variables in PromptBuilder: query"):
+            builder.run(template=template, normalize=True)
+        assert builder.run(template=template, query=" Q ", normalize=True) == {"prompt": "Question: Q"}
+
+    def test_runtime_template_allows_local_assignments(self):
+        builder = PromptBuilder(template="{{ query }}")
+        template = "{% if flag %}{% set query = ' A ' %}{% else %}{% set query = ' B ' %}{% endif %}"
+        template += "{% set query = query | trim %}{{ query }}"
+        assert builder.run(template=template, flag=True) == {"prompt": "A"}
+
+    def test_runtime_assignment_block_requires_filter_argument(self):
+        builder = PromptBuilder(template="{{ name }}")
+        template = (
+            "{% if local %}{% set name = 'local' %}{% endif %}"
+            "{% set greeting | replace('NAME', name) %}Hello NAME{% endset %}{{ greeting }}"
+        )
+        with pytest.raises(ValueError, match="Missing required input variables in PromptBuilder: name"):
+            builder.run(template=template, local=False)
+        assert builder.run(template=template, local=False, name="Ada") == {"prompt": "Hello Ada"}
+
+    def test_runtime_template_unpacks_nested_local_variables(self):
+        template = (
+            "{% if show %}{% set a, (b, c) = [1, [2, 3]] %}"
+            "{% else %}{% set a, (b, c) = [4, [5, 6]] %}{% endif %}{{ a + b + c }}"
+        )
+        assert PromptBuilder(template="").run(template=template, show=True) == {"prompt": "6"}
 
     def test_run_overwriting_default_template_with_template_variables(self):
         builder = PromptBuilder(template="Hello, {{ name }}!")

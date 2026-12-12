@@ -1,0 +1,8 @@
+---
+upgrade:
+  - |
+    With ``required_variables="*"`` and no explicit ``variables`` list, ``PromptBuilder`` and
+    ``ChatPromptBuilder`` now check the template passed to ``run()``. Missing variables introduced
+    by that template now raise ``ValueError`` instead of silently rendering as empty strings.
+    Pass new values through ``template_variables`` or list only the required names in
+    ``required_variables`` to keep other variables optional.

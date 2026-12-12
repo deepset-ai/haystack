@@ -223,10 +223,10 @@ class TestChatPromptBuilder:
             == expected_result
         )
 
-    def test_run_overwriting_default_template(self):
+    def test_runtime_template_with_optional_variable(self):
         default_template = [ChatMessage.from_user("Hello, {{ name }}!")]
 
-        builder = ChatPromptBuilder(template=default_template)
+        builder = ChatPromptBuilder(template=default_template, required_variables=["name"])
 
         template = [ChatMessage.from_user("Hello, {{ var1 }}{{ name }}!")]
         expected_result = {"prompt": [ChatMessage.from_user("Hello, John!")]}
@@ -509,6 +509,60 @@ class TestChatPromptBuilderWithJinja2TimeExtension:
 
 
 class TestChatPromptBuilderDynamic:
+    @pytest.mark.parametrize(
+        "template",
+        [
+            [ChatMessage.from_system("Evidence: {{ evidence }}"), ChatMessage.from_user("{{ question }}")],
+            '{% message role="user" %}{{ evidence }} {{ question }}{% endmessage %}',
+        ],
+    )
+    def test_runtime_template_requires_new_variables(self, template):
+        builder = ChatPromptBuilder()
+        with pytest.raises(ValueError, match="Missing required input variables in ChatPromptBuilder: evidence"):
+            builder.run(template=template, template_variables={"question": "Q"})
+
+    def test_runtime_template_replaces_inferred_variables_for_one_run(self):
+        builder = ChatPromptBuilder(template=[ChatMessage.from_user("{{ question }}")])
+        result = builder.run(template=[ChatMessage.from_user("{{ evidence }}")], evidence="E")
+        assert result["prompt"] == [ChatMessage.from_user("E")]
+        assert builder.run(question="Q")["prompt"] == [ChatMessage.from_user("Q")]
+
+    def test_runtime_template_respects_explicit_variables(self):
+        builder = ChatPromptBuilder(variables=["question"])
+        result = builder.run(template=[ChatMessage.from_user("{{ question }}{{ extra }}")], question="Q")
+        assert result["prompt"] == [ChatMessage.from_user("Q")]
+
+    @pytest.mark.parametrize(
+        "template",
+        [
+            [ChatMessage.from_user("{% set query = query | trim %}Question: {{ query }}")],
+            '{% message role="user" %}Question: {{ query }}{% set query = "local" %}{% endmessage %}',
+        ],
+    )
+    def test_runtime_template_requires_input_read_before_assignment(self, template):
+        builder = ChatPromptBuilder(template=[ChatMessage.from_user("{{ query }}")])
+        with pytest.raises(ValueError, match="Missing required input variables in ChatPromptBuilder: query"):
+            builder.run(template=template)
+
+    def test_runtime_filter_block_keeps_assignments_local(self):
+        builder = ChatPromptBuilder()
+        text = (
+            "{% if show %}{% filter upper %}{% set name='local' %}{{ name }}{% endfilter %} Hello {{ name }}{% endif %}"
+        )
+        template = [ChatMessage.from_user(text)]
+        with pytest.raises(ValueError, match="Missing required input variables in ChatPromptBuilder: name"):
+            builder.run(template=template, show=True)
+        result = builder.run(template=template, show=True, name="Ada")
+        assert result["prompt"] == [ChatMessage.from_user("LOCAL Hello Ada")]
+
+    def test_runtime_template_defines_macro_in_branch(self):
+        template = (
+            '{% message role="user" %}{% if show %}{% macro greeting() %}Hello{% endmacro %}'
+            "{{ greeting() }}{% endif %}{% endmessage %}"
+        )
+        result = ChatPromptBuilder().run(template=template, show=True)
+        assert result["prompt"] == [ChatMessage.from_user("Hello")]
+
     def test_multiple_templated_chat_messages(self):
         prompt_builder = ChatPromptBuilder()
         language = "French"
