@@ -136,13 +136,14 @@ class TestToolResultOffloadCompactor:
         assert compacted is None
         assert not list(tmp_path.iterdir())
 
-    def test_failed_write_leaves_result_in_context_and_offloads_the_rest(self, tmp_path, caplog):
-        # A tool name with `..` makes the key resolve outside the store root, so that write raises.
+    @pytest.mark.parametrize("tool_name", ["mcp/read", "server:tool", "../../../escape"])
+    def test_sanitizes_tool_name_for_store_keys(self, tmp_path, tool_name):
+        payload = "r" * 400
         messages = [
             ChatMessage.from_user("task"),
-            tool_call("escape", name="../../../escape"),
-            tool_result("e" * 400, call_id="escape", name="../../../escape"),
-            *conversation("v" * 400, "newest")[1:],
+            tool_call("old", name=tool_name),
+            tool_result(payload, call_id="old", name=tool_name),
+            *conversation("newest")[1:],
         ]
         store = FileSystemToolResultStore(root=tmp_path)
         compacted = ToolResultOffloadCompactor(store=store, min_tokens=0, preview_chars=0).compact(
@@ -150,9 +151,38 @@ class TestToolResultOffloadCompactor:
         )
 
         assert compacted is not None
+        ref = Path(compacted[2].meta["tool_result_offloaded"][0])
+        assert ref.parent == tmp_path.resolve()
+        assert ref.is_file()
+        assert ref.suffix == ".txt"
+        assert ref.stat().st_size == len(payload)
+        assert store.read(str(ref)) == payload
+        assert list(tmp_path.iterdir()) == [ref]
+
+    def test_failed_write_leaves_result_in_context_and_offloads_the_rest(self, tmp_path, caplog, monkeypatch):
+        messages = [
+            ChatMessage.from_user("task"),
+            tool_call("failing", name="failing_tool"),
+            tool_result("e" * 400, call_id="failing", name="failing_tool"),
+            *conversation("v" * 400, "newest")[1:],
+        ]
+        store = FileSystemToolResultStore(root=tmp_path)
+        real_write = store.write
+
+        def fail_first_tool(*, key: str, content: str | bytes) -> str:
+            if "failing_tool" in key:
+                raise OSError("disk full")
+            return real_write(key=key, content=content)
+
+        monkeypatch.setattr(store, "write", fail_first_tool)
+        compacted = ToolResultOffloadCompactor(store=store, min_tokens=0, preview_chars=0).compact(
+            messages=messages, target_tokens=1, token_counter=COUNTER
+        )
+
+        assert compacted is not None
         assert compacted[2] == messages[2]
         assert store.read(compacted[4].meta["tool_result_offloaded"][0]) == "v" * 400
-        assert "Failed to offload the result of tool '../../../escape' to FileSystemToolResultStore" in caplog.text
+        assert "Failed to offload the result of tool 'failing_tool' to FileSystemToolResultStore" in caplog.text
 
     @pytest.mark.parametrize(
         ("kwargs", "message"),
