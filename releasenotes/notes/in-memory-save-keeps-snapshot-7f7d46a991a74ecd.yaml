@@ -1,0 +1,4 @@
+---
+fixes:
+  - |
+    ``InMemoryDocumentStore.save_to_disk`` no longer destroys the file from an earlier save when a document contains a value that cannot be written as JSON, such as a ``datetime`` in ``meta``. It still raises ``TypeError``, but the earlier file can be loaded.
