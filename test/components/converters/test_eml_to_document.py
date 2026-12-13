@@ -98,11 +98,13 @@ class TestEMLToDocument:
         assert "parent_file_path" not in result["attachments"][0].meta
 
     def test_run_merges_bytestream_meta_and_meta_list(self, simple_email):
-        sources = [
-            ByteStream(data=bytes(simple_email), meta={"file_path": "a.eml", "source": "inbox"}),
-            ByteStream(data=bytes(simple_email), meta={"file_path": "b.eml"}),
-        ]
-        result = EMLToDocument().run(sources=sources, meta=[{"source": "archive"}, {"lang": "en"}])
+        result = EMLToDocument().run(
+            sources=[
+                ByteStream(data=bytes(simple_email), meta={"file_path": "a.eml", "source": "inbox"}),
+                ByteStream(data=bytes(simple_email), meta={"file_path": "b.eml"}),
+            ],
+            meta=[{"source": "archive"}, {"lang": "en"}],
+        )
 
         assert [doc.meta for doc in result["documents"]] == [
             {"file_path": "a.eml", "source": "archive"},
@@ -168,8 +170,7 @@ class TestEMLToDocument:
             b"Subject: Strange charset\r\n"
             b'Content-Type: text/plain; charset="not-a-real-charset"\r\n'
             b"\r\n"
-            b"Caf\xc3\xa9 at noon\r\n"
-        )
+        ) + "Café at noon\r\n".encode()
         content = EMLToDocument().run(sources=[ByteStream(data=data)])["documents"][0].content
 
         assert content == "From: alice@example.com\nSubject: Strange charset\n\nCafé at noon\n"

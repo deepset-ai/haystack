@@ -143,7 +143,7 @@ class EMLToDocument:
     @component.output_types(documents=list[Document], attachments=list[ByteStream])
     def run(
         self, sources: list[str | Path | ByteStream], meta: dict[str, Any] | list[dict[str, Any]] | None = None
-    ) -> dict[str, list[Document] | list[ByteStream]]:
+    ) -> dict[str, Any]:
         """
         Converts EML files to Documents.
 
