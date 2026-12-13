@@ -198,6 +198,25 @@ class TestPromptBuilder:
         template += "{% set query = query | trim %}{{ query }}"
         assert builder.run(template=template, flag=True) == {"prompt": "A"}
 
+    def test_runtime_macro_reads_variable_bound_before_call(self):
+        builder = PromptBuilder(template="{{ query }}")
+        template = (
+            "{% macro label() %}[{{ tag }}]{% endmacro %}"
+            "{% if short %}{% set tag = 's' %}{% else %}{% set tag = 'l' %}{% endif %}"
+            "{{ label() }} {{ query }}"
+        )
+        assert builder.run(template=template, query="Q", short=True) == {"prompt": "[s] Q"}
+
+    def test_runtime_macro_requires_variable_read_before_assignment(self):
+        builder = PromptBuilder(template="{{ query }}")
+        template = (
+            "{% macro label() %}[{{ tag }}]{% endmacro %}"
+            "{{ label() }} {{ query }}"
+            "{% if short %}{% set tag = 's' %}{% else %}{% set tag = 'l' %}{% endif %}"
+        )
+        with pytest.raises(ValueError, match="Missing required input variables in PromptBuilder: tag"):
+            builder.run(template=template, query="Q", short=True)
+
     def test_runtime_assignment_block_requires_filter_argument(self):
         builder = PromptBuilder(template="{{ name }}")
         template = (

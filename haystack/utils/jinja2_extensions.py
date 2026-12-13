@@ -173,6 +173,8 @@ def _extract_prompt_variables(env: Environment, template: str, *, runtime: bool 
 def _reads_before_assignment(ast: nodes.Template, names: set[str]) -> set[str]:
     """Find names read on a path where the template has not yet bound them."""
     inputs: set[str] = set()
+    top_level: set[str] = set()
+    pending_macros: dict[str, nodes.Macro] = {}
 
     def visit_body(body: Iterable[nodes.Node], bound: set[str]) -> set[str]:
         scope = bound.copy()
@@ -182,6 +184,10 @@ def _reads_before_assignment(ast: nodes.Template, names: set[str]) -> set[str]:
 
     def visit(node: nodes.Node, bound: set[str]) -> None:
         if isinstance(node, nodes.Name):
+            # Check a top-level macro against the bindings at its first use. Popping
+            # it first prevents recursive calls from revisiting the same body.
+            if node.ctx == "load" and node.name in pending_macros:
+                visit_body(pending_macros.pop(node.name).iter_child_nodes(), top_level)
             if node.ctx == "load" and node.name in names and node.name not in bound:
                 inputs.add(node.name)
             elif node.ctx in ("store", "param"):
@@ -198,8 +204,7 @@ def _reads_before_assignment(ast: nodes.Template, names: set[str]) -> set[str]:
                 visit(node.target, bound)
         elif isinstance(node, nodes.If):
             branches = (node, *node.elif_)
-            for branch in branches:
-                visit(branch.test, bound)
+            visit_body((branch.test for branch in branches), bound)
             scopes = [visit_body(branch.body, bound) for branch in branches]
             scopes.append(visit_body(node.else_, bound))
             bound.update(set.intersection(*scopes))
@@ -218,10 +223,13 @@ def _reads_before_assignment(ast: nodes.Template, names: set[str]) -> set[str]:
         else:
             if isinstance(node, nodes.Macro):
                 bound.add(node.name)
+                if bound is top_level:
+                    pending_macros[node.name] = node
+                    return
             if isinstance(node, (nodes.Macro, nodes.CallBlock, nodes.Scope, nodes.Block)):
                 bound = bound.copy()
             for child in node.iter_child_nodes():
                 visit(child, bound)
 
-    visit_body(ast.body, set())
+    visit(ast, top_level)
     return inputs

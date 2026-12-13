@@ -555,6 +555,16 @@ class TestChatPromptBuilderDynamic:
         result = builder.run(template=template, show=True, name="Ada")
         assert result["prompt"] == [ChatMessage.from_user("LOCAL Hello Ada")]
 
+    def test_runtime_macro_reads_variable_bound_before_call(self):
+        builder = ChatPromptBuilder(template=[ChatMessage.from_user("{{ query }}")])
+        template = (
+            "{% macro label() %}[{{ tag }}]{% endmacro %}"
+            "{% if short %}{% set tag = 's' %}{% else %}{% set tag = 'l' %}{% endif %}"
+            "{{ label() }} {{ query }}"
+        )
+        result = builder.run(template=[ChatMessage.from_user(template)], query="Q", short=False)
+        assert result["prompt"] == [ChatMessage.from_user("[l] Q")]
+
     def test_runtime_template_defines_macro_in_branch(self):
         template = (
             '{% message role="user" %}{% if show %}{% macro greeting() %}Hello{% endmacro %}'
