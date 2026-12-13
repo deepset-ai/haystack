@@ -4,12 +4,16 @@
 
 [Haystack](https://github.com/deepset-ai/haystack) is an end-to-end LLM framework that allows you to build applications powered by LLMs, Transformer models, vector search and more. Whether you want to perform retrieval-augmented generation (RAG), document search, question answering or answer generation, Haystack can orchestrate state-of-the-art embedding models and LLMs into pipelines to build end-to-end NLP applications and solve your use case.
 
-## Haystack 2.x
+## Published base image
 
-For the latest version of Haystack there's only one image available:
+The `deepset/haystack:base-v<version>` image contains a Python environment with Haystack preinstalled. You can use it as
+the `FROM` image in your Dockerfile.
 
-- `haystack:base-<version>` contains a working Python environment with Haystack preinstalled. This image is expected to
-  be derived `FROM`.
+To pull the image for Haystack 3.6.0, run the following command.
+
+```sh
+docker pull deepset/haystack:base-v3.6.0
+```
 
 ## Image Development
 
