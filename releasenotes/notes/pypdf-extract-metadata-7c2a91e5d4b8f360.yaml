@@ -1,0 +1,8 @@
+---
+features:
+  - |
+    Added an opt-in ``extract_metadata`` parameter to ``PyPDFToDocument``. When enabled, the PDF document
+    information is added to ``Document.meta`` under ``pdf_title``, ``pdf_author``, ``pdf_subject``,
+    ``pdf_keywords``, ``pdf_creator``, ``pdf_producer``, ``pdf_created`` and ``pdf_modified``; dates are
+    ISO 8601 strings, missing or unreadable fields are skipped, and metadata passed to ``run(meta=...)``
+    takes precedence. The default stays ``False``.
