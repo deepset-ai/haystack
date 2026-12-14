@@ -111,7 +111,6 @@ print(model.invoke("Reply with OK.").content)
   installed. Add a time limit of 60 seconds and no retries, so that the check can't hang. Look up the names of
   these two arguments in the installed package.
 - **Check every model ID once,** also the one of an embedding model.
-- **For the keys,** see "Keys" in `live-runs.md`.
 - **The model answers:** go on with step 3.
 - **The provider says that the model doesn't exist,** with the status 404, for OpenAI as `NotFoundError`: the
   model is gone. Add an open question to the spec: which model takes its place? As the default, take the
