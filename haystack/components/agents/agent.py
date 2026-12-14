@@ -32,6 +32,7 @@ from haystack.components.builders import ChatPromptBuilder
 from haystack.components.generators.chat.types import ChatGenerator
 from haystack.core.serialization import (
     component_to_dict,
+    copy_for_deserialization,
     default_from_dict,
     default_to_dict,
     generate_qualified_class_name,
@@ -753,6 +754,7 @@ class Agent:
         :param data: Dictionary to deserialize from.
         :returns: Deserialized agent.
         """
+        data = copy_for_deserialization(data)
         init_params = data.get("init_parameters", {})
 
         deserialize_component_inplace(init_params, key="chat_generator")
