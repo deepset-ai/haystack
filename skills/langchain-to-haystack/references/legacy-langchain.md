@@ -11,8 +11,7 @@ such code is on LangChain 0.x or imports from `langchain_classic`. Checked again
 - Prompts: braces, `ChatPromptTemplate`, `MessagesPlaceholder`
 - A single model call: `LLMChain`, `prompt | llm | StrOutputParser()`
 - Several chains in a row: `SequentialChain`
-- Questions over documents: `RetrievalQA`
-  - A search by words: `BM25Retriever` and `InMemoryBM25Retriever`
+- Questions over documents: `RetrievalQA`. The search itself is in `document-search.md`.
 - Agents: `AgentExecutor`, `initialize_agent`, the limit, tool calls that go wrong
   - Function calling: one tool call per reply
   - A tool with one text input: `Tool(name=..., func=..., description=...)`
@@ -57,7 +56,7 @@ Keep the old version installed while you work. You need it to see how the code b
 | `@tool` on a function | `@tool` from `haystack.tools`, see "Tools" in `concept-mapping.md` | |
 | `Tool(name=..., func=..., description=...)` | a `Tool` with a schema written by hand | A tool with one text input |
 | A tool from LangChain's library: `load_tools([...])`, `DuckDuckGoSearchRun`, `WikipediaAPIWrapper` | no code in the project to move | Tools from LangChain's library |
-| A search by meaning: a vector store with embeddings, such as `FAISS`, `Chroma`, `OpenAIEmbeddings` | not covered in this version | Not covered |
+| A retriever, a vector store, embeddings, a text splitter, a document loader | see `document-search.md` | |
 
 ## Prompts
 
@@ -160,10 +159,16 @@ answer, sources = result["llm"]["replies"][0].text or "", result["retriever"]["d
 
 What to write into the spec:
 
-- how the documents are found: by words or by meaning, and how many are kept
+- how the documents are found: by words or by meaning, and how many are kept. `document-search.md` has both
+  kinds of search, and says which specs a search by meaning gets.
 - the prompt that the documents and the question go into. `chain_type="stuff"` puts all documents into one prompt:
   `{context}` gets the `page_content` of every document, with an empty line between two. The loop in the template
-  above does that. If the code passes no prompt, LangChain uses one of its own: read it in the installed package.
+  above does that. If the code passes no prompt, LangChain uses one of its own, from
+  `langchain/chains/question_answering/stuff_prompt.py` in the installed package. For a chat model it is a system
+  message that ends with the documents, and the question alone as the user message. Write that as a list of two
+  messages, with the loop over the documents at the end of the system message:
+  `{% for document in documents %}{{ document.content | trim }}{% if not loop.last %}\n\n{% endif %}{% endfor %}`.
+  A template with `{% message %}` blocks, as above, fails on an empty question.
 - which text goes into the search and which into the prompt. They can differ, for example when a step before
   rewrites the question.
 - what comes back: only the answer, or the documents too
@@ -177,27 +182,8 @@ What differs:
 
 The spec gets `type: workflow`. The documents it searches are an entry of the type `data-source`.
 
-### A search by words
-
-LangChain's `BM25Retriever` and Haystack's `InMemoryBM25Retriever` don't return the same documents by default.
-
-| | LangChain `BM25Retriever` | Haystack `InMemoryBM25Retriever` |
-|---|---|---|
-| The algorithm | `BM25Okapi` | `BM25L`, unless the store is made with `bm25_algorithm="BM25Okapi"` |
-| A document that shares no word with the query | is returned when better ones are missing: there are always `k` documents | is left out by `BM25L`, so fewer than `top_k` documents come back, or none. `BM25Okapi` returns it. |
-| How a text is split into words | at spaces, with capital letters and punctuation kept, unless the code passes `preprocess_func` | always in lowercase and in one Unicode form (NFC), with the pattern in `bm25_tokenization_regex` of the store |
-| An empty query | returns `k` documents | fails with `ValueError` |
-| Two documents with the same score | the later one comes first | the earlier one comes first |
-| A word that is twice in the query | counts twice | counts once |
-
-- Make the store with `bm25_algorithm="BM25Okapi"`, and with a `bm25_tokenization_regex` that fits the old
-  `preprocess_func`, if there is one.
-- The lowercase and the last three rows can't be changed with a setting. Write what the old search does into the
-  spec, and add one open question for each of these differences that a query of the project can hit. The default
-  is that the difference is fine. For the order of equal scores there is a second choice to offer: write the
-  documents to the store in the opposite order.
-- Compare the two searches without a model: run both on the examples of the spec and on the queries of the old
-  tests, and name what differs in the report.
+The example searches by words. For a search by meaning, put an `OpenAITextEmbedder` in front of an
+`InMemoryEmbeddingRetriever`, see "A search by meaning" in `document-search.md`.
 
 ## Agents
 
@@ -361,10 +347,7 @@ model reads about the tool: its name, its description and its arguments. They st
 
 When the old code uses one of these, don't build a replacement of your own. List it in the report under "Not built":
 
-- a search by meaning: a vector store with embeddings, such as `FAISS` or `Chroma` with `OpenAIEmbeddings`, also
-  when the code fills it at the start. A store that already holds data would have to be indexed again with
-  Haystack. A chain or a tool that searches such a store is not built either. Write into the spec how the old code
-  searches.
+- what `document-search.md` lists under "Not covered", such as a vector store that already holds data
 - `MapReduceDocumentsChain`, `RefineDocumentsChain` and other chains that split work over documents
 - callbacks. One case has a part that can be built: where the old code reads the tokens of a run from
   `get_openai_callback()`, take them from `result["token_usage"]` of the `Agent`, which has `prompt_tokens`,

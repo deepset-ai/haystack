@@ -14,6 +14,7 @@ Use this in step 1, after you have found where the agent is built.
 | One chain with one model call: `LLMChain`, or `prompt \| model \| parser` | a `ChatPromptBuilder` and a ChatGenerator, called one after the other | `legacy-langchain.md` |
 | `RetrievalQA`, or several chains that run one after the other | a Haystack `Pipeline` | `legacy-langchain.md` |
 | `AgentExecutor`, `initialize_agent` | one Haystack `Agent` | `legacy-langchain.md` |
+| The code that loads, splits and embeds documents and fills a vector store | a Haystack `Pipeline` for the index | `document-search.md` |
 
 A sub-agent gets a spec of its own. The spec of the first agent has an entry of the type `agent` whose `Location:`
 is the file name of the second spec.
