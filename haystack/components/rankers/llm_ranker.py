@@ -9,7 +9,7 @@ from haystack.components.builders import PromptBuilder
 from haystack.components.generators.chat.openai_responses import OpenAIResponsesChatGenerator
 from haystack.components.generators.chat.types import ChatGenerator
 from haystack.components.generators.utils import _trace_chat_generator_run
-from haystack.core.serialization import component_to_dict
+from haystack.core.serialization import component_to_dict, copy_for_deserialization
 from haystack.dataclasses import ChatMessage
 from haystack.utils import deserialize_chatgenerator_inplace
 from haystack.utils.async_utils import _execute_component_async
@@ -232,6 +232,7 @@ class LLMRanker:
         :returns:
             The deserialized component instance.
         """
+        data = copy_for_deserialization(data)
         init_params = data.get("init_parameters", {})
         if init_params.get("chat_generator"):
             deserialize_chatgenerator_inplace(init_params, key="chat_generator")
