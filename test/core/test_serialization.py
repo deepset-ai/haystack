@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import json
 import sys
 from copy import deepcopy
 from typing import Any
@@ -15,6 +16,7 @@ from haystack.core.pipeline import Pipeline
 from haystack.core.serialization import (
     component_from_dict,
     component_to_dict,
+    copy_for_deserialization,
     default_from_dict,
     default_to_dict,
     generate_qualified_class_name,
@@ -644,3 +646,79 @@ def test_default_from_dict_rejects_unknown_nested_parameter():
     # The message lists the accepted parameters (sorted) and tells the user how to fix it.
     assert "Valid parameters are: 'document_store', 'name'." in message
     assert "Correct the parameter name or remove it from the serialized data." in message
+
+
+def _chat_generator_component_builders() -> list[tuple[str, Any]]:
+    """Components that deserialize a nested chat generator (or embedder) inside their own ``from_dict``."""
+    from haystack.components.agents import Agent
+    from haystack.components.embedders import OpenAIDocumentEmbedder
+    from haystack.components.evaluators import ContextRelevanceEvaluator, FaithfulnessEvaluator, LLMEvaluator
+    from haystack.components.extractors import LLMMetadataExtractor
+    from haystack.components.generators.chat import LLM, OpenAIChatGenerator
+    from haystack.components.preprocessors import EmbeddingBasedDocumentSplitter
+    from haystack.components.query import QueryExpander
+    from haystack.components.rankers import LLMRanker
+    from haystack.components.routers import LLMMessagesRouter
+
+    return [
+        ("ContextRelevanceEvaluator", ContextRelevanceEvaluator),
+        ("FaithfulnessEvaluator", FaithfulnessEvaluator),
+        (
+            "LLMEvaluator",
+            lambda: LLMEvaluator(
+                instructions="instruction", inputs=[("documents", list[str])], outputs=["score"], examples=[]
+            ),
+        ),
+        ("QueryExpander", QueryExpander),
+        ("LLMRanker", LLMRanker),
+        ("LLM", lambda: LLM(chat_generator=OpenAIChatGenerator())),
+        (
+            "LLMMetadataExtractor",
+            lambda: LLMMetadataExtractor(prompt="{{ document }}", chat_generator=OpenAIChatGenerator()),
+        ),
+        (
+            "LLMMessagesRouter",
+            lambda: LLMMessagesRouter(
+                chat_generator=OpenAIChatGenerator(), output_names=["a", "b"], output_patterns=["a", "b"]
+            ),
+        ),
+        ("EmbeddingBasedDocumentSplitter", lambda: EmbeddingBasedDocumentSplitter(document_embedder=OpenAIDocumentEmbedder())),
+        ("Agent", lambda: Agent(chat_generator=OpenAIChatGenerator(), tools=[], exit_conditions=["text"])),
+    ]
+
+
+@pytest.mark.parametrize("build", _chat_generator_component_builders(), ids=lambda item: item[0])
+def test_from_dict_does_not_mutate_the_input_dict(build, monkeypatch):
+    """``from_dict`` leaves the serialized dict untouched, so it stays serializable and reusable.
+
+    These components deserialize their nested chat generator (or embedder) in place. Without a copy
+    they replaced the serialized dict inside the caller's dictionary, so a second deserialization of
+    the same dict failed with ``DeserializationError``.
+    """
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    name, build_component = build
+    instance = build_component()
+    data = component_to_dict(instance, "component")
+    snapshot = deepcopy(data)
+
+    type(instance).from_dict(data)
+
+    assert data == snapshot, f"{name}.from_dict() mutated the dictionary it was given"
+    json.dumps(data)  # raises TypeError if a live component instance leaked into the dict
+    type(instance).from_dict(data)  # a second deserialization of the same dict still works
+
+
+def test_copy_for_deserialization_copies_init_parameters():
+    data = {"type": "some.Type", "init_parameters": {"chat_generator": {"type": "x.Y", "init_parameters": {}}}}
+
+    copied = copy_for_deserialization(data)
+
+    assert copied == data
+    assert copied is not data
+    assert copied["init_parameters"] is not data["init_parameters"]
+    copied["init_parameters"]["chat_generator"] = "replaced"
+    assert data["init_parameters"]["chat_generator"] == {"type": "x.Y", "init_parameters": {}}
+
+
+def test_copy_for_deserialization_handles_missing_init_parameters():
+    assert copy_for_deserialization({"type": "some.Type"}) == {"type": "some.Type"}
