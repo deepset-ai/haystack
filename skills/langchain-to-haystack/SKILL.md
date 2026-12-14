@@ -57,7 +57,7 @@ spec, and the user approves it. Then you build the Haystack code from that spec.
 | `references/spec-examples/deep-research-agent.md` | in step 2, as the pattern for the spec of an agent written from code. Its labels start at the folder that its `source` field names. Yours start at the root of the repository. |
 | `references/spec-examples/ticket-triage.md` | in step 2, as the pattern for the spec of a workflow. It was not written from code, so it has no labels. Yours needs them. |
 | the other files in `references/spec-examples/` | in step 2, only to see one case: `deep-research-researcher.md` is the spec of a sub-agent, `it-helpdesk-agent.md` has an entry of every type, `plain-language-editor.md` is the smallest spec |
-| `references/chat-models.md` | in step 3, when you pick the ChatGenerator for a model |
+| `references/chat-models.md` | after the stop of step 2, if the user allows the model check, and in step 3, when you pick the ChatGenerator for a model |
 | `references/live-runs.md` | in step 5, only if the user said yes to model calls |
 
 If you start at step 3 or later, for example in a new session after the user approved the spec, first load the
@@ -164,14 +164,22 @@ Copy the six step titles as a checklist, and check each one off when it is done.
     ```
   - Run `python -B <skill directory>/scripts/check_spec.py --from-code --root <repository root> <spec>`, and fix
     the spec until it reports no error.
-  - **Stop.** Give the user the path of the spec, a summary of five lines, the statements you marked `[inferred]`,
-    the open questions, and what you will not build: everything the old code uses that a reference file lists
-    under "Not covered", or that no reference file has. Ask the user to answer the questions and to approve the
-    spec. Ask also whether you may run the examples of the spec on the real model once the new code is built. Say
-    that this costs money, and give one line per example with what it needs: the number of model calls, as a range
-    if a loop or the model decides it, and every other paid call, such as a web search, an embedding model or a
-    hook that calls the model, see "One process per example, with a log" in `references/live-runs.md`. An
-    index that has to be built is one more line. Then wait.
+  - **Stop.** Give the user:
+    - the path of the spec, a summary of five lines, the statements you marked `[inferred]`, and the open
+      questions;
+    - what you will not build: everything the old code uses that a reference file lists under "Not covered", or
+      that no reference file has. If the program can't run from its entry point without such a part, say so
+      plainly: the migration then leaves no program that runs;
+    - two requests that cost money, each for a yes or a no:
+      1. May you check with one small call per model that the models of the old code still answer? Old projects
+         often name a model that its provider has retired.
+      2. May you run the examples of the spec on the real model once the new code is built? Give one line per
+         example with what it needs: the number of model calls, as a range if a loop or the model decides it, and
+         every other paid call, such as a web search, an embedding model or a hook that calls the model, see "One
+         process per example, with a log" in `references/live-runs.md`. An index that has to be built is one more
+         line.
+
+    Ask the user to answer the questions and to approve the spec. Then wait.
   - When the user answers: write the answers into the spec, delete the answered questions, and change what the
     user wants changed. Every answer also goes into the report.
     - An answer changes a decision: write the new value, say in a "Why:" sentence that the user chose it, and keep
@@ -182,6 +190,8 @@ Copy the six step titles as a checklist, and check each one off when it is done.
     - An answer confirms what the spec already says: only delete the question.
     - An answer settles something that the spec doesn't say yet: add it as a requirement or a decision, with the
       label of the code that the question was about, or `[inferred]` if there is none.
+  - If the user said yes to the model check: do it now, before you build anything, see "Is the model still there?"
+    in `references/chat-models.md`. A model that is gone becomes a new open question, and you stop again.
   - Run `python -B <skill directory>/scripts/check_spec.py --from-code --final --root <repository root> <spec>`
     and fix what it reports. A question that the user did not answer stays in the spec: don't answer it yourself.
     When no question is left, delete the heading "Open questions" too.

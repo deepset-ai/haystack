@@ -1,6 +1,13 @@
 # Chat models: from a LangChain model to a Haystack ChatGenerator
 
-Use this in step 3, when you build the model of the agent. Checked against Haystack 3.6 and LangChain 1.5.
+Use this in step 3, when you build the model of the agent, and for the model check after the stop of step 2.
+Checked against Haystack 3.6 and LangChain 1.5.
+
+## Contents
+
+- The table: which ChatGenerator, package and key for each LangChain model class
+- Carrying over the settings: model ID, sampling settings, timeout, key, a parameter that the model refuses
+- Is the model still there? The check for a retired model, after the stop of step 2
 
 ## The table
 
@@ -80,3 +87,37 @@ chat_generator = OpenAIChatGenerator(
   Say this in the report under "Left for you".
 - **A response format together with tools:** `OpenAIChatGenerator` then needs `tools_strict=True`, see "Structured
   output" in `concept-mapping.md`.
+- **A parameter that the model refuses:** a newer model can refuse a parameter of the old code, such as
+  `temperature`, `seed` or `stop`. Only a real call shows it: the call fails with the status 400 and names the
+  parameter, for OpenAI as `BadRequestError`. Don't drop the parameter on your own. Tell the user which one the
+  model refuses, and ask whether to leave it out or what to do in its place. If the parameter is part of a
+  technical decision of the spec, write the answer into the spec.
+
+## Is the model still there?
+
+Old projects often name a model that its provider has retired. Do this check right after the stop of step 2, and
+only if the user said yes to it. It makes one small paid call per model.
+
+```python
+# a throwaway script, with the model class, the model ID and the parameters of the old code
+from langchain_openai import ChatOpenAI
+
+model = ChatOpenAI(model="gpt-3.5-turbo", temperature=0, timeout=60, max_retries=0)
+print(model.invoke("Reply with OK.").content)
+```
+
+- **Only a call shows it.** A provider can still have a model in its list of models and no longer serve it.
+- **Build the model as the old code does,** in the environment of the old code, so that nothing new has to be
+  installed. Add a time limit of 60 seconds and no retries, so that the check can't hang. Look up the names of
+  these two arguments in the installed package.
+- **Check every model ID once,** also the one of an embedding model.
+- **For the keys,** see "Keys" in `live-runs.md`.
+- **The model answers:** go on with step 3.
+- **The provider says that the model doesn't exist,** with the status 404, for OpenAI as `NotFoundError`: the
+  model is gone. Add an open question to the spec: which model takes its place? As the default, take the
+  replacement that the provider names for it, for example on its page of retired models. If you find none, say so
+  in the question, and take the current model of the same family and size as the default. Then stop again. The
+  spec is not approved while a question is open.
+- **The provider refuses a parameter:** see "A parameter that the model refuses" above.
+- **The user said no, or the key is not set:** don't check. Say in the report that nobody checked whether the
+  models still answer.
