@@ -7,7 +7,7 @@ from typing import Any, Literal
 from haystack import component, logging
 from haystack.components.agents.agent import Agent
 from haystack.components.generators.chat.types import ChatGenerator
-from haystack.core.serialization import component_to_dict, default_from_dict, default_to_dict
+from haystack.core.serialization import component_to_dict, copy_for_deserialization, default_from_dict, default_to_dict
 from haystack.dataclasses import ChatMessage, StreamingCallbackT
 from haystack.utils.callable_serialization import deserialize_callable, serialize_callable
 from haystack.utils.deserialization import deserialize_component_inplace
@@ -115,6 +115,7 @@ class LLM(Agent):
         :param data: Dictionary to deserialize from.
         :return: Deserialized LLM instance.
         """
+        data = copy_for_deserialization(data)
         init_params = data.get("init_parameters", {})
 
         deserialize_component_inplace(init_params, key="chat_generator")
