@@ -59,6 +59,7 @@ spec, and the user approves it. Then you build the Haystack code from that spec.
 | `references/spec-examples/ticket-triage.md` | in step 2, as the pattern for the spec of a workflow. It was not written from code, so it has no labels. Yours needs them. |
 | the other files in `references/spec-examples/` | in step 2, only to see one case: `deep-research-researcher.md` is the spec of a sub-agent, `it-helpdesk-agent.md` has an entry of every type, `plain-language-editor.md` is the smallest spec |
 | `references/chat-models.md` | in step 3, when you pick the ChatGenerator for a model |
+| `references/live-runs.md` | in step 5, only if the user said yes to model calls |
 
 If you start at step 3 or later, for example in a new session after the user approved the spec, first load the
 files that the table names for step 1.
@@ -80,6 +81,10 @@ Copy the six step titles as a checklist, and check each one off when it is done.
       and that fits the code.
   - If `haystack-ai` is not installed in the environment of the project, ask the user now whether you may install
     it. Step 2 already needs it: the checker for the spec needs PyYAML and jsonschema, and both come with Haystack.
+    First see what the install would change, with `pip install --dry-run haystack-ai` or
+    `uv pip install --dry-run haystack-ai`. If it would replace a package that the old code uses, such as `openai`,
+    the old code would stop working: don't install into this environment, and ask the user for an environment of
+    its own for the new code.
   - Once it is installed, look at `haystack.__version__`. The reference files were checked with Haystack 3.6. Next
     to old LangChain packages you may get an older one, because they need another version of the `openai` package
     than Haystack 3.6. If so, tell the user, ask whether the new code should get an environment of its own, and
@@ -163,8 +168,10 @@ Copy the six step titles as a checklist, and check each one off when it is done.
   - **Stop.** Give the user the path of the spec, a summary of five lines, the statements you marked `[inferred]`,
     the open questions, and what you will not build: everything the old code uses that a reference file lists
     under "Not covered", or that no reference file has. Ask the user to answer the questions and to approve the
-    spec. Ask also whether you may run the examples of the spec on the real model once the new code is built, and
-    say that this costs money. Then wait.
+    spec. Ask also whether you may run the examples of the spec on the real model once the new code is built. Say
+    that this costs money, and give one line per example with what it needs: the number of model calls, as a range
+    if a loop or the model decides it, and every other paid call, such as a web search or an embedding model. An
+    index that has to be built is one more line. Then wait.
   - When the user answers: write the answers into the spec, delete the answered questions, and change what the
     user wants changed. Every answer also goes into the report.
     - An answer changes a decision: write the new value, say in a "Why:" sentence that the user chose it, and keep
@@ -222,9 +229,10 @@ Copy the six step titles as a checklist, and check each one off when it is done.
   - If a check fails or a comparison shows a difference: fix the new code and run the checks again. Don't change
     the spec to make a check pass. A difference may stay only if the approved spec or a reference file says so, or
     if Haystack gives you no way to remove it. Name every difference that stays in the report.
-  - If the user said yes to model calls at the stop of step 2: run every example of the spec once and read the
-    result against its `Expected:` line. If not: don't ask again, and write under "Checked" that no example ran on
-    a model.
+  - If the user said yes to model calls at the stop of step 2: load `references/live-runs.md` and run every
+    example of the spec once, the way that file says: one at a time, with a time limit and a log, and within the
+    estimate you gave. Read each result against its `Expected:` line. If the user said no: don't ask again, and
+    write under "Checked" that no example ran on a model.
   - This version of the skill does not compare the old and the new agent on a model. Say so in the report.
 - [ ] **6. Report and update the spec.** Use the format below.
   - Give every requirement one status. "built": the new code does what the requirement says. "built differently":
