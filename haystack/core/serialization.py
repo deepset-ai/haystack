@@ -254,6 +254,27 @@ def _is_serialized_component_device(value: Any) -> bool:
     return False
 
 
+def copy_for_deserialization(data: dict[str, Any]) -> dict[str, Any]:
+    """
+    Return a copy of a serialized component dictionary that is safe to modify in `from_dict`.
+
+    `from_dict()` must leave the dictionary it receives untouched, so components that deserialize a
+    nested component in place start from this copy. The caller's dictionary keeps the serialized form
+    and can be serialized or deserialized again. This mirrors the copy `default_from_dict` already
+    makes for its own in-place work.
+
+    :param data:
+        The serialized component dictionary.
+    :returns:
+        A copy of `data` whose `init_parameters` dictionary is also copied.
+    """
+    copied = dict(data)
+    init_parameters = copied.get("init_parameters")
+    if isinstance(init_parameters, dict):
+        copied["init_parameters"] = dict(init_parameters)
+    return copied
+
+
 def default_from_dict(cls: type[T], data: dict[str, Any]) -> T:
     """
     Utility function to deserialize a dictionary to an object.
