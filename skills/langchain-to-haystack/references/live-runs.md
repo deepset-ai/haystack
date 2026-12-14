@@ -112,6 +112,8 @@ Stop at the first of these, don't run the example again, and don't start the nex
 
 - the status 429 or 503 from the provider, or an error about a quota or a rate limit. With no retries these show
   up at once, for OpenAI as `RateLimitError` or `InternalServerError`.
+- the provider says that the model doesn't exist, or refuses a parameter. See "Is the model still there?" and "A
+  parameter that the model refuses" in `chat-models.md`, and ask the user.
 - the time limit of the example
 - more model calls than the estimate, or a stop at the top of the estimate
 - an error of the new code. Fix it with scripted runs first, see step 5 of `SKILL.md`, and ask the user before you
