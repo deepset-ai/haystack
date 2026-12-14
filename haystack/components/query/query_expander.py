@@ -10,7 +10,7 @@ from haystack.components.generators.chat.openai_responses import OpenAIResponses
 from haystack.components.generators.chat.types import ChatGenerator
 from haystack.components.generators.utils import _trace_chat_generator_run
 from haystack.core.component import component
-from haystack.core.serialization import component_to_dict
+from haystack.core.serialization import component_to_dict, copy_for_deserialization
 from haystack.dataclasses.chat_message import ChatMessage
 from haystack.utils import deserialize_chatgenerator_inplace
 from haystack.utils.async_utils import _execute_component_async
@@ -191,6 +191,7 @@ class QueryExpander:
         :param data: Dictionary with serialized data.
         :return: Deserialized component.
         """
+        data = copy_for_deserialization(data)
         init_params = data.get("init_parameters", {})
 
         deserialize_chatgenerator_inplace(init_params, key="chat_generator")
