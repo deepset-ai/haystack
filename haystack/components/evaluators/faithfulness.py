@@ -10,7 +10,7 @@ from numpy import mean as np_mean
 from haystack import component, default_from_dict, default_to_dict, logging
 from haystack.components.evaluators.llm_evaluator import LLMEvaluator
 from haystack.components.generators.chat.types import ChatGenerator
-from haystack.core.serialization import component_to_dict
+from haystack.core.serialization import component_to_dict, copy_for_deserialization
 from haystack.utils import deserialize_chatgenerator_inplace
 
 logger = logging.getLogger(__name__)
@@ -308,6 +308,7 @@ class FaithfulnessEvaluator(LLMEvaluator):
         :returns:
             The deserialized component instance.
         """
+        data = copy_for_deserialization(data)
         if data["init_parameters"].get("chat_generator"):
             deserialize_chatgenerator_inplace(data["init_parameters"], key="chat_generator")
         return default_from_dict(cls, data)
