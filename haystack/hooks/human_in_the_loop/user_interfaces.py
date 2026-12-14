@@ -20,15 +20,25 @@ with LazyImport(message="Run 'pip install rich'") as rich_import:
 
 _ui_lock = Lock()
 
+# Bidi embedding, override and isolate characters (U+202A-U+202E, U+2066-U+2069) reorder the text around them,
+# so a value can be displayed differently from what the tool receives.
+_BIDI_FORMATTING_CLASSES = frozenset({"LRE", "RLE", "LRO", "RLO", "PDF", "LRI", "RLI", "FSI", "PDI"})
+
 
 def _strip_control_characters(value: Any) -> str:
     """
-    Convert a value to a string and remove terminal control characters, keeping newlines and tabs.
+    Convert a value to a string and remove terminal and bidi control characters, keeping newlines and tabs.
 
     :param value: The value to convert.
-    :returns: The string form of `value` without control characters such as ANSI escape codes.
+    :returns: The string form of `value` without control characters such as ANSI escape codes or
+        right-to-left overrides.
     """
-    return "".join(ch for ch in str(value) if ch in "\n\t" or unicodedata.category(ch) != "Cc")
+    return "".join(
+        ch
+        for ch in str(value)
+        if ch in "\n\t"
+        or (unicodedata.category(ch) != "Cc" and unicodedata.bidirectional(ch) not in _BIDI_FORMATTING_CLASSES)
+    )
 
 
 class RichConsoleUI(ConfirmationUI):
