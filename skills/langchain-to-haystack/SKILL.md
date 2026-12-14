@@ -11,7 +11,6 @@ license: Apache-2.0
 metadata:
   author: deepset
   version: "0.1"
-  internal: "true"
 ---
 
 ## Overview
