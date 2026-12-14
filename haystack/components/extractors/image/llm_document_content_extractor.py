@@ -15,7 +15,7 @@ from haystack import Document, component, default_from_dict, default_to_dict, lo
 from haystack.components.converters.image.document_to_image import DocumentToImageContent
 from haystack.components.generators.chat.types import ChatGenerator
 from haystack.components.generators.utils import _trace_chat_generator_run
-from haystack.core.serialization import component_to_dict
+from haystack.core.serialization import component_to_dict, copy_for_deserialization
 from haystack.dataclasses import ImageContent, TextContent
 from haystack.dataclasses.chat_message import ChatMessage
 from haystack.utils import deserialize_chatgenerator_inplace
@@ -243,6 +243,7 @@ class LLMDocumentContentExtractor:
         :returns:
             An instance of the component.
         """
+        data = copy_for_deserialization(data)
         init_params = data.get("init_parameters", {})
         deserialize_chatgenerator_inplace(init_params, key="chat_generator")
 
