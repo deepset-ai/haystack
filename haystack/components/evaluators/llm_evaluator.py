@@ -14,7 +14,7 @@ from haystack.components.builders import PromptBuilder
 from haystack.components.generators.chat.openai import OpenAIChatGenerator
 from haystack.components.generators.chat.types import ChatGenerator
 from haystack.components.generators.utils import _trace_chat_generator_run
-from haystack.core.serialization import component_to_dict
+from haystack.core.serialization import component_to_dict, copy_for_deserialization
 from haystack.dataclasses.chat_message import ChatMessage
 from haystack.utils import deserialize_chatgenerator_inplace, deserialize_type, serialize_type
 from haystack.utils.async_utils import _execute_component_async, _gather_tasks_with_cancel
@@ -466,6 +466,7 @@ class LLMEvaluator:
         :returns:
             The deserialized component instance.
         """
+        data = copy_for_deserialization(data)
         data["init_parameters"]["inputs"] = [
             (name, deserialize_type(type_)) for name, type_ in data["init_parameters"]["inputs"]
         ]
