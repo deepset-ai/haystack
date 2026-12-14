@@ -13,7 +13,7 @@ from haystack import Document, component, logging
 from haystack.components.embedders.types import DocumentEmbedder
 from haystack.components.preprocessors._page_numbers import _leading_page_breaks
 from haystack.components.preprocessors.sentence_tokenizer import Language, SentenceSplitter
-from haystack.core.serialization import component_to_dict, default_from_dict, default_to_dict
+from haystack.core.serialization import component_to_dict, copy_for_deserialization, default_from_dict, default_to_dict
 from haystack.utils.async_utils import _execute_component_async, _gather_tasks_with_cancel
 from haystack.utils.deserialization import deserialize_component_inplace
 
@@ -599,5 +599,6 @@ class EmbeddingBasedDocumentSplitter:
         :returns:
             The deserialized component.
         """
+        data = copy_for_deserialization(data)
         deserialize_component_inplace(data["init_parameters"], key="document_embedder")
         return default_from_dict(cls, data)
