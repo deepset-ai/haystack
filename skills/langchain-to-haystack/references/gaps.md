@@ -1,16 +1,31 @@
 # Things with no direct match
 
-Load this when the inventory found one of the things below. Each entry says what it does in LangGraph, what to build
-in Haystack, what changes, and what to ask the user. Checked against Haystack 3.6 and LangGraph 1.3.
+Load this when the inventory found one of these. Read only the entries that the old code uses. Checked against
+Haystack 3.6 and LangGraph 1.3.
 
-Every entry here changes behavior. So for each one that the old code uses: write the old behavior into the spec, add
-an open question with the rewrite below as its default, and list it in the report as "built differently".
+- A saved conversation: `checkpointer` and `thread_id`
+- A pause in the middle: `interrupt()`, `interrupt_before`, `interrupt_after`, `Command(resume=...)`
+- A node that picks the next node: `Command(goto=..., update=...)`
+- One call per item of a list: `Send`
+- A graph inside a graph: a subgraph as a node
+- Results while the graph runs: `graph.stream(...)`
+- Looking into or changing a stored run: `get_state`, `update_state`, `get_state_history`
 
-If the old code uses something that is neither here nor in `concept-mapping.md`, don't invent a replacement. List it
-in the report under "Not built".
+For each entry that the old code uses, write the old behavior into the spec. Then:
+
+- If the entry has "Ask the user": add an open question with the "In Haystack" part as its default. In the report
+  the requirement is "built differently".
+- If the entry says "nothing for the caller": add no question. In the report the requirement is "built".
+- If the entry says "not built" for the case you have, or the user's answer leads there: build nothing for it. In
+  the report the requirement is "not built", and the thing also goes under "Not built".
 
 ## A saved conversation: `checkpointer` and `thread_id`
 
+- **First find out what it is for.** Follow where the `thread_id` comes from. If every call gets a new one and no
+  code reads the stored state, nothing is carried over: write no requirement, add no question, and say in the
+  report that the checkpointer was not needed. The rewrite below is for a conversation, which is a list of
+  messages. If the stored state of a graph holds other fields that a later call reads, they have no rewrite:
+  report them as "not built".
 - **In LangGraph:** the graph stores its state under a `thread_id`. The next call with the same `thread_id` goes on
   with the old messages.
 - **In Haystack:** nothing is stored. The caller keeps the messages and passes them in again.
@@ -36,7 +51,8 @@ A checkpointer that is only there because an approval needs it has nothing to ca
 - **In LangGraph:** the run stops at that point and returns. A later call with `Command(resume=...)` goes on from
   there, also in another process, because the checkpointer has the state.
 - **In Haystack:** a run can't stop and go on later.
-  - **An approval before a tool:** `ConfirmationHook`, see `concept-mapping.md`. It asks inside the run.
+  - **An approval before a tool:** `ConfirmationHook`, see "Human approval" in `concept-mapping.md`. It asks
+    inside the run.
   - **A question to the user between two steps of a workflow:** cut the pipeline in two at that point. A function
     runs the first pipeline, asks, and runs the second one with the answer.
 - **What changes:** the caller has to stay alive while it waits for the answer.
@@ -45,21 +61,8 @@ A checkpointer that is only there because an approval needs it has nothing to ca
 
 ## A node that picks the next node: `Command(goto=..., update=...)`
 
-- **In LangGraph:** a node returns where to go next, together with its changes to the state.
-- **In Haystack:** a component with one output per target. It fills only the output of the target it picks.
-
-```python
-from haystack import component
-
-
-@component
-class Decide:
-    @component.output_types(billing=str, technical=str)
-    def run(self, ticket: str) -> dict[str, str]:
-        return {"billing": ticket} if "invoice" in ticket else {"technical": ticket}
-```
-
-- **What changes:** nothing for the caller. The targets have to be known when the pipeline is built.
+This has a match and changes nothing for the caller. Build it as a condition, see rule 4 under "A fixed order of
+model calls becomes a `Pipeline`" in `graphs.md`.
 
 ## One call per item of a list: `Send`
 
@@ -98,8 +101,8 @@ class SummarizeEach:
 
 - **In LangGraph:** a compiled graph is added as a node of another graph.
 - **In Haystack:** if the inner graph is a loop of a model and its tools, it is an `Agent`, and an `Agent` can be a
-  component of a pipeline. If it is a fixed order of steps, add its components to the same pipeline, or wrap a
-  pipeline of its own in a `SuperComponent`. Look it up.
+  component of a pipeline. If it is a fixed order of steps, add its components to the same pipeline. Wrap a
+  pipeline of its own in a `SuperComponent` only if the inner graph is used in more than one place. Look it up.
 - **What changes:** nothing for the caller.
 
 ## Results while the graph runs: `graph.stream(...)`

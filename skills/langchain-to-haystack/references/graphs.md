@@ -1,6 +1,17 @@
 # Hand-written graphs: from a `StateGraph` to Haystack
 
-Use this when the old code builds its graph with `StateGraph(...)`. Checked against Haystack 3.6 and LangGraph 1.3.
+Use this when the old code builds its graph with `StateGraph(...)`. The part "A fixed order of model calls becomes
+a `Pipeline`" is also for old chains that become a `Pipeline`. Checked against Haystack 3.6 and LangGraph 1.3.
+
+## Contents
+
+- Read the graph first: what to write down in step 1
+- A loop of a model and its tools becomes one `Agent`
+- A fixed order of model calls becomes a `Pipeline`
+  - The rules: nodes, conditions, loops, structured output, the state, the entry point
+  - Example: a ticket triage with a loop
+  - Running the pipeline: run data, the result, prompt variables, `ConditionalRouter`, the run limit, errors
+  - Checking it in step 5: without a model, and the old tests
 
 ## Read the graph first
 
@@ -14,11 +25,11 @@ In step 1, write down with `file:line`:
 - how the graph is called: the first state, and the `config` (`recursion_limit`, `thread_id`)
 - what `compile(...)` gets: a `checkpointer`, `interrupt_before`, `interrupt_after`
 
-If the code sets no `recursion_limit`, a compiled graph allows 10,007 steps.
+If the code sets no `recursion_limit`, a compiled graph allows 10,007 steps. For a workflow whose loops end by
+their own condition this is only a guard: leave it out of the spec.
 
 Then decide with `agent-or-pipeline.md`: a loop of a model and its tools becomes an `Agent`, a fixed order of model
-calls becomes a `Pipeline`. For `checkpointer`, `interrupt`, `Command`, `Send`, a subgraph or `graph.stream`, load
-`gaps.md`.
+calls becomes a `Pipeline`. For `checkpointer`, `interrupt`, `Send`, a subgraph or `graph.stream`, load `gaps.md`.
 
 ## A loop of a model and its tools becomes one `Agent`
 
@@ -45,20 +56,23 @@ tools back to the model. The four parts together are one Haystack `Agent`. Build
 
 ## A fixed order of model calls becomes a `Pipeline`
 
-The rules:
+### The rules
 
 1. **A node that calls a model** becomes a `ChatPromptBuilder` and a ChatGenerator, connected with
    `prompt -> messages`. A `ChatPromptBuilder` changes the text a little: a template with `{% message %}` blocks
    strips the spaces and newlines at both ends of every message and fails on an empty one, a template that is a
-   list of messages drops the newline at the end of each, and both read `{{` in the text as a variable. If the
-   model has to get exactly the old messages, build the list of `ChatMessage` objects in a component of your own
-   instead.
+   list of messages drops the newline at the end of each, and both read `{{` in the text as a variable. A
+   difference in spaces and newlines at the ends of a message may stay: name it in the report. Build the list of
+   `ChatMessage` objects in a component of your own only if the approved spec says that the model has to get
+   exactly the old text.
 2. **A node that calls no model** becomes a class with `@component` and a `run` method. A plain function can't be
    added to a pipeline.
 3. **There is no shared state.** Values travel along connections, from an output of one component to an input of
    another.
 4. **A condition** becomes a component that fills only one of its outputs. Only what is connected to that output
-   runs. `ConditionalRouter` does the same with conditions written as templates.
+   runs. `ConditionalRouter` does the same with conditions written as templates. A node that returns
+   `Command(goto=..., update=...)` is a condition too: one output per target, and its changes to the state go into
+   the output it fills. Every target has to be known when the pipeline is built.
 5. **In a loop, the state travels as one `dict` through a `BranchJoiner`.** The reason: a component runs again only
    when all its inputs are there again, and a value from a component outside the loop is used up by the first run.
    If you connect such values directly, the loop stops after the first round without an error, and the result is
@@ -72,6 +86,19 @@ The rules:
    components append to.
 9. **The entry point** stays a function with the old name and arguments. It calls `pipeline.run(...)` and returns a
    `dict` with the same keys as the final state of the old graph.
+
+### Example: a ticket triage with a loop
+
+A ticket is classified. The category `other` ends with a fixed text. Every other category gets a draft and a
+review, and a rejected draft is written again while attempts are left. The prompts, the constants and the pydantic
+models `Classification` and `Review` are left out. Where the rules are in the code:
+
+- rule 4: `SortTicket` and `DecideAfterReview` each fill one of their two outputs
+- rule 5: `loop_state` gets the state from `sort.state` and from `decide.again`
+- rule 6: `response_format` on `classify_llm` and `review_llm`, and `model_validate_json` in the two components
+- rule 7: one `draft_prompt` and one `draft_llm`, with the prompt of the category in `state.system_prompt`
+- rule 8: `log`, a list in the state that both components add to
+- rule 9: `triage`, which returns only the keys of the old final state
 
 ```python
 from typing import Any
@@ -155,16 +182,21 @@ def build_pipeline() -> Pipeline:
 
 def triage(ticket: str) -> dict[str, Any]:
     result = build_pipeline().run({"classify_prompt": {"ticket": ticket}, "sort": {"ticket": ticket}})
-    return result["sort"]["escalated"] if "sort" in result else result["decide"]["done"]
+    state = result["sort"]["escalated"] if "sort" in result else result["decide"]["done"]
+    # The prompt travels in the state (rule 7). The old final state doesn't have it, so the result doesn't either.
+    return {key: value for key, value in state.items() if key != "system_prompt"}
 ```
+
+### Running the pipeline
 
 - **Run data:** `pipeline.run({"component": {"input": value}})`. A value from the run data stays for every round of
   a loop. A value from another component doesn't, see rule 5.
 - **The result** holds the outputs that nothing is connected to, by component. In the example that is either
   `sort.escalated` or `decide.done`. Pass `include_outputs_from={"name"}` to also get the outputs of a component in
   the middle.
-- **A variable of a prompt builder** takes any value. `{{ replies[0].text }}` reads the text of a reply.
-  `{{ state.ticket }}` reads a key of a `dict`.
+- **A variable of a prompt builder** takes any value. `{{ replies[0].text }}` reads the text of a reply, and
+  writes the word "None" for a reply without text: write `{{ replies[0].text or "" }}` where the old code gives an
+  empty text. `{{ state.ticket }}` reads a key of a `dict`.
 - **`ConditionalRouter`:** a route has `condition`, `output`, `output_name` and `output_type`. If no route fits, the
   run fails. An output that is not text needs `"output_passthrough": True` in the route, or it arrives as text.
 - **The limit:** `max_runs_per_component` is 100 by default. A component that would run more often raises
@@ -174,9 +206,13 @@ def triage(ticket: str) -> dict[str, Any]:
   old code raised that first error itself. If a caller or a test catches it, catch `PipelineRuntimeError` in the
   entry point and raise its cause: `raise error.__cause__ from None`. If not, name the new error class in the
   report.
+### Checking it in step 5
+
 - **Try it without a model:** build the pipeline with a `MockChatGenerator` in place of every ChatGenerator, and run
   every path from the start to the end, and every way a loop can end. A function that takes the generators as
-  arguments makes this easy. Run the old graph on the same scripted replies, and compare the role and the text of
-  every message of every model call, and the final result.
+  arguments makes this easy. One `response_fn` that all of them share gives the replies in the order of the
+  calls. Run the old code on the same scripted replies, with the `ScriptedModel` and the stand-in for
+  `with_structured_output` from "Trying the old agent without a model" in `concept-mapping.md`, and compare the
+  role and the text of every message of every model call, and the final result.
 - **The old tests** of nodes and of functions that pick the next node have nothing to run against. Write them again
   for the new components.

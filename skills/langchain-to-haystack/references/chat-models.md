@@ -2,19 +2,10 @@
 
 Use this in step 3, when you build the model of the agent. Checked against Haystack 3.6 and LangChain 1.5.
 
-## Which model the old code uses
-
-LangChain code names its model in one of three ways:
-
-```python
-model = ChatOpenAI(model="gpt-5.4-mini", temperature=0)        # a class
-model = init_chat_model("anthropic:claude-sonnet-5-5")         # a string with a prefix
-agent = create_agent(model="openai:gpt-5.4-mini", tools=tools)  # the same string, passed on
-```
-
-In a string, the part before the colon is the provider and the rest is the model ID.
-
 ## The table
+
+The old code names its model as a class, such as `ChatOpenAI(model="gpt-5.4-mini")`, or as a string
+`"<prefix>:<model ID>"` that goes to `init_chat_model(...)` or to `create_agent(model=...)`.
 
 The ChatGenerators of the first two rows come from `haystack.components.generators.chat` and need no extra package.
 The others come from `haystack_integrations.components.generators.<folder>`.
@@ -42,10 +33,12 @@ Not in the table:
 - **`ChatOpenAI` on the Responses API:** use `OpenAIResponsesChatGenerator` from
   `haystack.components.generators.chat`. `ChatOpenAI` uses that API when it has `use_responses_api=True`, and on its
   own for some models and options, such as OpenAI's built-in tools. A plain model with function tools uses the Chat
-  Completions API, which is `OpenAIChatGenerator`.
+  Completions API, which is `OpenAIChatGenerator`. To tell for the model of the old code, read
+  `_use_responses_api` in the installed `langchain_openai`.
 - **A provider whose API works like OpenAI's** (`ChatGroq`, `ChatXAI`, `ChatDeepSeek`, `ChatFireworks`): use
-  `OpenAIChatGenerator` with the provider's URL as `api_base_url` and its key as `api_key`. Take the URL from the docs
-  of the provider.
+  `OpenAIChatGenerator(model=..., api_base_url="<URL from the docs of the provider>",
+  api_key=Secret.from_env_var("<variable that the old class reads>"))`. Always pass `api_key` here. Without it,
+  `OpenAIChatGenerator` reads `OPENAI_API_KEY`.
 - **`ChatVertexAI`**, and anything else: look it up in the Haystack docs. If you find no ChatGenerator for it, don't
   pick a similar model yourself. Ask the user.
 
@@ -74,9 +67,14 @@ chat_generator = OpenAIChatGenerator(
   the deployment goes into `azure_deployment=`.
 - **Sampling settings** such as `temperature`, `top_p` or a token limit go into `generation_kwargs`. The names are
   the ones of the provider's API, and they differ between providers. Look them up.
+- **`model_kwargs={...}`** of an old `ChatOpenAI`, such as `{"seed": 0}`, goes into `generation_kwargs` too.
 - **`timeout` and `max_retries`** are arguments of `OpenAIChatGenerator`. For another ChatGenerator, look them up.
-- **The key:** leave `api_key` out when the old code uses the default variable. If the old code reads the key from
-  another variable, pass `Secret.from_env_var("<name>")`. Never write the key itself.
+- **The key:** leave `api_key` out when the old code reads the key from the variable in the column "Key is read
+  from". If it reads another variable, pass `Secret.from_env_var("<name>")`. Never write the key itself.
+- **A missing key** shows later than in LangChain. `ChatOpenAI` fails when it is built, which is often at import.
+  `OpenAIChatGenerator` fails at the first run, or at `agent.warm_up()`. If the old code relies on the early
+  failure, for example because the runs sit inside a retry that hides errors, call `agent.warm_up()` right after
+  you build the agent.
 - **A setting the old code doesn't set:** don't set it either. The defaults of the two libraries differ, though. For
   OpenAI, Haystack waits 30 seconds and retries 5 times, where LangChain sets no time limit and retries twice.
   Say this in the report under "Left for you".
