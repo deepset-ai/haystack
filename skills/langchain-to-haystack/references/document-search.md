@@ -146,8 +146,10 @@ What differs:
 - **Pass `raise_on_failure=True`** to the document embedder, as above. It keeps what the old code does when a call
   fails. The embedder still logs the error before it raises.
 - **Read the name of the file** from `meta["file_path"]` where the old code reads `metadata["source"]`.
-- **To build the index again** in the same process, make a new `InMemoryDocumentStore()`, or pass
-  `policy=DuplicatePolicy.OVERWRITE` from `haystack.document_stores.types` to the `DocumentWriter`.
+- **To build the index again** in the same process, make a new `InMemoryDocumentStore(shared=False)`, or pass
+  `policy=DuplicatePolicy.OVERWRITE` from `haystack.document_stores.types` to the `DocumentWriter`. Without
+  `shared=False`, a store keeps its documents in memory until the process ends, also when nothing uses it anymore,
+  so a store built for every question fills the memory.
 - **Pass paths as text** in the run data, as above. A `Path` object works, but Haystack then logs "Failed to
   serialize" warnings.
 - **A missing key** shows at the first run of an embedder, not when it is built.

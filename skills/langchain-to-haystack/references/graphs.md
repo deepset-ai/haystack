@@ -140,7 +140,7 @@ class DecideAfterReview:
         verdict = Review.model_validate_json(verdicts[0].text)
         state = {
             **state,
-            "draft": drafts[0].text,
+            "draft": drafts[0].text or "",
             "attempts": state["attempts"] + 1,
             "feedback": verdict.feedback,
             "log": [*state["log"], "review: ok" if verdict.ok else "review: rejected"],

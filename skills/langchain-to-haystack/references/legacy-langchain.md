@@ -81,6 +81,7 @@ A `ChatPromptTemplate` with a system and a human message becomes a list of `Chat
 
 ```python
 # before
+llm = ChatOpenAI(model="gpt-5.4-mini")
 chain = LLMChain(llm=llm, prompt=PromptTemplate.from_template("Rewrite as a search query: {question}"))
 query = chain.invoke({"question": question})["text"]
 ```
@@ -92,7 +93,7 @@ from haystack.components.generators.chat import OpenAIChatGenerator
 from haystack.dataclasses import ChatMessage
 
 prompt_builder = ChatPromptBuilder(template=[ChatMessage.from_user("Rewrite as a search query: {{ question }}")])
-chat_generator = OpenAIChatGenerator(model="gpt-4o-mini")
+chat_generator = OpenAIChatGenerator(model="gpt-5.4-mini")
 
 messages = prompt_builder.run(question=question)["prompt"]
 query = chat_generator.run(messages=messages)["replies"][0].text or ""
@@ -120,6 +121,7 @@ order of model calls becomes a `Pipeline`" in `graphs.md`.
 
 ```python
 # before
+llm = ChatOpenAI(model="gpt-5.4-mini")
 qa = RetrievalQA.from_chain_type(llm=llm, chain_type="stuff", retriever=retriever, return_source_documents=True)
 result = qa.invoke({"query": question})
 answer, sources = result["result"], result["source_documents"]
@@ -147,7 +149,7 @@ Answer the question from the context.
 pipeline = Pipeline()
 pipeline.add_component("retriever", InMemoryBM25Retriever(document_store=store, top_k=2))
 pipeline.add_component("prompt_builder", ChatPromptBuilder(template=template))
-pipeline.add_component("llm", OpenAIChatGenerator(model="gpt-4o-mini"))
+pipeline.add_component("llm", OpenAIChatGenerator(model="gpt-5.4-mini"))
 pipeline.connect("retriever.documents", "prompt_builder.documents")
 pipeline.connect("prompt_builder.prompt", "llm.messages")
 
