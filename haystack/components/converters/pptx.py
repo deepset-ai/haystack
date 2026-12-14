@@ -5,6 +5,7 @@
 import csv
 import io
 import os
+import re
 from collections.abc import Iterable, Iterator
 from io import StringIO
 from pathlib import Path
@@ -23,11 +24,16 @@ with LazyImport("Run 'pip install python-pptx'") as pptx_import:
     from pptx.shapes.graphfrm import GraphicFrame
     from pptx.shapes.group import GroupShape
     from pptx.slide import Slide
-    from pptx.table import Table
+    from pptx.table import Table, _Cell
     from pptx.text.text import _Paragraph, _Run
 
 
 logger = logging.getLogger(__name__)
+
+# A line break inside a cell would end a Markdown table row early, so it is collapsed to a space.
+# `\s` also covers the vertical tab python-pptx uses for soft line breaks.
+_MARKDOWN_CELL_BREAK_PATTERN = re.compile(r"\s*(?:\r\n|\r|\n|\v)\s*")
+_MARKDOWN_CELL_PIPE_PATTERN = re.compile(r"(?<!\\)(\\*)\|")
 
 
 def _iter_shapes(shapes: Iterable["BaseShape"]) -> Iterator["BaseShape"]:
@@ -67,6 +73,7 @@ class PPTXToDocument:
         link_format: Literal["markdown", "plain", "none"] = "none",
         *,
         include_speaker_notes: bool = False,
+        table_format: Literal["csv", "markdown"] = "csv",
     ) -> None:
         """
         Create a PPTXToDocument component.
@@ -82,14 +89,21 @@ class PPTXToDocument:
             If True, the speaker notes of each slide are added after the text of that slide, on the same page.
             Links in the notes are formatted according to `link_format`. Slides without notes are not affected.
             If False, speaker notes are ignored.
+        :param table_format: The format for table output. Possible options:
+            - `"csv"`: Each table is written as CSV.
+            - `"markdown"`: Each table is written as a Markdown table, with the first row as the header row.
         """
         pptx_import.check()
         if link_format not in ("markdown", "plain", "none"):
             msg = f"Unknown link format '{link_format}'. Supported formats are: 'markdown', 'plain', 'none'"
             raise ValueError(msg)
+        if table_format not in ("csv", "markdown"):
+            msg = f"Unknown table format '{table_format}'. Supported formats are: 'csv', 'markdown'"
+            raise ValueError(msg)
         self.link_format = link_format
         self.store_full_path = store_full_path
         self.include_speaker_notes = include_speaker_notes
+        self.table_format = table_format
 
     def to_dict(self) -> dict[str, Any]:
         """
@@ -103,6 +117,7 @@ class PPTXToDocument:
             link_format=self.link_format,
             store_full_path=self.store_full_path,
             include_speaker_notes=self.include_speaker_notes,
+            table_format=self.table_format,
         )
 
     def _convert(self, file_content: io.BytesIO) -> str:
@@ -115,7 +130,10 @@ class PPTXToDocument:
             text_on_slide = []
             for shape in _iter_shapes(slide.shapes):
                 if isinstance(shape, GraphicFrame) and shape.has_table:
-                    text_on_slide.append(self._table_to_csv(shape.table))
+                    if self.table_format == "markdown":
+                        text_on_slide.append(self._table_to_markdown(shape.table))
+                    else:
+                        text_on_slide.append(self._table_to_csv(shape.table))
                 elif isinstance(shape, Shape):
                     text_on_slide.append("\n".join(self._process_paragraph(p) for p in shape.text_frame.paragraphs))
                 elif hasattr(shape, "text"):
@@ -140,6 +158,47 @@ class PPTXToDocument:
             return ""
         return "\n".join(self._process_paragraph(p) for p in notes_text_frame.paragraphs).strip()
 
+    def _cell_text(self, cell: "_Cell") -> str:
+        """
+        Returns a table cell's text, with links formatted according to `link_format`.
+
+        :param cell: The PPTX table cell.
+        :returns: The cell's paragraphs joined by newlines.
+        """
+        return "\n".join(self._process_paragraph(p) for p in cell.text_frame.paragraphs).strip()
+
+    @staticmethod
+    def _escape_markdown_cell(text: str) -> str:
+        """
+        Makes a cell's text safe to put between the pipes of a Markdown table row.
+
+        :param text: The cell text.
+        :returns: The text with line breaks collapsed to a space and pipes escaped.
+        """
+        text = _MARKDOWN_CELL_BREAK_PATTERN.sub(" ", text)
+        # The backslash run in front of the pipe is doubled first, so a backslash the
+        # cell already contains cannot consume the escape.
+        return _MARKDOWN_CELL_PIPE_PATTERN.sub(lambda match: match.group(1) * 2 + r"\|", text)
+
+    def _table_to_markdown(self, table: "Table") -> str:
+        """
+        Converts a PPTX table to a Markdown table, with the first row as the header row.
+
+        :param table: The PPTX table to convert.
+        :returns: A Markdown string representation of the table.
+        """
+        rows = [[self._escape_markdown_cell(self._cell_text(cell)) for cell in row.cells] for row in table.rows]
+        if not rows:
+            return ""
+        num_cols = max(len(row) for row in rows)
+        rows = [row + [""] * (num_cols - len(row)) for row in rows]
+        # Markdown needs a separator of at least three dashes after the header row.
+        widths = [max(3, *(len(row[col]) for row in rows)) for col in range(num_cols)]
+
+        lines = ["| " + " | ".join(text.ljust(widths[col]) for col, text in enumerate(row)) + " |" for row in rows]
+        lines.insert(1, "| " + " | ".join("-" * width for width in widths) + " |")
+        return "\n".join(lines)
+
     def _table_to_csv(self, table: "Table") -> str:
         """
         Converts a PPTX table to a CSV string.
@@ -150,12 +209,7 @@ class PPTXToDocument:
         csv_output = StringIO()
         csv_writer = csv.writer(csv_output, quoting=csv.QUOTE_MINIMAL)
         for row in table.rows:
-            csv_writer.writerow(
-                [
-                    "\n".join(self._process_paragraph(p) for p in cell.text_frame.paragraphs).strip()
-                    for cell in row.cells
-                ]
-            )
+            csv_writer.writerow([self._cell_text(cell) for cell in row.cells])
         csv_string = csv_output.getvalue().strip()
         csv_output.close()
         return csv_string

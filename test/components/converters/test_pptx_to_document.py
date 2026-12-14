@@ -39,6 +39,25 @@ def _pptx_with_speaker_notes() -> ByteStream:
     return ByteStream(data=source.getvalue())
 
 
+def _pptx_with_table(rows: list[list[str]]) -> ByteStream:
+    """
+    Creates a PPTX file with one slide that has a title and a table with the given cell texts.
+    """
+    presentation = Presentation()
+    slide = presentation.slides.add_slide(presentation.slide_layouts[5])
+    slide.shapes.title.text = "Q3 results"
+    table = slide.shapes.add_table(
+        len(rows), len(rows[0]), left=Inches(1), top=Inches(2), width=Inches(6), height=Inches(2)
+    ).table
+    for row_idx, row in enumerate(rows):
+        for col_idx, text in enumerate(row):
+            table.cell(row_idx, col_idx).text = text
+
+    source = io.BytesIO()
+    presentation.save(source)
+    return ByteStream(data=source.getvalue())
+
+
 class TestPPTXToDocument:
     def test_run(self, test_files_path):
         """
@@ -111,11 +130,18 @@ class TestPPTXToDocument:
         assert document.meta == {"file_path": "sample_pptx.pptx", "key": "value", "language": "it"}
 
     def test_to_dict(self):
-        converter = PPTXToDocument(link_format="markdown", store_full_path=True, include_speaker_notes=True)
+        converter = PPTXToDocument(
+            link_format="markdown", store_full_path=True, include_speaker_notes=True, table_format="markdown"
+        )
         data = converter.to_dict()
         assert data == {
             "type": "haystack.components.converters.pptx.PPTXToDocument",
-            "init_parameters": {"link_format": "markdown", "store_full_path": True, "include_speaker_notes": True},
+            "init_parameters": {
+                "link_format": "markdown",
+                "store_full_path": True,
+                "include_speaker_notes": True,
+                "table_format": "markdown",
+            },
         }
 
     def test_to_dict_defaults(self):
@@ -123,18 +149,76 @@ class TestPPTXToDocument:
         data = converter.to_dict()
         assert data == {
             "type": "haystack.components.converters.pptx.PPTXToDocument",
-            "init_parameters": {"link_format": "none", "store_full_path": False, "include_speaker_notes": False},
+            "init_parameters": {
+                "link_format": "none",
+                "store_full_path": False,
+                "include_speaker_notes": False,
+                "table_format": "csv",
+            },
         }
 
     def test_from_dict(self):
         data = {
             "type": "haystack.components.converters.pptx.PPTXToDocument",
-            "init_parameters": {"link_format": "plain", "store_full_path": True, "include_speaker_notes": True},
+            "init_parameters": {
+                "link_format": "plain",
+                "store_full_path": True,
+                "include_speaker_notes": True,
+                "table_format": "markdown",
+            },
         }
         converter = component_from_dict(PPTXToDocument, data, name="converter")
         assert converter.link_format == "plain"
         assert converter.store_full_path is True
         assert converter.include_speaker_notes is True
+        assert converter.table_format == "markdown"
+
+    def test_from_dict_without_table_format(self):
+        # Pipelines serialized before table_format existed keep the CSV output.
+        data = {
+            "type": "haystack.components.converters.pptx.PPTXToDocument",
+            "init_parameters": {"link_format": "none", "store_full_path": False, "include_speaker_notes": False},
+        }
+        converter = component_from_dict(PPTXToDocument, data, name="converter")
+        assert converter.table_format == "csv"
+
+    def test_table_format_invalid(self):
+        with pytest.raises(ValueError, match="Unknown table format"):
+            PPTXToDocument(table_format="html")  # type: ignore[arg-type]
+
+    def test_table_format_csv_by_default(self):
+        source = _pptx_with_table([["Region", "Revenue"], ["EMEA", "1,200"]])
+        documents = PPTXToDocument().run(sources=[source])["documents"]
+
+        assert documents[0].content == 'Q3 results\nRegion,Revenue\r\nEMEA,"1,200"'
+
+    def test_table_format_markdown(self):
+        source = _pptx_with_table([["Region", "Revenue", "Growth"], ["EMEA", "1,200", "4%"], ["APAC", "900", "7%"]])
+        documents = PPTXToDocument(table_format="markdown").run(sources=[source])["documents"]
+
+        assert documents[0].content == (
+            "Q3 results\n"
+            "| Region | Revenue | Growth |\n"
+            "| ------ | ------- | ------ |\n"
+            "| EMEA   | 1,200   | 4%     |\n"
+            "| APAC   | 900     | 7%     |"
+        )
+
+    def test_table_format_markdown_escapes_cells(self):
+        # A pipe would start a new column and a line break would end the row, so neither may reach the output as is.
+        source = _pptx_with_table(
+            [["Case", "Value"], ["pipe", "left | right"], ["escaped", "a \\| b"], ["lines", "one\ntwo"]]
+        )
+        documents = PPTXToDocument(table_format="markdown").run(sources=[source])["documents"]
+
+        assert documents[0].content == (
+            "Q3 results\n"
+            "| Case    | Value         |\n"
+            "| ------- | ------------- |\n"
+            "| pipe    | left \\| right |\n"
+            "| escaped | a \\\\\\| b      |\n"
+            "| lines   | one two       |"
+        )
 
     def test_link_format_invalid(self):
         with pytest.raises(ValueError, match="Unknown link format"):
@@ -260,6 +344,23 @@ class TestPPTXToDocument:
             "\n"
             "END OF SLIDE — text after the groups and table"
         )
+
+    def test_run_reads_nested_groups_and_table_with_links_as_markdown(self, test_files_path):
+        converter = PPTXToDocument(link_format="markdown", table_format="markdown")
+        source = test_files_path / "pptx" / "complex_groups_and_table.pptx"
+
+        content = converter.run(sources=[source])["documents"][0].content
+
+        assert (
+            "TABLE INSIDE A GROUP\n"
+            "| Case         | Content                    | Reference                                 |\n"
+            "| ------------ | -------------------------- | ----------------------------------------- |\n"
+            '| CSV escaping | Hello, world He said "yes" |                                           |\n'
+            "| Markdown     | left \\| right              | [Docs](https://docs.haystack.deepset.ai/) |\n"
+            "| Unicode      | café / 日本語                 | Two paragraphs                            |\n"
+            "\n"
+            "END OF SLIDE"
+        ) in content
 
     def test_speaker_notes_excluded_by_default(self):
         converter = PPTXToDocument()

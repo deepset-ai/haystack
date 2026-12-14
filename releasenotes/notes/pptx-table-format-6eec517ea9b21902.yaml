@@ -1,0 +1,7 @@
+---
+enhancements:
+  - |
+    Added the ``table_format`` init parameter to ``PPTXToDocument``.
+    Set it to ``"markdown"`` to write slide tables as Markdown tables, with the first row as the header row,
+    as ``DOCXToDocument`` and ``XLSXToDocument`` already can.
+    Defaults to ``"csv"``, so existing pipelines are unaffected.

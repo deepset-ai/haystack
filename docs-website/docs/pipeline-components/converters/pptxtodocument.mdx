@@ -29,6 +29,8 @@ The `PPTXToDocument` component converts PPTX files into documents. It takes a 
 
 By default, only the text on the slides is extracted. To also extract the speaker notes, set `include_speaker_notes=True`. The notes of each slide are added after the text of that slide, on the same page.
 
+Tables on the slides are written as CSV by default. To get Markdown tables instead, as with `DOCXToDocument` and `XLSXToDocument`, set `table_format="markdown"`. The first row of each table becomes the header row.
+
 ## Usage
 
 First, install the`python-pptx` package to start using this converter:
