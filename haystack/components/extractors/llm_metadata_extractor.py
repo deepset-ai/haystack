@@ -17,7 +17,7 @@ from haystack.components.builders import PromptBuilder
 from haystack.components.generators.chat.types import ChatGenerator
 from haystack.components.generators.utils import _trace_chat_generator_run
 from haystack.components.preprocessors import DocumentSplitter
-from haystack.core.serialization import component_to_dict
+from haystack.core.serialization import component_to_dict, copy_for_deserialization
 from haystack.dataclasses import ChatMessage
 from haystack.utils import deserialize_chatgenerator_inplace, expand_page_range
 from haystack.utils.async_utils import _execute_component_async
@@ -265,6 +265,7 @@ class LLMMetadataExtractor:
             An instance of the component.
         """
 
+        data = copy_for_deserialization(data)
         deserialize_chatgenerator_inplace(data["init_parameters"], key="chat_generator")
         return default_from_dict(cls, data)
 
