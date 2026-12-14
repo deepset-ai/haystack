@@ -1,9 +1,29 @@
 # Concept mapping: LangChain and LangGraph to Haystack
 
-For agents built with `create_agent` or `create_react_agent`. Checked against Haystack 3.6, LangChain 1.5 and
-LangGraph 1.3. APIs change, so look up each one in the installed version before you use it.
+Written for agents built with `create_agent` or `create_react_agent`. Graphs and old LangChain use it too:
+`graphs.md` and `legacy-langchain.md` say which parts. Checked against Haystack 3.6, LangChain 1.5 and LangGraph
+1.3. APIs change, so look up each one in the installed version before you use it.
 
 Each part says two things: what the old code does, which you write into the spec, and how to build it in Haystack.
+
+## Contents
+
+"Always" marks the parts for every migration, also one that builds no `Agent`. Read the others when the old code
+uses that feature.
+
+- At a glance: one row per LangChain or LangGraph API, with the part to read
+- The agent: build it, call it, read the result; the system prompt as a template
+- Tools: `@tool`, what the model reads about a tool, tool errors, tool arguments
+- Structured output
+- Human approval
+- Limits: from `recursion_limit` to `max_agent_steps`
+- Tool call limits
+- Trying the agent without a model (always): `MockChatGenerator`, for step 5
+- Trying the old agent without a model (always): a scripted LangChain model, for steps 1 and 5
+- MCP
+- Sub-agents
+- Not covered
+- Haystack APIs that are gone (always)
 
 ## At a glance
 
@@ -23,9 +43,9 @@ Each part says two things: what the old code does, which you write into the spec
 | `ModelFallbackMiddleware` | `FallbackChatGenerator` from `haystack.components.generators.chat` | look it up |
 | `MultiServerMCPClient`, `load_mcp_tools` | `MCPToolset` | MCP |
 | A tool that calls another agent | `AgentTool` | Sub-agents |
-| `checkpointer=...` with a `thread_id`, to remember a conversation | no direct match | Not covered |
-| `agent.stream(...)` | `streaming_callback=...` gives the text as it is written; the stream modes have no match | Not covered |
-| Any other middleware, `context_schema`, a custom `state_schema`, `interrupt()`, `Command` | no entry here | Not covered |
+| `checkpointer=...` with a `thread_id`, to remember a conversation | the caller keeps the messages | `gaps.md` |
+| `agent.stream(...)` | `streaming_callback=...` gives the text as it is written; the stream modes have no match | `gaps.md` |
+| Any other middleware, `context_schema`, a custom `state_schema`, `interrupt()` or `Command` inside a tool | no entry here | Not covered |
 
 ## The agent
 
@@ -55,13 +75,14 @@ answer = result["last_message"].text or ""
 - `result["last_message"].text` is `None` when the last message is not a text answer.
 - The system prompt is a Jinja2 template in Haystack. Plain text and single braces such as `{"ok": true}` work as
   they are. If the text has `{{`, `{%` or `{#` in it, put it between `{% raw %}` and `{% endraw %}`, or the run fails
-  with "Missing required input variables". A newline at the very end of the prompt is dropped.
+  with "Missing required input variables". Spaces and newlines at both ends of the prompt are dropped. The prompt
+  still counts as the same prompt. Name the difference in the report.
 - The agent keeps nothing between two runs. Each run gets the messages you pass.
 - A reply with no text and no tool call ends a LangChain run with an empty answer. A Haystack agent that has tools
   calls the model again, up to the limit. Write what the old code does into the spec, and add an open question
   whether asking again is fine. That is the default, because Haystack has no setting for the old behavior.
-- Haystack logs every tool error and the warning at the step limit. On a command line these lines show up next to
-  the output. Name this in the report.
+- Haystack logs a warning at the step limit, and every tool error that goes back to the model. On a command line
+  these lines show up next to the output. Name this in the report.
 
 ## Tools
 
@@ -88,7 +109,8 @@ To build it: put `@tool` on the function and change nothing else.
   the tool reaches the model:
   - With `create_agent`, or with `@tool` on the function, it sends the whole docstring. Haystack's description then
     only differs in spaces and newlines: at the end, and with some versions in the indentation of the later lines.
-    Compare the two in step 5, leave these differences and name them in the report.
+    Compare the two in step 5, leave these differences and name them in the report. Don't add `description=...`
+    or `Annotated[...]` to such a tool: the model would then read less than today.
   - With plain functions in `model.bind_tools([...])`, it sends only the first paragraph of the docstring, and each
     line under `Args:` as the description of that argument. Haystack sends the whole docstring, and the arguments
     have no description. Add an open question whether the tools should be changed so that the model reads the same
@@ -106,17 +128,21 @@ What to write into the spec, and what differs:
 | The tool raises while it runs | the run stops with that error | the model gets the error and goes on | the run stops with `ToolInvocationError` |
 | The model leaves out an argument | the model gets the error and goes on | the model gets the error and goes on | the run stops with `ToolInvocationError` |
 | The model sends an argument that the tool doesn't have | the argument is dropped and the tool runs | the model gets the error and goes on | the run stops with `ToolInvocationError` |
-| The model sends an argument of the wrong type | the model gets the error and goes on | the tool runs with it | the tool runs with it |
+| The model sends an argument of the wrong type, or a value that the type doesn't allow, such as `"kelvin"` for a `Literal` | the model gets the error and goes on | the tool runs with it. If the tool then raises, the first row holds. | the tool runs with it. If the tool then raises, the first row holds. |
 | The model names a tool that doesn't exist | the model gets the error and goes on | the model gets the error and goes on | the run stops with `ToolNotFoundException` |
 | The model sends arguments that are not valid JSON | the tool call is dropped, and the run ends with the text of that reply | the tool call is dropped with a warning in the log. A reply that then has no text is asked again, see "The agent". | the same as by default |
 
 The column "LangChain" is for `create_agent` and `create_react_agent`. An `AgentExecutor` differs, see "Agents" in
-`legacy-langchain.md`. The last row was measured with OpenAI models on both sides.
+`legacy-langchain.md`. The last row was measured with OpenAI models on both sides. `ToolInvocationError` comes from
+`haystack.tools.errors`, and `ToolNotFoundException` from `haystack.components.agents.tool_calling`.
 
 - **Tool errors:** Haystack has one switch where LangChain makes a difference, so you can't keep what LangChain
   does. Write what the old code does as requirements, and add an open question that asks which of the two the user
-  wants. As the default, take `raise_on_tool_invocation_failure=True`: it keeps what the old code does when a tool
-  raises, and no failed call goes unnoticed.
+  wants. As the default, take the setting that keeps what the old code does with a bad argument, because that is
+  the failed call that happens most. For `create_agent` and `create_react_agent` that is the default of Haystack,
+  `raise_on_tool_invocation_failure=False`: every failed call goes back to the model. A tool that raises then no
+  longer stops the run. Say so in the question, and if a tool writes something, say also that the model may call it
+  again after an error.
 - **Tool arguments:** LangChain checks and converts the arguments before the tool runs: `"24.5"` becomes `24.5`, and
   `42` becomes `42.0` for a `float`. Haystack passes on what the model sent, so a wrong value reaches the code of the
   tool. A tool that writes something may then write it before it fails. Add an open question that asks whether the
@@ -154,10 +180,12 @@ decision = ExpenseDecision(**data)
   `result["structured_output"]`. Build the instance yourself if the callers expect one.
 - The value is `None` when the answer doesn't fit the format. The key is missing when the run ended at the step
   limit. So read it with `result.get(...)`.
-- If the answer doesn't fit, the hook asks the model again, twice by default, and a retry counts as a step. What
-  LangChain does depends on how it gets the answer. When the provider returns the format itself, as OpenAI does for
-  current models, it doesn't ask again: `max_retries=0` keeps that. When it gets the answer through a tool call, it
-  asks again. A scripted fake model always gets the second way, so check which one the real model gets.
+- If the answer doesn't fit, the hook asks the model again, twice by default, and a retry counts toward
+  `max_agent_steps`. What LangChain does depends on how it gets the answer. When the provider returns the format
+  itself, as OpenAI does for current models, it doesn't ask again: `max_retries=0` keeps that. When it gets the
+  answer through a tool call, it asks again. A scripted fake model always gets the second way, so a scripted run doesn't show which one the real
+  model gets. Read in the installed package which way LangChain takes for the model of the old code. If you can't
+  tell, add an open question.
 - `OpenAIChatGenerator` sends the format as strict. LangChain may not. Name this in the report.
 
 ## Human approval
@@ -205,7 +233,9 @@ def build_agent(action: str, feedback: str | None = None) -> Agent:
 - The loop in the old code that answers the interrupts goes away. What it printed moves into the class that answers.
 - The class gets its answer when it is made, not per run. If each run has its own answer, build the agent per run, as
   above. An `agent` object at module level then becomes a function.
-- `SimpleConsoleUI()` and `RichConsoleUI()` from `haystack.hooks.human_in_the_loop` ask a person at the console.
+- `SimpleConsoleUI()` from `haystack.hooks.human_in_the_loop` asks a person at the console. `RichConsoleUI()` does
+  the same with the `rich` package, which does not come with Haystack: use it only if the project already has
+  `rich`.
 - A checkpointer and a `thread_id` that were only there for the approval are not needed.
 - The actions are `"confirm"`, `"reject"` and `"modify"`. LangChain calls them `approve`, `reject` and `edit`. The
   reason that comes with a rejection goes into `feedback`.
@@ -219,18 +249,24 @@ def build_agent(action: str, feedback: str | None = None) -> Agent:
 
 What to write into the spec: the number of model calls that the old limit allows.
 
-- `recursion_limit` counts steps of the graph. A model call is one step, and a round of tool calls is one more. So
-  with two steps per round, a limit of 10 allows 5 model calls.
-- A middleware that adds a node adds a step per round. With `HumanInTheLoopMiddleware` a round has three steps.
+- `recursion_limit` counts graph steps. A model call is one graph step, and running its tool calls is one more.
+  One model call with its tool calls is a round. So with two graph steps per round, a limit of 10 allows 5 model
+  calls.
+- A middleware that adds a node adds a graph step per round. With `HumanInTheLoopMiddleware` a round has three
+  graph steps.
 - After `Command(resume=...)` the count starts again, so each part of a run has its own limit. In Haystack an
   approval doesn't split the run. Ask the user in the spec which limit the whole run should get.
-- If the old code sets no limit, `create_agent` allows 9,999 graph steps. The default of `max_agent_steps` is 100.
+- If the old code sets no limit, `create_agent` allows 9,999 graph steps, which is about 5,000 model calls. Write
+  that into the spec as `[inferred]`, and add an open question which limit the new agent should get. The default
+  is to leave `max_agent_steps` unset, which is 100.
 - The exact number can be off by one at the edges. If it matters, or if you can't work it out, measure it: run the
   old agent with a scripted fake model that always calls a tool, and count the model calls until it stops.
 - A text that names the old limit, such as an error message with the number of graph steps in it, no longer fits
   when the limit is a number of model calls. Add an open question about the new text.
+- These bullets are for `recursion_limit`. For `ModelCallLimitMiddleware`, read in the installed package what it
+  counts and what it does at its limit, and write that into the spec.
 
-How to build it: `max_agent_steps` counts rounds, one model call with its tool calls.
+How to build it: `max_agent_steps` counts rounds, so it gets the number of model calls from the spec.
 
 ```python
 class AgentStepLimitError(RuntimeError):
@@ -297,7 +333,8 @@ tool_results = [message.tool_call_result.result for message in result["messages"
 
 - Build the agent the same way as the real one, only with this generator. A function that takes the generator as an
   argument makes that easy.
-- To reach the limit, script more tool calls than the limit allows.
+- To reach the limit, script more tool calls than the limit allows. A list in `responses=[...]` starts again at
+  its first reply when it is used up.
 - `get_weather.tool_spec` is what the model gets for a tool: its name, description and parameters.
 - `MockChatGenerator(response_fn=reply)` calls `reply(messages)` for every model call and answers with what it
   returns, a text or a `ChatMessage`. Use it to keep the messages of every call, and compare them with the
@@ -314,20 +351,23 @@ from typing import Any
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_core.utils.function_calling import convert_to_openai_tool
 
 
 class ScriptedModel(BaseChatModel):
-    """Answers with the given replies in order, and repeats the last one. Keeps the messages of every call."""
+    """Answers with the given replies in order, and repeats the last one. Keeps the tools and messages it gets."""
 
     replies: list[AIMessage]
     calls: int = 0
     seen: list[list[BaseMessage]] = []
+    bound: list[dict[str, Any]] = []
 
     @property
     def _llm_type(self) -> str:
         return "scripted"
 
     def bind_tools(self, tools: Any, **kwargs: Any) -> "ScriptedModel":
+        self.bound = [convert_to_openai_tool(tool) for tool in tools]
         return self
 
     def _generate(
@@ -346,10 +386,22 @@ def tool_call(name: str, args: dict[str, Any], call_id: str) -> AIMessage:
 model = ScriptedModel(replies=[tool_call("get_weather", {"city": "Berlin"}, "call_1"), AIMessage(content="Cloudy.")])
 ```
 
-- Build the old agent again with this model and the same other arguments, in a throwaway script or with
-  `python -c`. If the old module builds its agent or graph when it is imported, import it and put the scripted
-  model in the place of the real one, for example `module.model_with_tools = ScriptedModel(...)`. Leave the old
-  files as they are.
+- Build the old agent again with this model and the same other arguments, in a throwaway script. Before the user
+  has approved the spec, write the script to the temporary folder of the system, not into the repository. Start it
+  from the root of the repository with `python -B`, so that Python leaves no `__pycache__` folder there, and
+  delete it after the run. A script in another folder doesn't find the modules of the project: put
+  `import sys; sys.path.insert(0, ".")` at its top.
+- If the old module builds its agent when it is imported, that agent already holds the real model. Import the
+  module, build the agent again with the scripted model and the same other arguments, and put it in the place of
+  the old one, for example `module.agent = create_agent(model=scripted, ...)`. For a graph whose nodes read a
+  model from the module, replace that model: `module.model_with_tools = ScriptedModel(...)`. Leave the old files
+  as they are.
+- `model.bound` has what the model gets for every tool: its name, its description and its parameters. It is filled
+  when the agent binds its tools, which can be as late as the first model call, so run the agent once first. Take
+  the old side of the comparison in step 5 from there, and the new side from `tool_spec`. Don't convert the tool
+  functions yourself: `create_agent` wraps a plain function before it binds it, and the model then reads another
+  description than for the bare function. If the old code binds its tools at import, `bound` stays empty: call
+  `model.bind_tools(...)` yourself with the list that the code passes.
 - For a node that calls `model.with_structured_output(...)`, the scripted model doesn't help. Put a stand-in with an
   `invoke` method that returns the object in the place of that model.
 - Give every scripted tool call its own `id`. With the same `id` twice the run fails with a `KeyError`.
@@ -384,10 +436,8 @@ agent = Agent(chat_generator=chat_generator, tools=[research])
 
 When the old code uses one of these, don't build a replacement of your own. List it in the report under "Not built":
 
-- a checkpointer and a `thread_id` that keep a conversation between two calls
-- `agent.stream(...)` with a stream mode
-- middleware that is not in the table above, and functions with `@before_model`, `@after_model`, `@wrap_model_call`
-  or `@wrap_tool_call`
+- middleware that is not in the table under "At a glance", and functions with `@before_model`, `@after_model`,
+  `@wrap_model_call` or `@wrap_tool_call`
 - `context_schema` or a custom `state_schema` passed to `create_agent`, and `interrupt()` or `Command` inside a
   tool
 
@@ -400,6 +450,6 @@ They are in older examples and in what you remember. Haystack 3 doesn't have the
 | `ToolInvoker` | `Agent(tools=...)`. The agent runs the tools itself. |
 | `OpenAIGenerator` and the other generators that are not chat generators | the ChatGenerators |
 | `AsyncPipeline` | `Pipeline.run_async` |
-| `Agent(confirmation_strategies=...)` | `ConfirmationHook`, see above |
+| `Agent(confirmation_strategies=...)` | `ConfirmationHook`, see "Human approval" |
 | `system_prompt` or `user_prompt` as arguments of `Agent.run` | set them when you build the `Agent` |
 | `break_point` and `snapshot` as arguments of `Agent.run` | no replacement on the agent |

@@ -1,7 +1,25 @@
 # Old LangChain: chains, `AgentExecutor` and memory
 
-Use this when the code is on LangChain 0.x, or imports from `langchain_classic`. Checked against Haystack 3.6 and
-LangChain 0.3.
+Use this when the code uses chains, `RetrievalQA`, an `AgentExecutor`, `initialize_agent` or a memory class. Most
+such code is on LangChain 0.x or imports from `langchain_classic`. Checked against Haystack 3.6 and LangChain 0.3.
+
+## Contents
+
+- Which generation the code is
+- Don't upgrade LangChain first
+- What each part becomes: the table that points to the sections below
+- Prompts: braces, `ChatPromptTemplate`, `MessagesPlaceholder`
+- A single model call: `LLMChain`, `prompt | llm | StrOutputParser()`
+- Several chains in a row: `SequentialChain`
+- Questions over documents: `RetrievalQA`
+  - A search by words: `BM25Retriever` and `InMemoryBM25Retriever`
+- Agents: `AgentExecutor`, `initialize_agent`, the limit, tool calls that go wrong
+  - Function calling: one tool call per reply
+  - A tool with one text input: `Tool(name=..., func=..., description=...)`
+- Memory: `ConversationBufferMemory` and the other memory classes
+- Trying an old chain without a model
+- Tools from LangChain's library: `load_tools`
+- Not covered
 
 ## Which generation the code is
 
@@ -34,10 +52,12 @@ Keep the old version installed while you work. You need it to see how the code b
 | `AgentExecutor`, `initialize_agent` | an `Agent` | Agents |
 | `ConversationBufferMemory` and the other memory classes | the caller keeps the messages | Memory |
 | `StrOutputParser` | `replies[0].text or ""` | A single model call |
-| `JsonOutputParser`, `PydanticOutputParser` | "Structured output" in `concept-mapping.md` | |
-| `Tool(name=..., func=..., description=...)`, `@tool` | `@tool` from `haystack.tools`, see "Tools" in `concept-mapping.md` | |
+| `JsonOutputParser`, `PydanticOutputParser` | in a chain: rule 6 under "A fixed order of model calls becomes a `Pipeline`" in `graphs.md`. In an agent: "Structured output" in `concept-mapping.md`. | |
+| A model class that is not a chat model, such as `OpenAI` from `langchain.llms` | a ChatGenerator, the only kind Haystack 3 has. `chat-models.md` has no row for such a class: add an open question which chat model takes its place. | |
+| `@tool` on a function | `@tool` from `haystack.tools`, see "Tools" in `concept-mapping.md` | |
+| `Tool(name=..., func=..., description=...)` | a `Tool` with a schema written by hand | A tool with one text input |
 | A tool from LangChain's library: `load_tools([...])`, `DuckDuckGoSearchRun`, `WikipediaAPIWrapper` | no code in the project to move | Tools from LangChain's library |
-| A vector store with embeddings: `FAISS`, `Chroma`, `OpenAIEmbeddings` | no direct match in this version | Not covered |
+| A search by meaning: a vector store with embeddings, such as `FAISS`, `Chroma`, `OpenAIEmbeddings` | not covered in this version | Not covered |
 
 ## Prompts
 
@@ -50,7 +70,9 @@ Old LangChain templates and Haystack templates use braces differently.
 
 So a template can't be copied as it is. `Answer as JSON like {{"answer": "..."}}. Question: {question}` becomes
 `Answer as JSON like {"answer": "..."}. Question: {{ question }}`. Copied unchanged, it fails with
-`TemplateSyntaxError`. Change only the braces, and keep every other character.
+`TemplateSyntaxError`. Change only the braces, and keep every other character. A `ChatPromptBuilder` still changes
+spaces and newlines at the ends of a message, see rule 1 under "A fixed order of model calls becomes a `Pipeline`"
+in `graphs.md`.
 
 A `ChatPromptTemplate` with a system and a human message becomes a list of `ChatMessage` objects. Leave out
 `MessagesPlaceholder("agent_scratchpad")`: an `Agent` keeps its own messages. For
@@ -139,8 +161,9 @@ answer, sources = result["llm"]["replies"][0].text or "", result["retriever"]["d
 What to write into the spec:
 
 - how the documents are found: by words or by meaning, and how many are kept
-- the prompt that the documents and the question go into. `chain_type="stuff"` puts all documents into one prompt.
-  If the code passes no prompt, LangChain uses one of its own: read it in the installed package.
+- the prompt that the documents and the question go into. `chain_type="stuff"` puts all documents into one prompt:
+  `{context}` gets the `page_content` of every document, with an empty line between two. The loop in the template
+  above does that. If the code passes no prompt, LangChain uses one of its own: read it in the installed package.
 - which text goes into the search and which into the prompt. They can differ, for example when a step before
   rewrites the question.
 - what comes back: only the answer, or the documents too
@@ -162,7 +185,7 @@ LangChain's `BM25Retriever` and Haystack's `InMemoryBM25Retriever` don't return 
 |---|---|---|
 | The algorithm | `BM25Okapi` | `BM25L`, unless the store is made with `bm25_algorithm="BM25Okapi"` |
 | A document that shares no word with the query | is returned when better ones are missing: there are always `k` documents | is left out by `BM25L`, so fewer than `top_k` documents come back, or none. `BM25Okapi` returns it. |
-| How a text is split into words | at spaces, with capital letters and punctuation kept, unless the code passes `preprocess_func` | always in lowercase, with the pattern in `bm25_tokenization_regex` of the store |
+| How a text is split into words | at spaces, with capital letters and punctuation kept, unless the code passes `preprocess_func` | always in lowercase and in one Unicode form (NFC), with the pattern in `bm25_tokenization_regex` of the store |
 | An empty query | returns `k` documents | fails with `ValueError` |
 | Two documents with the same score | the later one comes first | the earlier one comes first |
 | A word that is twice in the query | counts twice | counts once |
@@ -170,7 +193,9 @@ LangChain's `BM25Retriever` and Haystack's `InMemoryBM25Retriever` don't return 
 - Make the store with `bm25_algorithm="BM25Okapi"`, and with a `bm25_tokenization_regex` that fits the old
   `preprocess_func`, if there is one.
 - The lowercase and the last three rows can't be changed with a setting. Write what the old search does into the
-  spec, and add an open question whether the differences are fine. The default is yes.
+  spec, and add one open question for each of these differences that a query of the project can hit. The default
+  is that the difference is fine. For the order of equal scores there is a second choice to offer: write the
+  documents to the store in the opposite order.
 - Compare the two searches without a model: run both on the examples of the spec and on the queries of the old
   tests, and name what differs in the report.
 
@@ -188,10 +213,12 @@ An `AgentExecutor` becomes an `Agent`. Build it with `concept-mapping.md`.
 | `return_intermediate_steps=True` and `result["intermediate_steps"]` | `result["messages"]` has every tool call and every tool result |
 | `handle_parsing_errors=True` | no setting, see the table below |
 | `result["output"]` | `result["last_message"].text or ""` |
-| `verbose=True` | nothing. Leave it out. |
+| `verbose=True`, which prints every step of a run to the console | no setting. Say under "Inputs and outputs" of the spec what a person sees today, and add an open question whether the new code should print the steps too. The default is no. |
 
 A tool call that goes wrong is not handled as in newer LangChain. For the spec, take this table, not the column
-"LangChain" of the table under "Tools" in `concept-mapping.md`. The two Haystack columns there stay right.
+"LangChain" of the table under "Tools" in `concept-mapping.md`. The two Haystack columns there stay right. For the
+open question about the switch, the default here is `raise_on_tool_invocation_failure=True`: with an
+`AgentExecutor`, a bad argument stops the run too.
 
 | Case | `AgentExecutor` |
 |---|---|
@@ -202,14 +229,67 @@ A tool call that goes wrong is not handled as in newer LangChain. For the spec, 
 | The model sends arguments that are not valid JSON | with `handle_parsing_errors=True`, the model gets an error text and goes on, and the step is named `_Exception` in `intermediate_steps`. Without it, the run stops with `ValueError`. |
 | The model replies with no text and no tool call | the run ends with an empty answer |
 
-- This was measured with `create_tool_calling_agent` on LangChain 0.3. For another kind of agent or an older
-  version, measure it, see "Trying the old agent without a model" in `concept-mapping.md`.
+- This was measured with `create_tool_calling_agent` and tools with `@tool` on LangChain 0.3. A tool made with
+  `Tool(...)` differs, see "A tool with one text input". For another kind of agent or an older version, measure
+  it, see "Trying the old agent without a model" in `concept-mapping.md`.
 - Arguments are converted before the tool runs, as in newer LangChain: `"64.5"` becomes `64.5` for a `float`.
 - At the limit, the tools of the last model call still run, in both libraries.
 - **An agent that writes its actions as text** (`initialize_agent` with a `ZERO_SHOT_REACT` type, or
   `create_react_agent` from `langchain.agents` with a prompt from the hub): the Haystack `Agent` calls tools through
   the provider's API instead. The part of the old prompt that explains the text format has nothing to do any more.
   Report this as "built differently", and add an open question about what stays of that prompt.
+
+### Function calling: one tool call per reply
+
+You can tell it by `llm.bind(functions=[...])`, `OpenAIFunctionsAgentOutputParser`, `OpenAIFunctionsAgent`,
+`create_openai_functions_agent` or `AgentType.OPENAI_FUNCTIONS`. This is the older interface of OpenAI, where a
+reply of the model holds at most one call.
+
+- Haystack sends the tools through the newer interface, where one reply can hold several calls. All of them run,
+  and together they count as one step. Write "at most one tool call per reply" into the spec as a requirement, and
+  add an open question whether a reply may ask for several. The default is yes.
+- To keep one call per reply with OpenAI, pass `generation_kwargs={"parallel_tool_calls": False}` to the
+  ChatGenerator. Say in the report that only a run on the real model shows whether the model accepts it.
+- The scripted model of `concept-mapping.md` needs another reply here, and on LangChain 0.0.x an `AIMessage` has no
+  `tool_calls` at all:
+  `AIMessage(content="", additional_kwargs={"function_call": {"name": "wikipedia", "arguments": '{"__arg1": "Adele"}'}})`.
+  It needs no `bind_tools` method either.
+
+### A tool with one text input
+
+`Tool(name=..., func=..., description=...)` wraps a function that takes one text.
+
+| | Old LangChain | Haystack |
+|---|---|---|
+| What the model reads | the name and the description as written, and one argument of the type text that is called `__arg1` | what you declare |
+| The text comes under another name, or with a second argument next to it | the tool runs with the first value | a failed tool call |
+| The model sends no argument | the run stops with `ToolException`, and the tool doesn't run | a failed tool call |
+
+```python
+from haystack.tools import Tool
+
+
+def search(__arg1: str) -> str:
+    return lookup(__arg1)
+
+
+search_tool = Tool(
+    name="wikipedia",
+    description="Look up a song on Wikipedia.",
+    parameters={"type": "object", "properties": {"__arg1": {"type": "string"}}, "required": ["__arg1"]},
+    function=search,
+)
+```
+
+- `@tool` can't keep the name `__arg1`: it rejects an argument that starts with an underscore. A `Tool` with a
+  schema written by hand keeps it, as above.
+- Add an open question: should the model read exactly what it reads today, or an argument with a real name such as
+  `query`, for which `@tool` is enough? The default is exactly as today.
+- Copy the description character by character. A line break with `\` inside the text leaves a run of spaces in it.
+- A failed tool call goes back to the model or stops the run, by the one switch under "Tools" in
+  `concept-mapping.md`.
+- If `func` is a chain, such as `func=qa.run`, there is no function to move. The chain becomes a `Pipeline`, and
+  the function of the tool runs that pipeline and returns the same text.
 
 ## Memory
 
@@ -220,6 +300,7 @@ A tool call that goes wrong is not handled as in newer LangChain. For the spec, 
 ```python
 from haystack.dataclasses import ChatMessage
 
+# The text that the old agent returns at its limit. It depends on the kind of agent, see the table under "Agents".
 LIMIT_TEXT = "Agent stopped due to max iterations."
 history: list[ChatMessage] = []
 
@@ -269,16 +350,23 @@ has no code for them, so there is nothing to move, and the new code should not i
 Add an open question with these choices:
 
 - a Haystack integration that does the same, if you find one in the docs
-- a small function of your own with `@tool` that calls the same service or library directly
+- a small function in the project that calls the same service or library directly. This is the default.
 
-Write into the spec what the tool does and what the model reads about it: its name and its description, which you
-find in the installed LangChain package.
+Read the code of the tool in the installed LangChain package. Write into the spec what the tool does, as
+requirements: what it searches, how many results it takes, how long its answer can be, and what it returns when it
+finds nothing. Its values, such as a number of results, become technical decisions. For the build, note what the
+model reads about the tool: its name, its description and its arguments. They stay out of the spec.
 
 ## Not covered
 
 When the old code uses one of these, don't build a replacement of your own. List it in the report under "Not built":
 
-- a vector store that already holds data, such as a saved `FAISS` index or a `Chroma` folder. The documents would have
-  to be indexed again with Haystack.
+- a search by meaning: a vector store with embeddings, such as `FAISS` or `Chroma` with `OpenAIEmbeddings`, also
+  when the code fills it at the start. A store that already holds data would have to be indexed again with
+  Haystack. A chain or a tool that searches such a store is not built either. Write into the spec how the old code
+  searches.
 - `MapReduceDocumentsChain`, `RefineDocumentsChain` and other chains that split work over documents
-- callbacks, such as `get_openai_callback()`. The token counts of an `Agent` are in `result["token_usage"]`.
+- callbacks. One case has a part that can be built: where the old code reads the tokens of a run from
+  `get_openai_callback()`, take them from `result["token_usage"]` of the `Agent`, which has `prompt_tokens`,
+  `completion_tokens` and `total_tokens`. The cost in dollars has no match, because Haystack has no price list.
+  Add an open question what a caller that reads the cost should get. The default is nothing.
