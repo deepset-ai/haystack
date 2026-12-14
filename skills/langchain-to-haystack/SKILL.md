@@ -37,7 +37,8 @@ spec, and the user approves it. Then you build the Haystack code from that spec.
 5. **Move the code of tools as it is.** Keep what the model reads about every tool: its name, its description, and
    the names and types of its arguments. Change a tool only where the approved spec says so.
 6. **Only names of secrets.** No key, token or password goes into the spec, the code or the report.
-7. **No model call without the user's OK.** Running the old or the new agent on a real model costs money.
+7. **No model call without the user's OK.** Running the old or the new agent on a real model costs money. So
+   does a call to an embedding model.
 8. **Don't call two things "the same" when you didn't compare them.** Say what you compared and how.
 9. **Leave the old code, the dependency files and the README as they are.** The user changes them. Install a
    package into the environment only, not with `uv add` or `poetry add`: those change the dependency files.
@@ -51,6 +52,7 @@ spec, and the user approves it. Then you build the Haystack code from that spec.
 | `references/concept-mapping.md` | in step 1, once you know the code is covered. For code that becomes an `Agent`, read all of it: it says which behavior of LangChain you have to write down, and later how to build it. For code that becomes only a `Pipeline`, read the parts that its list of contents marks "always". |
 | `references/graphs.md` | in step 1, when the code builds a `StateGraph`: it says how to read the graph, and later how to build the `Agent` or the `Pipeline`. Also when old chains become a `Pipeline`: then read only "A fixed order of model calls becomes a `Pipeline`". |
 | `references/legacy-langchain.md` | in step 1, when the code uses a chain (`LLMChain`, `SequentialChain`, `prompt \| model \| parser`), `RetrievalQA`, `AgentExecutor`, `initialize_agent` or a memory class. Go by what the code uses, not by the installed version. |
+| `references/document-search.md` | in step 1, when the code searches documents: a retriever, a vector store, embeddings, a text splitter or a document loader |
 | `references/gaps.md` | in step 1, when the code uses a `checkpointer`, `interrupt`, `Command`, `Send`, a subgraph, `graph.stream` or `agent.stream` |
 | `references/spec-format.md` | in step 2, before you write the spec |
 | `references/spec-examples/deep-research-agent.md` | in step 2, as the pattern for the spec of an agent written from code. Its labels start at the folder that its `source` field names. Yours start at the root of the repository. |
@@ -80,9 +82,10 @@ Copy the six step titles as a checklist, and check each one off when it is done.
     it. Step 2 already needs it: the checker for the spec needs PyYAML and jsonschema, and both come with Haystack.
   - Once it is installed, look at `haystack.__version__`. The reference files were checked with Haystack 3.6. Next
     to old LangChain packages you may get an older one, because they need another version of the `openai` package
-    than Haystack 3.6. If so, tell the user, and ask whether the new code should get an environment of its own.
-    With an environment of its own, use its Python for the checker and for the new code, and the Python of the
-    project for the old code. Where a reference file names an API that came later, it says in which version.
+    than Haystack 3.6. If so, tell the user, ask whether the new code should get an environment of its own, and
+    wait for the answer. With an environment of its own, use its Python for the checker and for the new code, and
+    the Python of the project for the old code. Where a reference file names an API that came later, it says in
+    which version.
   - Follow one real request from the entry point to the answer. Read every function on the way.
   - Write down, each with `file:line`: the model and its parameters, the system prompt, every tool (what it does,
     what it changes, which secret it needs), the structured output, every middleware, state and memory (checkpointer,
@@ -97,10 +100,10 @@ Copy the six step titles as a checklist, and check each one off when it is done.
     behind.
 - [ ] **2. Write the spec and stop.** Load `references/spec-format.md` and the pattern spec that the table above
   names for an agent or for a workflow.
-  - Write one spec per agent or workflow, as `<name>.md` next to its code. An agent gets `type: agent`, a fixed
-    order of model calls gets `type: workflow`. A sub-agent gets a spec of its own. Name the spec after what the
-    code does, in lowercase with hyphens, such as `weather-agent`. Set `source` in the header to the file or the
-    folder of the old code.
+  - Write one spec per agent, workflow or index, as `<name>.md` next to its code. An agent gets `type: agent`, a
+    fixed order of model calls gets `type: workflow`, and the part that fills a vector store gets `type: index`.
+    A sub-agent gets a spec of its own. Name the spec after what the code does, in lowercase with hyphens, such as
+    `weather-agent`. Set `source` in the header to the file or the folder of the old code.
   - For a workflow, the order of the steps, the conditions and the loops go under "Execution logic", and the
     requirements read "The workflow must ...".
   - End every requirement, every tool entry, every decision and the `Expected:` line of every example with
@@ -132,8 +135,9 @@ Copy the six step titles as a checklist, and check each one off when it is done.
       which Haystack can't keep apart the way LangChain does; tool arguments, which Haystack doesn't check before a
       tool runs; what the model reads about a tool; a reply with no text and no tool call; a limit whose count
       starts again after an approval; and a text that names the old limit. For old LangChain,
-      `references/legacy-langchain.md` has more: tool arguments that are not valid JSON, the limit text in the
-      memory, and a search that returns other documents;
+      `references/legacy-langchain.md` has more: tool arguments that are not valid JSON and the limit text in the
+      memory. For a search, `references/document-search.md` has them: passages that are cut at other places, and
+      a search that returns other documents;
     - `references/gaps.md` says to ask the user about something the code uses;
     - the code does something that looks unintended.
 
@@ -265,7 +269,9 @@ Copy the six step titles as a checklist, and check each one off when it is done.
 - A template of old LangChain can't be copied as it is: `{question}` becomes `{{ question }}`, and `{{` becomes
   `{`, see "Prompts" in `references/legacy-langchain.md`.
 - `InMemoryBM25Retriever` leaves out documents that share no word with the query, and fails on an empty query.
-  LangChain's `BM25Retriever` does neither, see "A search by words" in `references/legacy-langchain.md`.
+  LangChain's `BM25Retriever` does neither, see "A search by words" in `references/document-search.md`.
+- The embedders of the two libraries have different default models, and the splitters cut at other places, see
+  `references/document-search.md`. Always pass the embedding model of the old code.
 - A pipeline has no shared state. In a loop, carry the state as one `dict` through a `BranchJoiner`. If a component
   in a loop gets a value straight from a component outside the loop, the loop stops after the first round without
   an error, see rule 5 under "A fixed order of model calls becomes a `Pipeline`" in `references/graphs.md`.

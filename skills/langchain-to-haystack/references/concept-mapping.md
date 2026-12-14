@@ -43,6 +43,7 @@ uses that feature.
 | `ModelFallbackMiddleware` | `FallbackChatGenerator` from `haystack.components.generators.chat` | look it up |
 | `MultiServerMCPClient`, `load_mcp_tools` | `MCPToolset` | MCP |
 | A tool that calls another agent | `AgentTool` | Sub-agents |
+| A tool that searches documents with a retriever or a vector store | the same tool, with the search built in Haystack | `document-search.md` |
 | `checkpointer=...` with a `thread_id`, to remember a conversation | the caller keeps the messages | `gaps.md` |
 | `agent.stream(...)` | `streaming_callback=...` gives the text as it is written; the stream modes have no match | `gaps.md` |
 | Any other middleware, `context_schema`, a custom `state_schema`, `interrupt()` or `Command` inside a tool | no entry here | Not covered |
