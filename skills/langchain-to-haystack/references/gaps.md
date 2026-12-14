@@ -89,7 +89,7 @@ class SummarizeEach:
         summaries = []
         for text in texts:
             prompt = self.prompt_builder.run(text=text)["prompt"]
-            summaries.append(self.chat_generator.run(messages=prompt)["replies"][0].text)
+            summaries.append(self.chat_generator.run(messages=prompt)["replies"][0].text or "")
         return {"summaries": summaries}
 ```
 

@@ -170,7 +170,8 @@ Copy the six step titles as a checklist, and check each one off when it is done.
     under "Not covered", or that no reference file has. Ask the user to answer the questions and to approve the
     spec. Ask also whether you may run the examples of the spec on the real model once the new code is built. Say
     that this costs money, and give one line per example with what it needs: the number of model calls, as a range
-    if a loop or the model decides it, and every other paid call, such as a web search or an embedding model. An
+    if a loop or the model decides it, and every other paid call, such as a web search, an embedding model or a
+    hook that calls the model, see "One process per example, with a log" in `references/live-runs.md`. An
     index that has to be built is one more line. Then wait.
   - When the user answers: write the answers into the spec, delete the answered questions, and change what the
     user wants changed. Every answer also goes into the report.
