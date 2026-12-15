@@ -176,7 +176,7 @@
 | haystack/document\_stores/errors/\_\_init\_\_.py                           |        2 |        0 |    100% |           |
 | haystack/document\_stores/errors/errors.py                                 |        6 |        0 |    100% |           |
 | haystack/document\_stores/in\_memory/\_\_init\_\_.py                       |        5 |        0 |    100% |           |
-| haystack/document\_stores/in\_memory/document\_store.py                    |      481 |       15 |     97% |517-518, 529, 636, 720, 773, 775, 803-804, 864, 1009, 1011, 1029, 1034-1035 |
+| haystack/document\_stores/in\_memory/document\_store.py                    |      482 |       15 |     97% |519-520, 531, 638, 722, 775, 777, 805-806, 866, 1011, 1013, 1031, 1036-1037 |
 | haystack/document\_stores/types/\_\_init\_\_.py                            |        4 |        0 |    100% |           |
 | haystack/document\_stores/types/filter\_policy.py                          |       70 |       10 |     86% |27, 40-41, 203, 211-217, 263-268, 272-278 |
 | haystack/document\_stores/types/policy.py                                  |        6 |        0 |    100% |           |
@@ -281,7 +281,7 @@
 | haystack/utils/type\_serialization.py                                      |      144 |        6 |     96% |106, 108, 260-261, 269, 285 |
 | haystack/utils/url\_validation.py                                          |        4 |        0 |    100% |           |
 | haystack/version.py                                                        |        5 |        2 |     60% |      9-10 |
-| **TOTAL**                                                                  | **19353** |  **581** | **97%** |           |
+| **TOTAL**                                                                  | **19354** |  **581** | **97%** |           |
 
 
 ## Setup coverage badge
