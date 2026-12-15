@@ -102,7 +102,7 @@
 | haystack/components/preprocessors/hierarchical\_document\_splitter.py      |       70 |        0 |    100% |           |
 | haystack/components/preprocessors/markdown\_header\_splitter.py            |      184 |        6 |     97% |297-298, 313-314, 378, 446 |
 | haystack/components/preprocessors/python\_code\_splitter.py                |      322 |       14 |     96% |153, 170, 198, 205, 303, 331-333, 445-447, 449, 562, 642 |
-| haystack/components/preprocessors/recursive\_splitter.py                   |      283 |        2 |     99% |  310, 498 |
+| haystack/components/preprocessors/recursive\_splitter.py                   |      283 |        2 |     99% |  309, 497 |
 | haystack/components/preprocessors/sentence\_tokenizer.py                   |       97 |        2 |     98% |     97-98 |
 | haystack/components/preprocessors/text\_cleaner.py                         |       31 |        0 |    100% |           |
 | haystack/components/query/\_\_init\_\_.py                                  |        5 |        0 |    100% |           |
