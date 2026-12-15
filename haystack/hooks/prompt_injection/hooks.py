@@ -68,7 +68,7 @@ class PromptInjectionHook:
 
     from haystack_integrations.components.routers.transformers import TransformersPromptInjectionRouter
 
-    # Requires the OPENAI_API_KEY environment variable
+    # Requires transformers-haystack>=2.3.0 and the OPENAI_API_KEY environment variable
     injection_hook = PromptInjectionHook(router=TransformersPromptInjectionRouter(), action="stop")
     agent = Agent(
         chat_generator=OpenAIChatGenerator(),
