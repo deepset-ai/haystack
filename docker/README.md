@@ -2,31 +2,37 @@
   <a href="https://haystack.deepset.ai/"><img src="https://raw.githubusercontent.com/deepset-ai/.github/main/haystack-logo-colored.png" alt="Haystack by deepset"></a>
 </p>
 
-[Haystack](https://github.com/deepset-ai/haystack) is an end-to-end LLM framework that allows you to build applications powered by LLMs, Transformer models, vector search and more. Whether you want to perform retrieval-augmented generation (RAG), document search, question answering or answer generation, Haystack can orchestrate state-of-the-art embedding models and LLMs into pipelines to build end-to-end NLP applications and solve your use case.
+[Haystack](https://haystack.deepset.ai/) is an open-source AI orchestration framework for building production-ready LLM applications in Python.
 
-## Published base image
+Design modular pipelines and agent workflows with explicit control over retrieval, routing, memory, and generation. Build scalable RAG systems, multimodal applications, semantic search, question answering, and autonomous agents, all in a transparent architecture that lets you experiment, customize deeply, and deploy with confidence.
 
-The `deepset/haystack:base-v<version>` image contains a Python environment with Haystack preinstalled. You can use it as
-the `FROM` image in your Dockerfile.
+## Haystack Docker Image
 
-To pull the image for Haystack 3.6.0, run the following command.
+We publish one base image per Haystack release:
+
+- `deepset/haystack:base-v<version>` contains a Python environment with Haystack preinstalled.
+  You can use it in the `FROM` instruction of your Dockerfile.
+
+For example, to pull the image for Haystack 3.0.0, run:
 
 ```sh
-docker pull deepset/haystack:base-v3.6.0
+docker pull deepset/haystack:base-v3.0.0
 ```
 
 ## Image Development
 
 Images are built with BuildKit and we use `bake` to orchestrate the process.
-You can build a specific image by running:
+To build the base image, run the following command from the `docker/` directory:
+
 ```sh
 docker buildx bake base
 ```
 
-You can override any `variable` defined in the `docker-bake.hcl` file and build custom
-images, for example if you want to use a branch from the Haystack repo, run:
+You can override variables defined in `docker-bake.hcl` to build custom images.
+For example, to build from a specific branch or tag and tag the image as `deepset/haystack:base-custom`, run:
+
 ```sh
-HAYSTACK_VERSION=mybranch_or_tag BASE_IMAGE_TAG_SUFFIX=latest docker buildx bake base --no-cache
+HAYSTACK_VERSION=v3.0.0 IMAGE_TAG_SUFFIX=custom docker buildx bake base --no-cache
 ```
 
 ### Multi-Platform Builds
