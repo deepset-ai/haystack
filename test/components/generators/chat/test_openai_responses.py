@@ -1057,10 +1057,10 @@ class TestIntegration:
         ]
 
         component = OpenAIResponsesChatGenerator(
-            model="gpt-6-luna",
+            model="gpt-6.2-sol",
             tools=tools,
             streaming_callback=print_streaming_chunk,
-            generation_kwargs={"reasoning": {"summary": "auto", "effort": "medium"}},
+            generation_kwargs={"reasoning": {"summary": "auto", "effort": "low"}},
         )
         results = component.run(chat_messages)
         assert len(results["replies"]) == 1

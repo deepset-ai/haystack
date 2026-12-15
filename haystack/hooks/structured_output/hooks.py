@@ -118,7 +118,7 @@ class StructuredOutputHook:
         self.schema = schema
         self.state_key = state_key
         self.max_retries = max_retries
-        self._schema_text = json.dumps(json_schema, indent=2)
+        self._schema_text = json.dumps(json_schema, indent=2, ensure_ascii=False)
 
     def run(self, state: State) -> None:
         """
