@@ -64,6 +64,7 @@ from haystack.components.generators.chat import OpenAIChatGenerator
 from haystack.components.rankers import LLMRanker
 
 chat_generator = OpenAIChatGenerator(
+    model="gpt-6-luna",
     generation_kwargs={
         "response_format": {
             "type": "json_schema",
