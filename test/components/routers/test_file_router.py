@@ -541,3 +541,37 @@ class TestFileTypeRouter:
         assert "failed" in result
         assert PosixPath("non_existent_file.txt") in result["failed"]
         assert "text/plain" not in result
+
+    def test_directory_path_routed_to_failed_with_and_without_meta(self, tmp_path: Path) -> None:
+        """
+        Test that a directory path (even with a file-like extension) is routed to 'failed'
+        consistently regardless of whether metadata is provided.
+        """
+        dir_with_ext = tmp_path / "archive.txt"
+        dir_with_ext.mkdir()
+
+        router = FileTypeRouter(mime_types=[r"text/plain"], raise_on_failure=False)
+
+        result_no_meta = router.run(sources=[dir_with_ext])
+        assert result_no_meta == {"failed": [dir_with_ext]}
+        assert "text/plain" not in result_no_meta
+
+        result_with_meta = router.run(sources=[dir_with_ext], meta={"source": "test"})
+        assert result_with_meta == {"failed": [dir_with_ext]}
+        assert "text/plain" not in result_with_meta
+
+    def test_directory_path_raises_when_raise_on_failure_true(self, tmp_path: Path) -> None:
+        """
+        Test that a directory path raises IsADirectoryError when raise_on_failure=True,
+        both with and without metadata.
+        """
+        dir_with_ext = tmp_path / "archive.txt"
+        dir_with_ext.mkdir()
+
+        router = FileTypeRouter(mime_types=[r"text/plain"], raise_on_failure=True)
+
+        with pytest.raises(IsADirectoryError, match="Path is a directory"):
+            router.run(sources=[dir_with_ext])
+
+        with pytest.raises(IsADirectoryError, match="Path is a directory"):
+            router.run(sources=[dir_with_ext], meta={"source": "test"})
