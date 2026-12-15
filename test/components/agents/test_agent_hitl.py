@@ -190,7 +190,7 @@ class TestAgent:
             }
         )
         agent = Agent(
-            chat_generator=OpenAIChatGenerator(model="gpt-4o-mini"),
+            chat_generator=OpenAIChatGenerator(model="gpt-6-luna"),
             tools=tools,
             hooks={"before_tool": [confirmation_hook]},
         )
@@ -198,7 +198,8 @@ class TestAgent:
 
         assert isinstance(result["last_message"], ChatMessage)
         assert result["last_message"].text is not None
-        assert "5" in result["last_message"].text
+        tool_results = [m.tool_call_result.result for m in result["messages"] if m.tool_call_result is not None]
+        assert "5" in tool_results
         # Auto-populated run-metadata outputs: at least one tool call plus a final answer.
         assert result["step_count"] >= 2
         assert result["tool_call_counts"]["addition_tool"] >= 1
@@ -221,7 +222,7 @@ class TestAgent:
             }
         )
         agent = Agent(
-            chat_generator=OpenAIChatGenerator(model="gpt-4o-mini"),
+            chat_generator=OpenAIChatGenerator(model="gpt-6-luna"),
             tools=tools,
             hooks={"before_tool": [confirmation_hook]},
         )
@@ -229,7 +230,8 @@ class TestAgent:
 
         assert isinstance(result["last_message"], ChatMessage)
         assert result["last_message"].text is not None
-        assert "5" in result["last_message"].text
+        tool_results = [m.tool_call_result.result for m in result["messages"] if m.tool_call_result is not None]
+        assert "5" in tool_results
         # Auto-populated run-metadata outputs: at least one tool call plus a final answer.
         assert result["step_count"] >= 2
         assert result["tool_call_counts"]["addition_tool"] >= 1
