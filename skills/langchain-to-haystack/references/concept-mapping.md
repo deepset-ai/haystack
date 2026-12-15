@@ -362,10 +362,10 @@ def stand_in(**arguments: Any) -> str:
 
 
 # Haystack: the same tool with another function
-safe_tool = dataclasses.replace(submit_expense, function=stand_in)
+safe_tool = dataclasses.replace(submit_expense, function=stand_in, async_function=None)
 
 # LangChain: a tool made with @tool or with Tool(...)
-safe_old_tool = old_submit_expense.model_copy(update={"func": stand_in})
+safe_old_tool = old_submit_expense.model_copy(update={"func": stand_in, "coroutine": None})
 
 # LangChain: a plain function that the old code passes in tools=[...]
 safe_old_function = functools.wraps(old_submit_expense_function)(lambda **arguments: stand_in(**arguments))
@@ -377,6 +377,8 @@ with patch("langchain_openai.OpenAIEmbeddings", FakeEmbeddings):
 
 - The model reads the same about a stand-in as about the real tool: its name, its description and its parameters
   stay. Check that once with `tool_spec`, and on the old side with `model.bound`.
+- A tool can have a second function for async runs: `async_function` in Haystack, `coroutine` in LangChain. An
+  async run takes that one. So set it to `None`, as above, or `run_async` and `ainvoke` still run the real tool.
 - `got` has the arguments of every call. Use it to check what the tool would have got, for example after an
   approval that edits them.
 - Give the stand-in the same result on both sides, so that the messages of the old and the new run can be

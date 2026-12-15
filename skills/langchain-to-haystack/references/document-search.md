@@ -99,7 +99,7 @@ from haystack.document_stores.in_memory import InMemoryDocumentStore
 
 
 def build_index(document_embedder: DocumentEmbedder) -> InMemoryDocumentStore:
-    store = InMemoryDocumentStore()
+    store = InMemoryDocumentStore(shared=False)
     indexing = Pipeline()
     indexing.add_component("converter", TextFileToDocument(encoding="utf-8", store_full_path=True))
     indexing.add_component(
@@ -139,7 +139,8 @@ def find(question: str) -> list[Document]:
 ```
 
 Nothing here runs when the module is imported. The index is built inside a function that takes the embedder, so
-a check can pass a mock embedder, and an import costs nothing.
+a check can pass a mock embedder, and an import costs nothing. The store is made with `shared=False`, so its
+documents are freed with it when the index is built again.
 
 For a chain that answers from the passages, add a `ChatPromptBuilder` and a ChatGenerator to the second pipeline,
 as in "Questions over documents" in `legacy-langchain.md`.
