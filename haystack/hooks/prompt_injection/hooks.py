@@ -242,7 +242,7 @@ class PromptInjectionHook:
         """
         return default_to_dict(
             self,
-            router=self.router.to_dict(),
+            router=component_to_dict(obj=self.router, name="router")
             action=self.action,
             on_error=self.on_error,
             block_message=self.block_message,
