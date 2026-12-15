@@ -203,9 +203,13 @@ class SentenceSplitter:
         if self.use_split_rules:
             sentence_spans = SentenceSplitter._apply_split_rules(text, sentence_spans)
 
-        # NLTK ends the last span at the end of the text without its trailing whitespace
+        # NLTK drops trailing whitespace after the last sentence and can leave whitespace gaps
+        # between sentences (for example, after realigning a closing quote or bracket).
         if self.keep_white_spaces and sentence_spans:
-            sentence_spans[-1] = (sentence_spans[-1][0], len(text))
+            for i, (start, end) in enumerate(sentence_spans):
+                next_start = sentence_spans[i + 1][0] if i + 1 < len(sentence_spans) else len(text)
+                if end < next_start and text[end:next_start].isspace():
+                    sentence_spans[i] = (start, next_start)
 
         return [{"sentence": text[start:end], "start": start, "end": end} for start, end in sentence_spans]
 
