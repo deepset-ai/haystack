@@ -24,8 +24,7 @@
     "@docusaurus/plugin-vercel-analytics": "3.10.2",
     "@docusaurus/preset-classic": "3.10.2",
     "@mdx-js/react": "^3.0.0",
-    "@types/turndown": "^5.0.6",
-    "@vercel/node": "^38.0.0",
+    "@vercel/node": "^40.0.0",
     "cheerio": "^1.0.0-rc.12",
     "clsx": "^2.0.0",
     "prism-react-renderer": "^2.3.0",
@@ -33,7 +32,7 @@
     "react-dom": "^19.0.0",
     "sharp": "^0.35.0",
     "turndown": "^7.2.2",
-    "vercel": "^68.0.0"
+    "vercel": "^69.1.0"
   },
   "devDependencies": {
     "@docusaurus/module-type-aliases": "3.10.2",
