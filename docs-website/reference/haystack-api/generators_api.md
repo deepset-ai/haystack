@@ -1048,10 +1048,6 @@ SUPPORTED_MODELS: list[str] = [
     "gpt-5.2",
     "gpt-5.2-pro",
     "gpt-5.1",
-    "gpt-5",
-    "gpt-5-pro",
-    "gpt-5-mini",
-    "gpt-5-nano",
     "gpt-4.1",
     "gpt-4.1-mini",
     "gpt-4o",
@@ -1330,16 +1326,10 @@ SUPPORTED_MODELS: list[str] = [
     "gpt-5.2",
     "gpt-5.2-pro",
     "gpt-5.1",
-    "gpt-5",
-    "gpt-5-pro",
-    "gpt-5-mini",
-    "gpt-5-nano",
     "gpt-4.1",
     "gpt-4.1-mini",
     "gpt-4o",
     "gpt-4o-mini",
-    "o3",
-    "o3-pro",
 ]
 
 ```
