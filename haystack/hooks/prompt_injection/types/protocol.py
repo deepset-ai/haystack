@@ -22,9 +22,6 @@ class PromptInjectionRouter(Protocol):
       Without it, the hook runs `classify` in a thread during async Agent runs.
     - `async def warm_up_async(self) -> None`, `def close(self) -> None` and `async def close_async(self) -> None`:
       setup and release of clients or models, alongside `warm_up`.
-
-    Implement both `to_dict` and `from_dict` to make a custom router serializable; the default implementations below
-    cover routers whose constructor takes no arguments.
     """
 
     def warm_up(self) -> None:
