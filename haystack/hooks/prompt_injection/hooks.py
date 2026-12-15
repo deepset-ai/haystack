@@ -36,19 +36,22 @@ def _select(messages: list[ChatMessage]) -> list[int]:
     """
     Return the indices of the messages to check.
 
-    After tool calls, the trailing tool results (one message per parallel call). Otherwise, the last user message that
-    is not a system reminder. The selection is based on roles, so it does not depend on the `hook_point` State key.
+    If the last message is a tool result: the trailing tool results. Otherwise: the user messages after the last
+    assistant message, excluding system reminders.
     """
     if not messages:
         return []
     last = len(messages) - 1
     if messages[last].role == ChatRole.TOOL:
         return list(range(_trailing_tool_results_start(messages=messages, end=last), last + 1))
+    indices = []
     for index in range(last, -1, -1):
         message = messages[index]
+        if message.role == ChatRole.ASSISTANT:
+            break
         if message.role == ChatRole.USER and not _is_system_reminder(message):
-            return [index]
-    return []
+            indices.append(index)
+    return indices[::-1]
 
 
 class PromptInjectionHook:
@@ -80,10 +83,10 @@ class PromptInjectionHook:
     # >> prompt_injection_detected
     ```
 
-    At `before_run`, the hook checks the last user message, skipping system reminders. At `after_tool`, it checks
-    every tool result of the step, so each result of parallel tool calls is checked. The router decides which parts
-    of a message it reads. Checked messages get the router's `prompt_injection_detected`, `prompt_injection_score`,
-    and `prompt_injection_label` metadata.
+    At `before_run`, the hook checks the user messages after the last assistant message, excluding system reminders.
+    At `after_tool`, it checks the tool results of the step. The router decides which parts of a message it reads.
+    Checked messages get the router's `prompt_injection_detected`, `prompt_injection_score`, and
+    `prompt_injection_label` metadata.
 
     When the router flags a checked message, the hook applies `action`:
 

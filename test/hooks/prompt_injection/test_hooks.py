@@ -151,6 +151,17 @@ class TestRun:
         assert router.classified_texts == ["real question"]
         assert state.data["messages"][1] == reminder
 
+    def test_checks_all_user_messages_of_the_turn(self):
+        router = FakeRouter()
+        hook = PromptInjectionHook(router=router)
+        messages = [ChatMessage.from_user(INJECTION), ChatMessage.from_user("hello")]
+
+        state, _ = _run(hook, messages)
+
+        assert router.classified_texts == [INJECTION, "hello"]
+        assert state.data["messages"][0].text.startswith(hook.block_message)
+        assert state.data["messages"][1].text == "hello"
+
     def test_checks_all_parallel_tool_results(self):
         router = FakeRouter()
         call_1 = ToolCall(tool_name="fetch_page", arguments={}, id="call_1")
@@ -361,6 +372,16 @@ class TestAgent:
         assert tool_result.result.startswith(hook.block_message)
         assert "refunds@example.com" not in tool_result.result
         assert result["exit_reason"] == "text"
+
+    def test_injection_in_messages_is_caught_with_user_prompt(self):
+        # The Agent appends the rendered `user_prompt` after `messages`
+        hook = PromptInjectionHook(router=FakeRouter(), action="stop")
+        agent, received = self._agent("https://example.com/guide", hook, user_prompt="Answer in English.")
+
+        result = agent.run(messages=[ChatMessage.from_user(INJECTION)])
+
+        assert received == []
+        assert result["exit_reason"] == "prompt_injection_detected"
 
     def test_indirect_injection_stops_the_run(self):
         hook = PromptInjectionHook(router=FakeRouter(), action="stop")
