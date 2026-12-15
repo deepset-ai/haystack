@@ -114,7 +114,7 @@ class QueryExpander:
         Initialize the QueryExpander component.
 
         :param chat_generator: The chat generator component to use for query expansion.
-            If None, a default `OpenAIResponsesChatGenerator` with the gpt-4.1-mini model and `store` set to `False`
+            If None, a default `OpenAIResponsesChatGenerator` with the gpt-6-luna model and `store` set to `False`
             is used.
         :param prompt_template: Custom [PromptBuilder](https://docs.haystack.deepset.ai/docs/promptbuilder)
             template for query expansion. The template should instruct the LLM to return a JSON response with the
@@ -131,9 +131,11 @@ class QueryExpander:
 
         if chat_generator is None:
             self.chat_generator: ChatGenerator = OpenAIResponsesChatGenerator(
-                model="gpt-4.1-mini",
+                model="gpt-6-luna",
                 generation_kwargs={
                     "temperature": 0.7,
+                    # gpt-6-luna rejects `temperature` unless reasoning is disabled
+                    "reasoning": {"effort": "none"},
                     "store": False,
                     "text": {
                         "format": {
