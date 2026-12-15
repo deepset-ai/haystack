@@ -10,7 +10,6 @@ import math
 import tempfile
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor, wait
-from datetime import UTC, datetime
 from pathlib import Path
 from threading import Event
 from typing import Literal, cast
@@ -544,18 +543,18 @@ class TestMemoryDocumentStore(
         assert document_store_loaded.to_dict() == in_memory_doc_store.to_dict()
 
     def test_save_to_disk_keeps_previous_snapshot_when_serialization_fails(
-        self, in_memory_doc_store: InMemoryDocumentStore, tmp_path: Path
+        self, in_memory_doc_store: InMemoryDocumentStore, tmp_dir: str
     ) -> None:
-        path = str(tmp_path / "store.json")
-        saved = Document(content="saved")
-        in_memory_doc_store.write_documents([saved])
-        in_memory_doc_store.save_to_disk(path)
+        path = Path(tmp_dir) / "store.json"
+        in_memory_doc_store.write_documents([Document(content="saved")])
+        in_memory_doc_store.save_to_disk(str(path))
+        before = path.read_bytes()
 
-        in_memory_doc_store.write_documents([Document(content="cached", meta={"cached_at": datetime.now(UTC)})])
-        with pytest.raises(TypeError, match="datetime is not JSON serializable"):
-            in_memory_doc_store.save_to_disk(path)
+        in_memory_doc_store.write_documents([Document(content="unserializable", meta={"value": object()})])
+        with pytest.raises(TypeError, match="is not JSON serializable"):
+            in_memory_doc_store.save_to_disk(str(path))
 
-        assert InMemoryDocumentStore.load_from_disk(path).filter_documents() == [saved]
+        assert path.read_bytes() == before
 
     def test_save_to_disk_and_load_from_disk_with_blob_and_sparse_embedding(
         self, in_memory_doc_store: InMemoryDocumentStore, tmp_dir: str
