@@ -132,9 +132,17 @@ class PromptInjectionHook:
             an injection through. Errors in `warm_up()` are always raised.
         :param block_message:
             The text that replaces the text of a blocked message. A note for the model follows it.
+        :raises TypeError:
+            If `router` has no `classify` method.
         :raises ValueError:
             If `action` or `on_error` is unknown.
         """
+        if not callable(getattr(router, "classify", None)):
+            msg = (
+                f"The router {type(router).__name__} has no `classify` method. "
+                "PromptInjectionHook needs a router that implements the `PromptInjectionRouter` protocol."
+            )
+            raise TypeError(msg)
         if action not in get_args(InjectionAction):
             msg = f"Unknown `action` value '{action}'. Valid values are: block, stop."
             raise ValueError(msg)

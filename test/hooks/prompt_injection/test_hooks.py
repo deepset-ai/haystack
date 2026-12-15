@@ -68,6 +68,14 @@ class TestInit:
         with pytest.raises(ValueError, match=match):
             PromptInjectionHook(router=FakeRouter(), **kwargs)
 
+    def test_router_without_classify_raises(self):
+        # Typed as Any: the point is a router that does not match the protocol
+        router: Any = object()
+        with pytest.raises(
+            TypeError, match=r"The router object has no `classify` method\. PromptInjectionHook needs a router"
+        ):
+            PromptInjectionHook(router=router)
+
     def test_serialization_round_trip(self):
         hook = PromptInjectionHook(
             router=FakeRouter(fail=True), action="stop", on_error="pass", block_message="[removed]"
