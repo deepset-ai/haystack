@@ -90,7 +90,7 @@ pipeline = Pipeline()
 pipeline.add_component("fetcher", LinkContentFetcher())
 pipeline.add_component("converter", FileToFileContent())
 pipeline.add_component("prompt_builder", ChatPromptBuilder(template=template))
-pipeline.add_component("llm", OpenAIChatGenerator())
+pipeline.add_component("llm", OpenAIChatGenerator(model="gpt-6-luna"))
 
 pipeline.connect("fetcher", "converter")
 pipeline.connect("converter", "prompt_builder")
