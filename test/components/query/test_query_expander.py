@@ -28,7 +28,8 @@ class TestQueryExpander:
         assert expander.n_expansions == 4
         assert expander.include_original_query is True
         assert isinstance(expander.chat_generator, OpenAIResponsesChatGenerator)
-        assert expander.chat_generator.model == "gpt-4.1-mini"
+        assert expander.chat_generator.model == "gpt-6-luna"
+        assert expander.chat_generator.generation_kwargs["reasoning"] == {"effort": "none"}
         assert expander.chat_generator.generation_kwargs["store"] is False
         assert expander._prompt_builder is not None
 
