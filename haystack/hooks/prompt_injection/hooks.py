@@ -9,7 +9,7 @@ from typing import Any, ClassVar, Literal, get_args
 from haystack import logging, tracing
 from haystack.components.agents.state.state import State
 from haystack.components.agents.state.state_utils import replace_values
-from haystack.core.serialization import default_from_dict, default_to_dict
+from haystack.core.serialization import component_to_dict, default_from_dict, default_to_dict
 from haystack.dataclasses import ChatMessage, ChatRole, TextContent
 from haystack.hooks.prompt_injection.types import PromptInjectionRouter
 from haystack.hooks.prompt_injection.utils import _message_texts, _trailing_tool_results_start
@@ -242,7 +242,7 @@ class PromptInjectionHook:
         """
         return default_to_dict(
             self,
-            router=component_to_dict(obj=self.router, name="router")
+            router=component_to_dict(obj=self.router, name="router"),
             action=self.action,
             on_error=self.on_error,
             block_message=self.block_message,
