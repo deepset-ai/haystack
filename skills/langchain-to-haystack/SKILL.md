@@ -21,8 +21,10 @@ spec, and the user approves it. Then you build the Haystack code from that spec.
 - Where this file says "the agent", it means the agent or the workflow that you migrate.
 - Paths that start with `references/` or `scripts/` are relative to this skill's directory. In a command,
   `<skill directory>` stands for its path.
-- In a command, `python` means the Python of the project's environment, for example `.venv/bin/python`, or
-  `uv run python` in a uv project. A plain `python` on the PATH can be another one, with other packages.
+- In a command, `python` means the Python of the project's existing environment, for example `.venv/bin/python`.
+  In a uv project, use `uv run --no-sync python`, and only if that environment is already set up. Don't use a
+  plain `uv run python`: it can write the lock file of the project and change its environment. A plain `python`
+  on the PATH can be another one, with other packages.
 
 ## Hard rules
 
@@ -42,6 +44,9 @@ spec, and the user approves it. Then you build the Haystack code from that spec.
 9. **Leave the old code, the dependency files and the README as they are.** The user changes them. Install a
    package into the environment only, not with `uv add` or `poetry add`: those change the dependency files.
 10. **Don't change an approved requirement on your own.** If you can't build one, report it and ask.
+11. **A scripted run changes nothing and costs nothing.** A scripted model replaces only the model. The tools,
+    the embedders and the code that runs at import are still the real ones. Before every scripted run of the old
+    or the new code, follow "Scripted runs that are safe" in `references/concept-mapping.md`.
 
 ## When to load what
 
@@ -101,7 +106,8 @@ Copy the six step titles as a checklist, and check each one off when it is done.
     fake model that you script, see "Trying the old agent without a model" in `references/concept-mapping.md`, and
     for a chain "Trying an old chain without a model" in `references/legacy-langchain.md`. You may also run a
     Haystack snippet to check what you are about to say in an open question. Call no real model and leave no file
-    behind.
+    behind. Hard rule 11 holds for these runs too: the old code can call a paid service or write something as
+    soon as it is imported.
 - [ ] **2. Write the spec and stop.** Load `references/spec-format.md` and the pattern spec that the table above
   names for an agent or for a workflow.
   - Write one spec per agent, workflow or index, as `<name>.md` next to its code. An agent gets `type: agent`, a
@@ -208,6 +214,10 @@ Copy the six step titles as a checklist, and check each one off when it is done.
     old module that imports LangChain. Copy the data that the tools use together with the tools. An old module
     without LangChain, such as one with prompts or constants, is used by both.
   - Keep what callers pass in and what they get back.
+  - A new module does no paid work and changes nothing when it is imported: it runs no pipeline, no embedder and
+    no model at module level. Put such work into a function that takes the ChatGenerators and the embedders as
+    arguments. If the old code did it at import, the new code does it at the first use. Report that as "built
+    differently".
   - Copy the text of the system prompt as it is. Two entries in the Gotchas change it: `{{`, `{%` or `{#` in the
     text, and a template of old LangChain. Copy the tools as they are.
   - For a `StateGraph` and for every `Pipeline`, follow the rules in `references/graphs.md`.
@@ -219,7 +229,8 @@ Copy the six step titles as a checklist, and check each one off when it is done.
   "Not covered", don't invent a replacement. Leave it out, and list it in the report under "Not built" with the
   reason.
 - [ ] **5. Check that it runs.**
-  - Import the new modules and build the agent.
+  - Import the new modules and build the agent, with the keys of the providers set to dummy values, see hard
+    rule 11. An import must not call a model or an embedder.
   - Copy the tests of the tools and point the copy at the new modules. A Haystack tool is called as
     `my_tool.invoke(city="Berlin")`, not with a dict, see "Tools" in `references/concept-mapping.md`. Tests of
     parts that are gone in that form, such as the nodes of a graph, a chain or a retriever, are written again for
@@ -228,9 +239,10 @@ Copy the six step titles as a checklist, and check each one off when it is done.
     in the report. If the project has no tests, there is nothing to copy.
   - Run the new agent with a scripted fake model, see "Trying the agent without a model" in
     `references/concept-mapping.md`. Try at least: a normal run, the limit, a failing tool, and each answer of an
-    approval. For a workflow, try every path from the start to the end, and every way a loop can end. This costs
-    nothing and finds most mistakes. If the project has tests, keep these runs as a test file next to them. If it
-    has none, leave no file and describe the runs in the report.
+    approval. A tool that writes, sends or costs money runs as a stand-in in all of them. For an approval that
+    edits the arguments, check which arguments the stand-in got. For a workflow, try every path from the start to
+    the end, and every way a loop can end. These runs find most mistakes. If the project has tests, keep them as
+    a test file next to the tests. If it has none, leave no file and describe the runs in the report.
   - Compare what can be compared without a model: the name, description and parameters of every tool as the model
     gets them, the model ID, and every message of every model call when the old and the new code run on the same
     scripted replies. The scripted LangChain model keeps the tools and the messages it gets, and the Haystack one

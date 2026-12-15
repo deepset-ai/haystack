@@ -63,7 +63,8 @@ Write down in step 1, each with `file:line`:
 - the embedding model and its parameters, such as `dimensions`
 - how close two vectors are measured, if the code sets it, and how many passages are kept
 - when the index is built: at import, at the first question or by a script of its own, and whether it is built
-  again in every process
+  again in every process. If it is built at import, importing the old module calls the embedding model: see
+  "Scripted runs that are safe" in `concept-mapping.md` before you import it.
 - whether a caller reads the score of a passage
 
 A search by words with documents that are written in the code needs only the workflow spec. The documents are then
@@ -87,37 +88,58 @@ found = retriever.invoke(question)
 # after
 from pathlib import Path
 
-from haystack import Pipeline
+from haystack import Document, Pipeline
 from haystack.components.converters import TextFileToDocument
 from haystack.components.embedders import OpenAIDocumentEmbedder, OpenAITextEmbedder
+from haystack.components.embedders.types import DocumentEmbedder, TextEmbedder
 from haystack.components.preprocessors import RecursiveDocumentSplitter
 from haystack.components.retrievers.in_memory import InMemoryEmbeddingRetriever
 from haystack.components.writers import DocumentWriter
 from haystack.document_stores.in_memory import InMemoryDocumentStore
 
-store = InMemoryDocumentStore()
 
-indexing = Pipeline()
-indexing.add_component("converter", TextFileToDocument(encoding="utf-8", store_full_path=True))
-indexing.add_component(
-    "splitter",
-    RecursiveDocumentSplitter(split_length=400, split_overlap=60, split_unit="char", separators=["\n\n", "\n", " "]),
-)
-indexing.add_component(
-    "embedder", OpenAIDocumentEmbedder(model="text-embedding-3-small", progress_bar=False, raise_on_failure=True)
-)
-indexing.add_component("writer", DocumentWriter(document_store=store))
-indexing.connect("converter.documents", "splitter.documents")
-indexing.connect("splitter.documents", "embedder.documents")
-indexing.connect("embedder.documents", "writer.documents")
-indexing.run({"converter": {"sources": [str(path) for path in sorted(Path("handbook").glob("*.md"))]}})
+def build_index(document_embedder: DocumentEmbedder) -> InMemoryDocumentStore:
+    store = InMemoryDocumentStore()
+    indexing = Pipeline()
+    indexing.add_component("converter", TextFileToDocument(encoding="utf-8", store_full_path=True))
+    indexing.add_component(
+        "splitter",
+        RecursiveDocumentSplitter(
+            split_length=400, split_overlap=60, split_unit="char", separators=["\n\n", "\n", " "]
+        ),
+    )
+    indexing.add_component("embedder", document_embedder)
+    indexing.add_component("writer", DocumentWriter(document_store=store))
+    indexing.connect("converter.documents", "splitter.documents")
+    indexing.connect("splitter.documents", "embedder.documents")
+    indexing.connect("embedder.documents", "writer.documents")
+    indexing.run({"converter": {"sources": [str(path) for path in sorted(Path("handbook").glob("*.md"))]}})
+    return store
 
-search = Pipeline()
-search.add_component("embedder", OpenAITextEmbedder(model="text-embedding-3-small"))
-search.add_component("retriever", InMemoryEmbeddingRetriever(document_store=store, top_k=3))
-search.connect("embedder.embedding", "retriever.query_embedding")
-found = search.run({"embedder": {"text": question}})["retriever"]["documents"]
+
+def build_search(text_embedder: TextEmbedder, store: InMemoryDocumentStore) -> Pipeline:
+    search = Pipeline()
+    search.add_component("embedder", text_embedder)
+    search.add_component("retriever", InMemoryEmbeddingRetriever(document_store=store, top_k=3))
+    search.connect("embedder.embedding", "retriever.query_embedding")
+    return search
+
+
+_search: Pipeline | None = None
+
+
+def find(question: str) -> list[Document]:
+    global _search
+    if _search is None:  # the index is built at the first question, not when the module is imported
+        store = build_index(
+            OpenAIDocumentEmbedder(model="text-embedding-3-small", progress_bar=False, raise_on_failure=True)
+        )
+        _search = build_search(OpenAITextEmbedder(model="text-embedding-3-small"), store)
+    return _search.run({"embedder": {"text": question}})["retriever"]["documents"]
 ```
+
+Nothing here runs when the module is imported. The index is built inside a function that takes the embedder, so
+a check can pass a mock embedder, and an import costs nothing.
 
 For a chain that answers from the passages, add a `ChatPromptBuilder` and a ChatGenerator to the second pipeline,
 as in "Questions over documents" in `legacy-langchain.md`.
@@ -246,7 +268,8 @@ document_embedder = MockDocumentEmbedder(embedding_fn=fake_vector)
 text_embedder = MockTextEmbedder(embedding_fn=fake_vector)
 ```
 
-- Build the new pipelines with a function that takes the embedders as arguments, as for the ChatGenerators.
+- Build the new pipelines with functions that take the embedders as arguments, as in the example above and as for
+  the ChatGenerators. A new module builds no index when it is imported.
 - In step 5, compare two things apart. First the search alone: write the passages of the old splitter into a
   Haystack store and check that both sides return the same passages in the same order for the examples of the
   spec. Then the whole: run the new pipelines with their own splitter, and name what differs.

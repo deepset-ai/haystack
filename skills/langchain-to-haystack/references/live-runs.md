@@ -97,9 +97,11 @@ with open(here / "live-run.log", "a", encoding="utf-8") as log:
   `result["token_usage"]`. Both count only the agent's own ChatGenerator. A hook with a ChatGenerator of its own
   makes calls they leave out: a `BackupAnswerHook` one when the run ends at the step limit, the lower limit of the
   check too, and a `CompactionHook` with a `SummarizationCompactor` one or more each time it summarizes. Count
-  these calls in the estimate as a line of their own. After the run, add one call if a `BackupAnswerHook` is there
-  and `exit_reason` is `"max_agent_steps"`. Say in the report that the summary calls and the tokens of all these
-  calls are not counted.
+  these calls in the estimate as a line of their own. With a `BackupAnswerHook`, put one backup call into the
+  estimate of every example, also of one that should not reach the limit: the lower limit of the check can set
+  the hook off, and the user has to have agreed to that call before the run. After the run, add one call if a
+  `BackupAnswerHook` is there and `exit_reason` is `"max_agent_steps"`. Say in the report that the summary calls
+  and the tokens of all these calls are not counted.
 - For a `Pipeline`, every reply has its tokens in `reply.meta["usage"]`. Pass `include_outputs_from={...}` with the
   names of all ChatGenerators to get their replies, and count one model call per reply. A ChatGenerator in a loop
   only shows its last reply this way: count its runs in the component that ends the loop.

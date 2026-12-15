@@ -18,6 +18,7 @@ uses that feature.
 - Human approval
 - Limits: from `recursion_limit` to `max_agent_steps`
 - Tool call limits
+- Scripted runs that are safe (always): stand-ins for tools, dummy keys, modules that work at import
 - Trying the agent without a model (always): `MockChatGenerator`, for step 5
 - Trying the old agent without a model (always): a scripted LangChain model, for steps 1 and 5
 - MCP
@@ -184,9 +185,9 @@ decision = ExpenseDecision(**data)
 - If the answer doesn't fit, the hook asks the model again, twice by default, and a retry counts toward
   `max_agent_steps`. What LangChain does depends on how it gets the answer. When the provider returns the format
   itself, as OpenAI does for current models, it doesn't ask again: `max_retries=0` keeps that. When it gets the
-  answer through a tool call, it asks again. A scripted fake model always gets the second way, so a scripted run doesn't show which one the real
-  model gets. Read in the installed package which way LangChain takes for the model of the old code. If you can't
-  tell, add an open question.
+  answer through a tool call, it asks again. A scripted fake model always gets the second way, so a scripted run
+  doesn't show which one the real model gets. Read in the installed package which way LangChain takes for the
+  model of the old code. If you can't tell, add an open question.
 - `OpenAIChatGenerator` sends the format as strict. LangChain may not. Name this in the report.
 
 ## Human approval
@@ -207,22 +208,32 @@ from haystack.hooks.human_in_the_loop.types import ConfirmationUI
 class FixedAnswer(ConfirmationUI):
     """Answers every request the same way. Use a class like this where no person sits at a console."""
 
-    def __init__(self, action: str, feedback: str | None = None) -> None:
+    def __init__(
+        self, action: str, feedback: str | None = None, new_tool_params: dict[str, Any] | None = None
+    ) -> None:
+        if action == "modify" and new_tool_params is None:
+            raise ValueError("The action 'modify' needs the new arguments of the tool call.")
         self.action = action
         self.feedback = feedback
+        self.new_tool_params = new_tool_params
 
     def get_user_confirmation(
         self, tool_name: str, tool_description: str, tool_params: dict[str, Any]
     ) -> ConfirmationUIResult:
         print(f"Approval requested: {tool_name} with {tool_params}")
-        return ConfirmationUIResult(action=self.action, feedback=self.feedback)
+        return ConfirmationUIResult(
+            action=self.action, feedback=self.feedback, new_tool_params=self.new_tool_params
+        )
 
 
-def build_agent(action: str, feedback: str | None = None) -> Agent:
+def build_agent(
+    action: str, feedback: str | None = None, new_tool_params: dict[str, Any] | None = None
+) -> Agent:
     approval = ConfirmationHook(
         confirmation_strategies={
             "submit_expense": BlockingConfirmationStrategy(
-                confirmation_policy=AlwaysAskPolicy(), confirmation_ui=FixedAnswer(action, feedback)
+                confirmation_policy=AlwaysAskPolicy(),
+                confirmation_ui=FixedAnswer(action, feedback, new_tool_params),
             )
         }
     )
@@ -240,6 +251,13 @@ def build_agent(action: str, feedback: str | None = None) -> Agent:
 - A checkpointer and a `thread_id` that were only there for the approval are not needed.
 - The actions are `"confirm"`, `"reject"` and `"modify"`. LangChain calls them `approve`, `reject` and `edit`. The
   reason that comes with a rejection goes into `feedback`.
+- **An edit needs its arguments.** In LangChain an `edit` carries the new arguments in `edited_action["args"]`.
+  Pass them on as `new_tool_params`. They replace the arguments of the call, in both libraries: give all of them,
+  not only the changed one. If `"modify"` comes without `new_tool_params`, Haystack runs the tool with the
+  arguments that the model sent, as if the user had confirmed. The class above refuses that.
+- After an edit, the model reads other things in the two libraries. In LangChain the old call stays in the
+  messages, and the result of the tool starts with a note that a person replaced the call. In Haystack the call in
+  the messages has the new arguments, and the result has no note. Name this in the report.
 - After a rejection the model gets "Tool execution for '<tool>' was rejected by the user. With user feedback:
   <feedback>" as the result of the tool. The wording in LangChain differs. Change it with `reject_template=...` and
   `user_feedback_template=...` on the strategy.
@@ -311,6 +329,61 @@ agent = Agent(
   report.
 - For a row with "no match", write what the old code does into the spec, and add an open question with what the
   hook can do as its default.
+
+## Scripted runs that are safe
+
+A scripted model replaces only the model. Everything else in a run is real: the tools, the embedders, a hook or a
+sub-agent with a model of its own, and the code that a module runs when it is imported. So before every scripted
+run, of the old code and of the new code:
+
+1. **Set the keys of the providers to dummy values** in the environment of the run, for example
+   `OPENAI_API_KEY=dummy`. A call that slips through then fails and costs nothing. A `.env` loader such as
+   `load_dotenv()` does not replace a variable that is already set.
+2. **Give every tool that writes, sends or costs money a stand-in.** That is a tool that changes data, sends a
+   message, calls a paid service or reaches a system of the user. Take them from the inventory of step 1. A tool
+   that only reads data inside the project can run as it is. If you can't tell, use a stand-in.
+3. **Script every other model too:** the ChatGenerator of a hook, of a sub-agent and of a tool that calls a model,
+   and every embedder, see "Trying the search without an embedding model" in `document-search.md`.
+4. **Look at what a module does at import** before you import it. If it builds an index, calls a model or
+   connects to a service there, replace what it calls before the import, as below.
+
+```python
+import dataclasses
+import functools
+from typing import Any
+from unittest.mock import patch
+
+got: list[dict[str, Any]] = []
+
+
+def stand_in(**arguments: Any) -> str:
+    got.append(arguments)
+    return "Expense EXP-1 submitted."
+
+
+# Haystack: the same tool with another function
+safe_tool = dataclasses.replace(submit_expense, function=stand_in)
+
+# LangChain: a tool made with @tool or with Tool(...)
+safe_old_tool = old_submit_expense.model_copy(update={"func": stand_in})
+
+# LangChain: a plain function that the old code passes in tools=[...]
+safe_old_function = functools.wraps(old_submit_expense_function)(lambda **arguments: stand_in(**arguments))
+
+# an old module that embeds its documents when it is imported
+with patch("langchain_openai.OpenAIEmbeddings", FakeEmbeddings):
+    import handbook_qa
+```
+
+- The model reads the same about a stand-in as about the real tool: its name, its description and its parameters
+  stay. Check that once with `tool_spec`, and on the old side with `model.bound`.
+- `got` has the arguments of every call. Use it to check what the tool would have got, for example after an
+  approval that edits them.
+- Give the stand-in the same result on both sides, so that the messages of the old and the new run can be
+  compared.
+- Replace a class where the module takes it from: `patch("langchain_openai.OpenAIEmbeddings", ...)` for
+  `from langchain_openai import OpenAIEmbeddings`.
+- Say in the report which tools ran as stand-ins. No check has run their real code.
 
 ## Trying the agent without a model
 
