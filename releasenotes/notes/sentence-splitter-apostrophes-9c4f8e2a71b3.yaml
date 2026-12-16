@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    Fix ``SentenceSplitter`` and ``DocumentSplitter`` with ``split_by="sentence"`` joining sentences
+    across contractions and possessives: an apostrophe directly after a letter is no longer treated
+    as a quote mark, so text like "I don't know. She said it's fine." splits into two sentences.

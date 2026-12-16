@@ -927,6 +927,28 @@ class TestSplittingNLTKSentenceSplitter:
             rebuilt += document.content
         assert rebuilt == text
 
+    def test_run_split_by_sentence_with_contractions(self) -> None:
+        # apostrophes in contractions must not join sentences into a single chunk
+        document_splitter = DocumentSplitter(
+            split_by="sentence",
+            split_length=1,
+            split_overlap=0,
+            split_threshold=0,
+            language="en",
+            use_split_rules=True,
+            extend_abbreviations=True,
+        )
+        text = "I don't know. She said it's fine. We left early. It's late now. They didn't come."
+        documents = document_splitter.run(documents=[Document(content=text)])["documents"]
+
+        assert [document.content for document in documents] == [
+            "I don't know. ",
+            "She said it's fine. ",
+            "We left early. ",
+            "It's late now. ",
+            "They didn't come.",
+        ]
+
     @pytest.mark.parametrize("split_by", ["sentence", "word"])
     def test_run_keeps_trailing_whitespace_on_last_chunk(self, split_by: Literal["sentence", "word"]) -> None:
         splitter = DocumentSplitter(split_by=split_by, split_length=1, respect_sentence_boundary=split_by == "word")

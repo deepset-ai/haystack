@@ -72,7 +72,10 @@ ISO639_TO_NLTK = {
 # Languages that use the danda (।) and double danda (॥) as sentence terminators
 DANDA_LANGUAGES = {"hi", "mr", "bn", "sa", "ne", "gu", "pa", "or", "as", "kn", "te", "ml"}
 
-QUOTE_SPANS_RE = re.compile(r'"[^"]*"|\'[^\']*\'')
+# The lookbehind excludes apostrophes in contractions and possessives (`don't`, `dogs'`): a quote mark
+# never follows a letter directly, an apostrophe always does. Without it, the text between two
+# contractions reads as a single quoted span and the sentence boundaries inside never split.
+QUOTE_SPANS_RE = re.compile(r'"[^"]*"|(?<![A-Za-z])\'[^\']*\'')
 
 # Closing brackets and quotes that can trail a sentence ending, as in `He said "Hi." Bye.` or `(Hi.) Bye.`
 SENTENCE_CLOSING_CHARS_RE = r"[\)\]}\"'’”»]*"

@@ -122,6 +122,32 @@ def test_quote_spans_regex():
     matches5 = list(QUOTE_SPANS_RE.finditer(text5))
     assert len(matches5) == 0
 
+    # apostrophes in contractions and possessives are not quote marks
+    text6 = "I don't know. She said it's fine. The dogs' bowls were empty."
+    matches6 = list(QUOTE_SPANS_RE.finditer(text6))
+    assert len(matches6) == 0
+
+    # a real quote is still found when the same text also contains contractions
+    text7 = "She said it's 'fine.' Then she left."
+    matches7 = list(QUOTE_SPANS_RE.finditer(text7))
+    assert len(matches7) == 1
+    assert matches7[0].group() == "'fine.'"
+
+
+def test_split_sentences_splits_across_contractions() -> None:
+    # contractions and possessives must not be treated as quote spans that join sentences
+    text = "I don't know. She said it's fine. We left early. It's late now. They didn't come."
+    splitter = SentenceSplitter(language="en")
+    sentences = splitter.split_sentences(text)
+
+    assert [sentence["sentence"].rstrip() for sentence in sentences] == [
+        "I don't know.",
+        "She said it's fine.",
+        "We left early.",
+        "It's late now.",
+        "They didn't come.",
+    ]
+
 
 @pytest.mark.parametrize(
     "text",
