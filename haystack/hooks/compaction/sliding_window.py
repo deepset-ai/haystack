@@ -17,6 +17,7 @@ from haystack.hooks.compaction.utils import (
     _messages_at,
     _messages_except,
 )
+from haystack.hooks.structured_output._retries import _preserve_retries
 from haystack.token_counters import TokenCounter
 from haystack.utils.experimental import _experimental
 
@@ -299,7 +300,8 @@ class SlidingWindowCompactor(Compactor):
         :param target_tokens: The size the kept conversation should come in under.
         :param token_counter: The `TokenCounter` to measure messages with.
         :returns: The conversation that survived, with an omission note if configured standing where the removed
-            messages used to sit; or None when there is nothing to remove but an earlier note.
+            messages used to sit; or None when only an earlier note would be removed or a silent window would
+            lose the current retry count by removing every message.
         """
         if token_counter.count(messages=messages) <= target_tokens:
             return None
@@ -311,26 +313,25 @@ class SlidingWindowCompactor(Compactor):
         )
         if not removable:
             return None
-        if not self.omission_note:
-            return kept
-        # Swapping an earlier note for a new one frees nothing, so decline instead of rewriting the conversation again
-        # on every following step.
-        if all(_is_compaction_note(message=message) for message in removable):
-            return None
+        if self.omission_note:
+            # Swapping an earlier note for a new one frees nothing.
+            if all(_is_compaction_note(message=message) for message in removable):
+                return None
 
-        # We prefer user over system since not all providers support multiple system messages
-        note = ChatMessage.from_user(
-            # `replace` rather than `format`, so a note carrying braces of its own cannot raise.
-            self.omission_note.replace(_NUM_REMOVED_PLACEHOLDER, str(len(removable))),
-            meta={
-                _COMPACTION_META_KEY: {
-                    "strategy": _STRATEGY,
-                    "removed_messages": len(removable),
-                    "kept_messages": len(kept),
-                }
-            },
-        )
-        return [*kept[:note_index], note, *kept[note_index:]]
+            # We prefer user over system since not all providers support multiple system messages
+            note = ChatMessage.from_user(
+                # `replace` rather than `format`, so a note carrying braces of its own cannot raise.
+                self.omission_note.replace(_NUM_REMOVED_PLACEHOLDER, str(len(removable))),
+                meta={
+                    _COMPACTION_META_KEY: {
+                        "strategy": _STRATEGY,
+                        "removed_messages": len(removable),
+                        "kept_messages": len(kept),
+                    }
+                },
+            )
+            kept.insert(note_index, note)
+        return _preserve_retries(messages=messages, kept=kept)
 
     def to_dict(self) -> dict[str, Any]:
         """
