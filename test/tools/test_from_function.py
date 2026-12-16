@@ -770,7 +770,7 @@ def _reserved_name_functions():
 
 
 @pytest.mark.parametrize("param_name", sorted(_reserved_name_functions()))
-def test_from_function_pydantic_reserved_parameter_name(param_name: str):
+def test_from_function_pydantic_reserved_parameter_name(param_name: str) -> None:
     fn = _reserved_name_functions()[param_name]
     created = create_tool_from_function(fn)
     assert param_name in created.parameters["properties"]
