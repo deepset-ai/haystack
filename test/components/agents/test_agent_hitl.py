@@ -194,12 +194,13 @@ class TestAgent:
             tools=tools,
             hooks={"before_tool": [confirmation_hook]},
         )
-        result = agent.run([ChatMessage.from_user("What is 2+2?")])
+        result = agent.run(
+            [ChatMessage.from_user("Use the addition tool on 2 and 2 and tell me the result it returns.")]
+        )
 
         assert isinstance(result["last_message"], ChatMessage)
         assert result["last_message"].text is not None
-        tool_results = [m.tool_call_result.result for m in result["messages"] if m.tool_call_result is not None]
-        assert "5" in tool_results
+        assert "5" in result["last_message"].text
         # Auto-populated run-metadata outputs: at least one tool call plus a final answer.
         assert result["step_count"] >= 2
         assert result["tool_call_counts"]["addition_tool"] >= 1
@@ -226,12 +227,13 @@ class TestAgent:
             tools=tools,
             hooks={"before_tool": [confirmation_hook]},
         )
-        result = await agent.run_async([ChatMessage.from_user("What is 2+2?")])
+        result = await agent.run_async(
+            [ChatMessage.from_user("Use the addition tool on 2 and 2 and tell me the result it returns.")]
+        )
 
         assert isinstance(result["last_message"], ChatMessage)
         assert result["last_message"].text is not None
-        tool_results = [m.tool_call_result.result for m in result["messages"] if m.tool_call_result is not None]
-        assert "5" in tool_results
+        assert "5" in result["last_message"].text
         # Auto-populated run-metadata outputs: at least one tool call plus a final answer.
         assert result["step_count"] >= 2
         assert result["tool_call_counts"]["addition_tool"] >= 1
