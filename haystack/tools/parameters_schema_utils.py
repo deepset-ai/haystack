@@ -21,6 +21,7 @@ from haystack.utils.type_serialization import _is_union_type
 
 logger = logging.getLogger(__name__)
 
+
 def _pydantic_schema_field_name(param_name: str) -> str:
     """
     Return a field name that Pydantic accepts for `param_name`.
