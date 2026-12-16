@@ -220,7 +220,7 @@ Returns documents that match the provided filters.
 
 ```python
 write_documents(
-    documents: list[Document], policy: DuplicatePolicy = DuplicatePolicy.FAIL
+    documents: list[Document], policy: DuplicatePolicy = DuplicatePolicy.NONE
 ) -> int
 ```
 
@@ -229,7 +229,7 @@ Writes documents to the store.
 **Parameters:**
 
 - **documents** (<code>list\[Document\]</code>) – The list of documents to write.
-- **policy** (<code>DuplicatePolicy</code>) – The policy to handle duplicate documents.
+- **policy** (<code>DuplicatePolicy</code>) – The policy to handle duplicate documents. The default `NONE` behaves like `FAIL`.
 
 **Returns:**
 
@@ -238,7 +238,7 @@ Writes documents to the store.
 **Raises:**
 
 - <code>ValueError</code> – If `documents` is not an iterable of `Document` objects.
-- <code>DuplicateDocumentError</code> – If a duplicate document is found and `policy` is `DuplicatePolicy.FAIL`.
+- <code>DuplicateDocumentError</code> – If a duplicate document is found and `policy` is `FAIL` or `NONE`.
 - <code>DocumentStoreError</code> – If the FAISS index is unexpectedly unavailable when adding embeddings.
 
 #### delete_documents
