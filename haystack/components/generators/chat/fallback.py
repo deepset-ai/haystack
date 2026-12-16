@@ -4,18 +4,62 @@
 
 from __future__ import annotations
 
+import asyncio
+import inspect
 from typing import Any
 
 from haystack import component, default_from_dict, default_to_dict, logging
 from haystack.components.generators.chat.types import ChatGenerator
 from haystack.components.generators.utils import _normalize_messages, _trace_chat_generator_run
 from haystack.core.serialization import component_to_dict
-from haystack.dataclasses import ChatMessage, StreamingCallbackT
+from haystack.dataclasses import ChatMessage, StreamingCallbackT, StreamingChunk
 from haystack.tools import ToolsType
 from haystack.utils.async_utils import _execute_component_async
 from haystack.utils.deserialization import deserialize_component_inplace
 
 logger = logging.getLogger(__name__)
+
+
+class _AsyncCallbackAdapter:
+    """
+    Sync streaming callback that forwards chunks from a sync-only generator to an async callback.
+
+    A generator without `run_async` runs its sync `run` in a worker thread, where an async callback can't be awaited.
+    Called from that thread, the adapter runs the async callback on the event loop and waits for it, so chunks keep
+    their order and callback errors reach the generator. Called on the event loop's own thread, where waiting would
+    deadlock, it buffers the chunks until `flush` sends them once the generator returns.
+    """
+
+    def __init__(self, callback: StreamingCallbackT, loop: asyncio.AbstractEventLoop) -> None:
+        self._callback = callback
+        self._loop = loop
+        self._pending_chunks: list[StreamingChunk] = []
+
+    def __call__(self, chunk: StreamingChunk) -> None:
+        try:
+            on_loop_thread = asyncio.get_running_loop() is self._loop
+        except RuntimeError:
+            on_loop_thread = False
+        if on_loop_thread:
+            self._pending_chunks.append(chunk)
+            return
+        coro = self._invoke(chunk)
+        try:
+            future = asyncio.run_coroutine_threadsafe(coro, self._loop)
+        except BaseException:
+            coro.close()
+            raise
+        future.result()
+
+    async def _invoke(self, chunk: StreamingChunk) -> None:
+        result = self._callback(chunk)
+        if inspect.isawaitable(result):
+            await result
+
+    async def flush(self) -> None:
+        """Send the chunks buffered while the generator ran on the event loop's thread, in order."""
+        while self._pending_chunks:
+            await self._invoke(self._pending_chunks.pop(0))
 
 
 @component
@@ -178,8 +222,21 @@ class FallbackChatGenerator:
             "tools": tools,
             "streaming_callback": streaming_callback,
         }
-        with _trace_chat_generator_run(chat_generator=gen, generator_inputs=generator_inputs):
-            return await _execute_component_async(component_instance=gen, **generator_inputs)
+        adapter: _AsyncCallbackAdapter | None = None
+        if (
+            streaming_callback is not None
+            and inspect.iscoroutinefunction(streaming_callback)
+            and not callable(getattr(gen, "run_async", None))
+        ):
+            # The sync-only generator runs in a worker thread, which can't await an async callback.
+            adapter = _AsyncCallbackAdapter(streaming_callback, asyncio.get_running_loop())
+            generator_inputs["streaming_callback"] = adapter
+        try:
+            with _trace_chat_generator_run(chat_generator=gen, generator_inputs=generator_inputs):
+                return await _execute_component_async(component_instance=gen, **generator_inputs)
+        finally:
+            if adapter is not None:
+                await adapter.flush()
 
     @component.output_types(replies=list[ChatMessage], meta=dict[str, Any])
     def run(
