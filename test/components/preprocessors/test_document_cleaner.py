@@ -118,6 +118,7 @@ class TestDocumentCleaner:
         lf_result = cleaner.run(documents=[Document(content=lf_text)])["documents"][0].content
         crlf_result = cleaner.run(documents=[Document(content=lf_text.replace("\n", "\r\n"))])["documents"][0].content
 
+        assert lf_result is not None
         assert "Line one.\nLine two." in lf_result
         assert crlf_result == lf_result.replace("\n", "\r\n")
 
