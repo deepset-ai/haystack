@@ -89,7 +89,8 @@ class MarkdownHeaderSplitter:
         self.keep_headers = keep_headers
         self.header_split_levels = header_split_levels
         self._header_split_levels_set = set(header_split_levels)
-        self._header_pattern = re.compile(r"(?m)^ {0,3}(#{1,6})[ \t](.+)$")  # ATX-style .md-headers
+        pbc_prefix = rf"(?:{re.escape(page_break_character)})*" if page_break_character else ""
+        self._header_pattern = re.compile(rf"(?m)^{pbc_prefix} {{0,3}}(#{{1,6}})[ \t](.+)$")  # ATX-style .md-headers
         # Optional closing sequence of an ATX header, e.g. the trailing "##" in "## Install ##". It is not part of
         # the header text. Only spaces/tabs may surround it, with an optional carriage return for Windows line endings.
         self._closing_sequence_pattern = re.compile(r"(?:^|[ \t])#+[ \t]*\r?$")
@@ -379,7 +380,8 @@ class MarkdownHeaderSplitter:
             splits = self._split_text_by_markdown_headers(doc.content, doc.id)
             docs: list[tuple[Document, bool, int]] = []
 
-            document_start_page = doc.meta.get("page_number", 1) if doc.meta else 1
+            start_page = doc.meta.get("page_number", 1) if doc.meta else 1
+            document_start_page = start_page if start_page is not None else 1
             page_break_ends = [match.end() for match in re.finditer(re.escape(self.page_break_character), doc.content)]
             total_page_breaks = len(page_break_ends)
             logger.debug(
