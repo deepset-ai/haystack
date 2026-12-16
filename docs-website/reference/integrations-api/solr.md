@@ -501,6 +501,7 @@ __init__(
     manage_schema: bool = True,
     config_set: str = "_default",
     vector_field_type_params: dict[str, Any] | None = None,
+    content_field_type: str = "text_general",
     auth: tuple[Secret, Secret] | tuple[str, str] | None = (
         Secret.from_env_var("SOLR_USERNAME", strict=False),
         Secret.from_env_var("SOLR_PASSWORD", strict=False),
@@ -539,6 +540,11 @@ Create a new `SolrDocumentStore`.
 - **vector_field_type_params** (<code>dict\[str, Any\] | None</code>) – extra attributes for the vector field type, for example
   `{"hnswM": 32}` on Solr 10 or `{"hnswMaxConnections": 32}` on Solr 9. Left unset by default
   because Solr 10 renamed these attributes without a compatibility shim.
+- **content_field_type** (<code>str</code>) – Solr field type used when `manage_schema` creates the `content` field.
+  Choose a language-specific type such as `text_it`, `text_fr` or `text_de`, all defined in Solr's
+  `_default` configset, to get stemming and elision handling in BM25 retrieval. The type must
+  already exist in the core's schema. An existing `content` field keeps its type: changing it
+  requires a new core and reindexing.
 - **auth** (<code>tuple\[Secret, Secret\] | tuple\[str, str\] | None</code>) – username and password for basic authentication. Reads the `SOLR_USERNAME` and
   `SOLR_PASSWORD` environment variables by default. Pass `None` to disable authentication.
 - **verify_certs** (<code>bool</code>) – whether to verify TLS certificates.
@@ -1247,7 +1253,8 @@ schema_payload(
     existing_field_types: set[str],
     existing_fields: set[str],
     existing_dynamic_fields: set[str],
-    vector_field_type_params: dict[str, Any] | None = None
+    vector_field_type_params: dict[str, Any] | None = None,
+    content_field_type: str = "text_general"
 ) -> dict[str, Any]
 ```
 
@@ -1263,6 +1270,8 @@ Build an idempotent Schema API payload creating only what the core is missing.
 - **vector_field_type_params** (<code>dict\[str, Any\] | None</code>) – extra attributes for the vector field type, for example
   `{"hnswM": 32}` on Solr 10 or `{"hnswMaxConnections": 32}` on Solr 9. Left unset by default so
   that one payload is valid on both major versions, which renamed these attributes.
+- **content_field_type** (<code>str</code>) – Solr field type of the `content` field, for example `text_it` for
+  Italian stemming and elision. Must already be defined in the core's schema.
 
 **Returns:**
 
