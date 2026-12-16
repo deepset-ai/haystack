@@ -242,7 +242,9 @@ class TestRunAsync:
         gen = FallbackChatGenerator(chat_generators=[_SyncOnlyStreamingGen()])
         result = await gen.run_async([ChatMessage.from_user("hi")], streaming_callback=on_chunk)
 
-        assert result["replies"][0].text == "hello from sync generator"
+        replies = result["replies"]
+        assert isinstance(replies, list)
+        assert replies[0].text == "hello from sync generator"
         assert received == ["hello ", "from sync generator"]
 
     async def test_pipeline_stream_with_sync_only_generator(self):
