@@ -208,6 +208,11 @@
 | haystack/hooks/human\_in\_the\_loop/types/protocol.py                      |       25 |        0 |    100% |           |
 | haystack/hooks/human\_in\_the\_loop/user\_interfaces.py                    |      106 |        1 |     99% |        80 |
 | haystack/hooks/invocation.py                                               |       42 |        0 |    100% |           |
+| haystack/hooks/prompt\_injection/\_\_init\_\_.py                           |        5 |        0 |    100% |           |
+| haystack/hooks/prompt\_injection/hooks.py                                  |      139 |        4 |     97% |43, 234-235, 339 |
+| haystack/hooks/prompt\_injection/types/\_\_init\_\_.py                     |        2 |        0 |    100% |           |
+| haystack/hooks/prompt\_injection/types/protocol.py                         |       11 |        2 |     82% |    53, 58 |
+| haystack/hooks/prompt\_injection/utils.py                                  |       40 |        0 |    100% |           |
 | haystack/hooks/protocol.py                                                 |       15 |        0 |    100% |           |
 | haystack/hooks/structured\_output/\_\_init\_\_.py                          |        5 |        0 |    100% |           |
 | haystack/hooks/structured\_output/hooks.py                                 |      101 |        1 |     99% |       184 |
@@ -281,7 +286,7 @@
 | haystack/utils/type\_serialization.py                                      |      144 |        6 |     96% |106, 108, 260-261, 269, 285 |
 | haystack/utils/url\_validation.py                                          |        4 |        0 |    100% |           |
 | haystack/version.py                                                        |        5 |        2 |     60% |      9-10 |
-| **TOTAL**                                                                  | **19374** |  **579** | **97%** |           |
+| **TOTAL**                                                                  | **19571** |  **585** | **97%** |           |
 
 
 ## Setup coverage badge
