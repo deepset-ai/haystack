@@ -1,0 +1,17 @@
+---
+features:
+  - |
+    Added ``OpenAIModerationHook``, which checks an Agent's new user input, tool results, and final reply with the
+    OpenAI Moderation API and blocks flagged messages before the LLM or the user sees them.
+
+    .. code:: python
+
+        from haystack.components.agents import Agent
+        from haystack.components.generators.chat import OpenAIResponsesChatGenerator
+        from haystack.hooks.moderation import OpenAIModerationHook
+
+        moderation_hook = OpenAIModerationHook(category_thresholds={"violence": 0.5})
+        agent = Agent(
+            chat_generator=OpenAIResponsesChatGenerator(),
+            hooks={"before_llm": [moderation_hook], "after_run": [moderation_hook]},
+        )
