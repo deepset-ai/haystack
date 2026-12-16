@@ -153,7 +153,7 @@
 | haystack/core/pipeline/component\_checks.py                                |       66 |        0 |    100% |           |
 | haystack/core/pipeline/descriptions.py                                     |        6 |        0 |    100% |           |
 | haystack/core/pipeline/draw.py                                             |      193 |       15 |     92% |148, 151, 154, 156, 164, 168-175, 302, 312 |
-| haystack/core/pipeline/pipeline.py                                         |      329 |       11 |     97% |174, 181, 432, 573, 608, 968-972, 976, 1010, 1086 |
+| haystack/core/pipeline/pipeline.py                                         |      329 |        9 |     97% |174, 181, 432, 573, 608, 971, 976, 1010, 1086 |
 | haystack/core/pipeline/utils.py                                            |       74 |        1 |     99% |       215 |
 | haystack/core/serialization.py                                             |      129 |        6 |     95% |76, 100, 247, 334, 350-351 |
 | haystack/core/serialization\_security.py                                   |      135 |        0 |    100% |           |
@@ -241,10 +241,10 @@
 | haystack/token\_counters/utils.py                                          |       49 |        0 |    100% |           |
 | haystack/tools/\_\_init\_\_.py                                             |       10 |        0 |    100% |           |
 | haystack/tools/agent\_tool.py                                              |       55 |        0 |    100% |           |
-| haystack/tools/component\_tool.py                                          |      123 |        3 |     98% |410-411, 455 |
+| haystack/tools/component\_tool.py                                          |      125 |        3 |     98% |413-414, 458 |
 | haystack/tools/errors.py                                                   |        6 |        0 |    100% |           |
-| haystack/tools/from\_function.py                                           |       67 |        0 |    100% |           |
-| haystack/tools/parameters\_schema\_utils.py                                |      127 |        5 |     96% |111, 151-152, 214-217 |
+| haystack/tools/from\_function.py                                           |       70 |        0 |    100% |           |
+| haystack/tools/parameters\_schema\_utils.py                                |      131 |        5 |     96% |122, 162-163, 225-228 |
 | haystack/tools/pipeline\_tool.py                                           |       30 |        2 |     93% |  240, 243 |
 | haystack/tools/searchable\_toolset.py                                      |      131 |        0 |    100% |           |
 | haystack/tools/serde\_utils.py                                             |       43 |        3 |     93% |33, 35, 57 |
@@ -281,7 +281,7 @@
 | haystack/utils/type\_serialization.py                                      |      144 |        6 |     96% |106, 108, 260-261, 269, 285 |
 | haystack/utils/url\_validation.py                                          |        4 |        0 |    100% |           |
 | haystack/version.py                                                        |        5 |        2 |     60% |      9-10 |
-| **TOTAL**                                                                  | **19365** |  **581** | **97%** |           |
+| **TOTAL**                                                                  | **19374** |  **579** | **97%** |           |
 
 
 ## Setup coverage badge
