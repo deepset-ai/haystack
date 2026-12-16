@@ -710,3 +710,49 @@ class TestDOCXToDocument:
         content = converter.run(sources=[path])["documents"][0].content
 
         assert expected_link in content
+
+    def test_run_reads_paragraphs_and_tables_inside_block_content_controls(self):
+        sdt_content = (
+            "<w:sdtPr/>"
+            "<w:sdtContent>"
+            '<w:p><w:hyperlink r:id="{rid}"><w:r><w:t>SDT LINK</w:t></w:r></w:hyperlink></w:p>'
+            "<w:sdt>"
+            '<w:sdtPr><w:showingPlcHdr w:val="0"/></w:sdtPr>'
+            "<w:sdtContent><w:p><w:r><w:t>NESTED SDT</w:t></w:r></w:p></w:sdtContent>"
+            "</w:sdt>"
+            "<w:tbl><w:tr>"
+            "<w:tc><w:p><w:r><w:t>COL A</w:t></w:r></w:p></w:tc>"
+            "<w:tc><w:p><w:r><w:t>COL B</w:t></w:r></w:p></w:tc>"
+            "</w:tr></w:tbl>"
+            "</w:sdtContent>"
+        )
+        docx_bytes = _docx_with_text_box("<w:sdt {ns}>{content}</w:sdt>", sdt_content, link_url="https://example.com")
+
+        output = DOCXToDocument(table_format=DOCXTableFormat.CSV, link_format=DOCXLinkFormat.MARKDOWN).run(
+            sources=[ByteStream(data=docx_bytes)]
+        )
+
+        assert output["documents"][0].content == (
+            "BEFORE\n[SDT LINK](https://example.com)\nNESTED SDT\nCOL A,COL B\nAFTER"
+        )
+
+    def test_run_skips_placeholder_block_content_control(self):
+        sdt_xml = (
+            "<w:sdt {ns}>"
+            "<w:sdtPr><w:showingPlcHdr/></w:sdtPr>"
+            "<w:sdtContent><w:p><w:r><w:t>Click here to enter text.</w:t></w:r></w:p></w:sdtContent>"
+            "</w:sdt>"
+        )
+        docx_bytes = _docx_with_text_box(sdt_xml, "{content}")
+
+        output = DOCXToDocument().run(sources=[ByteStream(data=docx_bytes)])
+
+        assert output["documents"][0].content == "BEFORE\nAFTER"
+
+    def test_run_reads_block_content_control_inside_text_box(self):
+        sdt_xml = "<w:sdt><w:sdtPr/><w:sdtContent><w:p><w:r><w:t>SDT IN BOX</w:t></w:r></w:p></w:sdtContent></w:sdt>"
+        docx_bytes = _docx_with_text_box(_MODERN_TEXT_BOX, sdt_xml)
+
+        output = DOCXToDocument().run(sources=[ByteStream(data=docx_bytes)])
+
+        assert output["documents"][0].content == "BEFORE\n\nSDT IN BOX\nAFTER"
