@@ -9,7 +9,7 @@ from typing import Any
 from haystack import component, default_from_dict, default_to_dict, logging
 from haystack.components.generators.chat.types import ChatGenerator
 from haystack.components.generators.utils import _normalize_messages, _trace_chat_generator_run
-from haystack.core.serialization import component_to_dict
+from haystack.core.serialization import component_to_dict, copy_for_deserialization
 from haystack.dataclasses import ChatMessage, StreamingCallbackT
 from haystack.tools import ToolsType
 from haystack.utils.async_utils import _execute_component_async
@@ -94,6 +94,7 @@ class FallbackChatGenerator:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> FallbackChatGenerator:
         """Rebuild the component from a serialized representation, restoring nested chat generators."""
+        data = copy_for_deserialization(data)
         # Reconstruct nested chat generators from their serialized dicts
         init_params = data.get("init_parameters", {})
         serialized = init_params.get("chat_generators") or []
