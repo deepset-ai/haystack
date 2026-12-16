@@ -47,7 +47,7 @@ from haystack.dataclasses import ChatMessage
 
 # Set up generators
 primary = OpenAIChatGenerator(model="gpt-4o")
-backup = OpenAIChatGenerator(model="gpt-4o-mini")
+backup = OpenAIChatGenerator(model="gpt-6-luna")
 generator = FallbackChatGenerator(chat_generators=[primary, backup])
 
 # Run and inspect metadata
@@ -94,7 +94,7 @@ from haystack.dataclasses import ChatMessage
 
 # Create primary and backup generators
 primary = OpenAIChatGenerator(model="gpt-4o", timeout=30)
-backup = OpenAIChatGenerator(model="gpt-4o-mini", timeout=30)
+backup = OpenAIChatGenerator(model="gpt-6-luna", timeout=30)
 
 # Wrap them in a FallbackChatGenerator
 generator = FallbackChatGenerator(chat_generators=[primary, backup])
@@ -126,7 +126,7 @@ from haystack.utils import Secret
 
 # Create generators from different providers
 openai_gen = OpenAIChatGenerator(
-    model="gpt-4o-mini",
+    model="gpt-6-luna",
     api_key=Secret.from_env_var("OPENAI_API_KEY"),
     timeout=30,
 )
@@ -134,7 +134,7 @@ openai_gen = OpenAIChatGenerator(
 azure_gen = AzureOpenAIChatGenerator(
     azure_endpoint="<Your Azure endpoint>",
     api_key=Secret.from_env_var("AZURE_OPENAI_API_KEY"),
-    azure_deployment="gpt-4o-mini",
+    azure_deployment="gpt-6-luna",
     timeout=30,
 )
 
@@ -157,7 +157,7 @@ from haystack.components.generators.chat import (
 from haystack.dataclasses import ChatMessage
 
 primary = OpenAIChatGenerator(model="gpt-4o")
-backup = OpenAIChatGenerator(model="gpt-4o-mini")
+backup = OpenAIChatGenerator(model="gpt-6-luna")
 
 generator = FallbackChatGenerator(chat_generators=[primary, backup])
 
@@ -183,7 +183,7 @@ from haystack.dataclasses import ChatMessage
 
 # Create primary and backup generators with timeouts
 primary = OpenAIChatGenerator(model="gpt-4o", timeout=30)
-backup = OpenAIChatGenerator(model="gpt-4o-mini", timeout=30)
+backup = OpenAIChatGenerator(model="gpt-6-luna", timeout=30)
 
 # Wrap in fallback
 fallback_generator = FallbackChatGenerator(chat_generators=[primary, backup])

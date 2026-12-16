@@ -73,7 +73,7 @@ template = [ChatMessage.from_user("Answer this question: {{query}}")]
 query_pipeline = Pipeline()
 query_pipeline.add_component("cleaner", PresidioTextCleaner())
 query_pipeline.add_component("prompt_builder", ChatPromptBuilder(template=template))
-query_pipeline.add_component("llm", OpenAIChatGenerator(model="gpt-4o-mini"))
+query_pipeline.add_component("llm", OpenAIChatGenerator(model="gpt-6-luna"))
 query_pipeline.connect("cleaner.texts[0]", "prompt_builder.query")
 query_pipeline.connect("prompt_builder", "llm")
 

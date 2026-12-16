@@ -78,7 +78,7 @@ from haystack_integrations.components.connectors.rhesis import RhesisConnector
 pipe = Pipeline()
 pipe.add_component("tracer", RhesisConnector("Chat example"))
 pipe.add_component("prompt_builder", ChatPromptBuilder())
-pipe.add_component("llm", OpenAIChatGenerator(model="gpt-4o-mini"))
+pipe.add_component("llm", OpenAIChatGenerator(model="gpt-6-luna"))
 pipe.connect("prompt_builder.prompt", "llm.messages")
 
 messages = [
