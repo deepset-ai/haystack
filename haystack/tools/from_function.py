@@ -11,7 +11,7 @@ from pydantic import Field, create_model
 from haystack.core.type_utils import _resolve_parameter_types
 
 from .errors import SchemaGenerationError
-from .parameters_schema_utils import _contains_callable_type, _is_state_annotation, _pydantic_schema_field_name, _PYDANTIC_RESERVED_FIELD_NAMES
+from .parameters_schema_utils import _contains_callable_type, _is_state_annotation, _pydantic_schema_field_name
 from .tool import Tool
 
 
@@ -176,11 +176,9 @@ def create_tool_from_function(
         # if the parameter has not a default value, Pydantic requires an Ellipsis (...)
         # to explicitly indicate that the parameter is required
         default = param.default if param.default is not param.empty else ...
-        if param_name in _PYDANTIC_RESERVED_FIELD_NAMES:
-            fields[_pydantic_schema_field_name(param_name)] = (
-                annotation,
-                Field(default=default, alias=param_name),
-            )
+        field_name = _pydantic_schema_field_name(param_name)
+        if field_name != param_name:
+            fields[field_name] = (annotation, Field(default=default, alias=param_name))
         else:
             fields[param_name] = (annotation, default)
 

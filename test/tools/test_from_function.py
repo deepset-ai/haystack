@@ -739,7 +739,6 @@ class TestToolDecoratorExport:
         assert result.returncode == 0, result.stderr
 
 
-
 def _reserved_name_functions():
     def model_config(model_config: dict[str, Any]) -> str:
         """Train a model."""
