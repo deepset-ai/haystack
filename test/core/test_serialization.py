@@ -655,6 +655,7 @@ def _chat_generator_component_builders() -> list[tuple[str, Any]]:
     from haystack.components.evaluators import ContextRelevanceEvaluator, FaithfulnessEvaluator, LLMEvaluator
     from haystack.components.extractors import LLMMetadataExtractor
     from haystack.components.generators.chat import LLM, OpenAIChatGenerator
+    from haystack.components.generators.chat.fallback import FallbackChatGenerator
     from haystack.components.preprocessors import EmbeddingBasedDocumentSplitter
     from haystack.components.query import QueryExpander
     from haystack.components.rankers import LLMRanker
@@ -672,6 +673,7 @@ def _chat_generator_component_builders() -> list[tuple[str, Any]]:
         ("QueryExpander", QueryExpander),
         ("LLMRanker", LLMRanker),
         ("LLM", lambda: LLM(chat_generator=OpenAIChatGenerator())),
+        ("FallbackChatGenerator", lambda: FallbackChatGenerator(chat_generators=[OpenAIChatGenerator()])),
         (
             "LLMMetadataExtractor",
             lambda: LLMMetadataExtractor(prompt="{{ document }}", chat_generator=OpenAIChatGenerator()),
