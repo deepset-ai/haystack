@@ -231,7 +231,7 @@
 | haystack/skill\_stores/types/protocol.py                                   |       11 |        0 |    100% |           |
 | haystack/telemetry/\_\_init\_\_.py                                         |        1 |        0 |    100% |           |
 | haystack/telemetry/\_environment.py                                        |       25 |        0 |    100% |           |
-| haystack/telemetry/\_telemetry.py                                          |       83 |       12 |     86% |70-76, 94-95, 114-115, 188 |
+| haystack/telemetry/\_telemetry.py                                          |       95 |       10 |     89% |86-92, 131-132, 205 |
 | haystack/token\_counters/\_\_init\_\_.py                                   |        5 |        0 |    100% |           |
 | haystack/token\_counters/approximate\_counter.py                           |       21 |        0 |    100% |           |
 | haystack/token\_counters/openai\_counter.py                                |       50 |        1 |     98% |       111 |
@@ -281,7 +281,7 @@
 | haystack/utils/type\_serialization.py                                      |      144 |        6 |     96% |106, 108, 260-261, 269, 285 |
 | haystack/utils/url\_validation.py                                          |        4 |        0 |    100% |           |
 | haystack/version.py                                                        |        5 |        2 |     60% |      9-10 |
-| **TOTAL**                                                                  | **19353** |  **581** | **97%** |           |
+| **TOTAL**                                                                  | **19365** |  **579** | **97%** |           |
 
 
 ## Setup coverage badge
