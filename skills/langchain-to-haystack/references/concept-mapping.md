@@ -83,8 +83,8 @@ answer = result["last_message"].text or ""
 - A reply with no text and no tool call ends a LangChain run with an empty answer. A Haystack agent that has tools
   calls the model again, up to the limit. Write what the old code does into the spec, and add an open question
   whether asking again is fine. That is the default, because Haystack has no setting for the old behavior.
-- Haystack logs a warning at the step limit, and every tool error that goes back to the model. On a command line
-  these lines show up next to the output. Name this in the report.
+- Haystack logs a warning at the step limit, and an error for every tool error that goes back to the model. On a
+  command line these lines show up next to the output. Name this in the report.
 
 ## Tools
 
@@ -136,7 +136,8 @@ What to write into the spec, and what differs:
 
 The column "LangChain" is for `create_agent` and `create_react_agent`. An `AgentExecutor` differs, see "Agents" in
 `legacy-langchain.md`. The last row was measured with OpenAI models on both sides. `ToolInvocationError` comes from
-`haystack.tools.errors`, and `ToolNotFoundException` from `haystack.components.agents.tool_calling`.
+`haystack.tools.errors`, and `ToolNotFoundException` from `haystack.components.agents.tool_calling`. With
+`tools_strict=True` the second and the third row don't come up, see "Structured output".
 
 - **Tool errors:** Haystack has one switch where LangChain makes a difference, so you can't keep what LangChain
   does. Write what the old code does as requirements, and add an open question that asks which of the two the user
@@ -178,10 +179,16 @@ decision = ExpenseDecision(**data)
   `OpenAIResponsesChatGenerator`. For another ChatGenerator, look it up.
 - With `response_format` and tools, `OpenAIChatGenerator` needs `tools_strict=True`. Without it the first model call
   fails with "is not strict". Building the agent doesn't show this.
+- `tools_strict=True` changes how the tools go to the model. Every argument is sent as required, also one with a
+  default, and no other argument is allowed. `tool_spec` doesn't show this form. LangChain sends the tools in the
+  same form when the agent has a `response_format`, measured with `create_agent` and `ChatOpenAI`, and
+  `model.bound` doesn't show it either. So the two sides still match. But the model now sends a value for every
+  argument, a default of the function is never used, and a missing or an extra argument doesn't come up.
 - LangChain returns an instance of the model in `result["structured_response"]`. Haystack returns a `dict` in
   `result["structured_output"]`. Build the instance yourself if the callers expect one.
-- The value is `None` when the answer doesn't fit the format. The key is missing when the run ended at the step
-  limit. So read it with `result.get(...)`.
+- The value is `None` when the answer doesn't fit the format. It is also `None` when the run ended with the exit
+  reason `"length"` or `"content_filter"`: the reply of the model was cut off or filtered, so there is nothing to
+  read. The key is missing when the run ended at the step limit. So read it with `result.get(...)`.
 - If the answer doesn't fit, the hook asks the model again, twice by default, and a retry counts toward
   `max_agent_steps`. What LangChain does depends on how it gets the answer. When the provider returns the format
   itself, as OpenAI does for current models, it doesn't ask again: `max_retries=0` keeps that. When it gets the
@@ -257,7 +264,9 @@ def build_agent(
   arguments that the model sent, as if the user had confirmed. The class above refuses that.
 - After an edit, the model reads other things in the two libraries. In LangChain the old call stays in the
   messages, and the result of the tool starts with a note that a person replaced the call. In Haystack the call in
-  the messages has the new arguments, and the result has no note. Name this in the report.
+  the messages has the new arguments, and a user message in front of it says that the user changed them. The
+  result of the tool has no note. Change the text of that message with `modify_template=...` on the strategy. Name
+  the difference in the report.
 - After a rejection the model gets "Tool execution for '<tool>' was rejected by the user. With user feedback:
   <feedback>" as the result of the tool. The wording in LangChain differs. Change it with `reject_template=...` and
   `user_feedback_template=...` on the strategy.
@@ -302,10 +311,14 @@ if result["exit_reason"] == "max_agent_steps":
   `GraphRecursionError` has to catch the new one.
 - The tools of the last model call still run before the agent stops.
 - `on_exit` hooks don't run at the limit, so `structured_output` is missing from the result.
+- `exit_reason` has more values. `"text"` is a normal answer. `"length"` and `"content_filter"` mean that the reply
+  of the model was cut off or filtered: the last message is then no full answer either. Find out what the old
+  code does in that case, and write it into the spec.
 
 ## Tool call limits
 
-`ToolBudgetHook` needs Haystack 3.6 or later.
+`ToolBudgetHook` needs Haystack 3.6 or later. It is experimental: it gives an `ExperimentalWarning` when it is
+built, and it can change in a later release. Say so in the report.
 
 ```python
 from haystack.components.agents import Agent
@@ -529,3 +542,6 @@ They are in older examples and in what you remember. Haystack 3 doesn't have the
 | `Agent(confirmation_strategies=...)` | `ConfirmationHook`, see "Human approval" |
 | `system_prompt` or `user_prompt` as arguments of `Agent.run` | set them when you build the `Agent` |
 | `break_point` and `snapshot` as arguments of `Agent.run` | no replacement on the agent |
+
+The last two rows give no error. `Agent.run` takes any keyword argument and ignores the ones it doesn't know, so
+a `system_prompt=...` there changes nothing, and nothing tells you. Search the new code for these arguments.

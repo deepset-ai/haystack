@@ -41,7 +41,8 @@ Not in the table:
   `haystack.components.generators.chat`. `ChatOpenAI` uses that API when it has `use_responses_api=True`, and on its
   own for some models and options, such as OpenAI's built-in tools. A plain model with function tools uses the Chat
   Completions API, which is `OpenAIChatGenerator`. To tell for the model of the old code, read
-  `_use_responses_api` in the installed `langchain_openai`.
+  `_use_responses_api` in the installed `langchain_openai`. The same holds for `AzureChatOpenAI`: on the Responses
+  API it becomes `AzureOpenAIResponsesChatGenerator`.
 - **A provider whose API works like OpenAI's** (`ChatGroq`, `ChatXAI`, `ChatDeepSeek`, `ChatFireworks`): use
   `OpenAIChatGenerator(model=..., api_base_url="<URL from the docs of the provider>",
   api_key=Secret.from_env_var("<variable that the old class reads>"))`. Always pass `api_key` here. Without it,

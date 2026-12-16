@@ -26,8 +26,9 @@ you may spend:
   timeout and the retries. Do the same for the embedders, and for every hook with a ChatGenerator of its own.
 - **A time limit for the whole example.** A request limit doesn't bound a loop with many calls. Run every example
   as a process of its own and stop it after a fixed time, as in the script below. Take the most model calls the
-  estimate allows, those of hooks included, times 60 seconds, the time limit of one request. Take at least 120
-  seconds.
+  estimate allows, those of hooks included, times 60 seconds, the time limit of one request. Add the time that the
+  tools can take, or a slow tool stops a run that would have finished: for every tool call that reaches a
+  service, the time limit of that call, or 30 seconds if it has none. Take at least 120 seconds.
 - **One example at a time,** the cheapest one first. Read its result before you start the next one.
 
 ## One process per example, with a log

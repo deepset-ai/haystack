@@ -61,7 +61,7 @@ tools back to the model. The four parts together are one Haystack `Agent`. Build
 1. **A node that calls a model** becomes a `ChatPromptBuilder` and a ChatGenerator, connected with
    `prompt -> messages`. A `ChatPromptBuilder` changes the text a little: a template with `{% message %}` blocks
    strips the spaces and newlines at both ends of every message and fails on an empty one, a template that is a
-   list of messages drops the newline at the end of each, and both read `{{` in the text as a variable. A
+   list of messages drops one newline at the end of each, and both read `{{` in the text as a variable. A
    difference in spaces and newlines at the ends of a message may stay: name it in the report. Build the list of
    `ChatMessage` objects in a component of your own only if the approved spec says that the model has to get
    exactly the old text.
@@ -76,7 +76,7 @@ tools back to the model. The four parts together are one Haystack `Agent`. Build
 5. **In a loop, the state travels as one `dict` through a `BranchJoiner`.** The reason: a component runs again only
    when all its inputs are there again, and a value from a component outside the loop is used up by the first run.
    If you connect such values directly, the loop stops after the first round without an error, and the result is
-   empty.
+   empty. The only sign is a warning in the log: "Cannot run pipeline - the pipeline appears to be blocked."
 6. **Structured output** (`model.with_structured_output(Model)` in the old code): pass the schema to the
    ChatGenerator, and read the answer in a component with `Model.model_validate_json(...)`. If the answer doesn't
    fit, or the reply has no text, that call fails and the run stops with an error, as the old graph does.

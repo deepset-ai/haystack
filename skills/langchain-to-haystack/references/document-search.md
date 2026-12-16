@@ -173,8 +173,8 @@ What differs:
   `policy=DuplicatePolicy.OVERWRITE` from `haystack.document_stores.types` to the `DocumentWriter`. Without
   `shared=False`, a store keeps its documents in memory until the process ends, also when nothing uses it anymore,
   so a store built for every question fills the memory.
-- **Pass paths as text** in the run data, as above. A `Path` object works, but Haystack then logs "Failed to
-  serialize" warnings.
+- **Pass paths as text** in the run data, as above. A `Path` object works too. But when a component fails,
+  Haystack saves the state of the pipeline, and then logs "Failed to serialize" warnings for the `Path` objects.
 - **A missing key** shows at the first run of an embedder, not when it is built.
 - **Embedding calls cost money too.** Hard rule 7 holds for them. Use fake embeddings for every check, see below.
 
@@ -216,15 +216,16 @@ LangChain's `BM25Retriever` and Haystack's `InMemoryBM25Retriever` don't return 
 | A document that shares no word with the query | is returned when better ones are missing: there are always `k` documents | is left out by `BM25L`, so fewer than `top_k` documents come back, or none. `BM25Okapi` returns it. |
 | How a text is split into words | at spaces, with capital letters and punctuation kept, unless the code passes `preprocess_func` | always in lowercase and in one Unicode form (NFC), with the pattern in `bm25_tokenization_regex` of the store |
 | An empty query | returns `k` documents | fails with `ValueError` |
+| A query without a word, such as `"?!"` or only spaces | returns `k` documents | doesn't fail. `BM25Okapi` returns `top_k` documents, `BM25L` returns none. |
 | Two documents with the same score | the later one comes first | the earlier one comes first |
 | A word that is twice in the query | counts twice | counts once |
 
 - Make the store with `bm25_algorithm="BM25Okapi"`, and with a `bm25_tokenization_regex` that fits the old
   `preprocess_func`, if there is one.
-- The lowercase and the last three rows can't be changed with a setting. Write what the old search does into the
-  spec, and add one open question for each of these differences that a query of the project can hit. The default
-  is that the difference is fine. For the order of equal scores there is a second choice to offer: write the
-  documents to the store in the opposite order.
+- The lowercase, the empty query, the order of equal scores and the word that is twice in the query can't be
+  changed with a setting. Write what the old search does into the spec, and add one open question for each of
+  these differences that a query of the project can hit. The default is that the difference is fine. For the
+  order of equal scores there is a second choice to offer: write the documents to the store in the opposite order.
 - Compare the two searches without a model: run both on the examples of the spec and on the queries of the old
   tests, and name what differs in the report.
 

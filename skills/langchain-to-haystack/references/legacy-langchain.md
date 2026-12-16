@@ -170,7 +170,8 @@ What to write into the spec:
   message that ends with the documents, and the question alone as the user message. Write that as a list of two
   messages, with the loop over the documents at the end of the system message:
   `{% for document in documents %}{{ document.content | trim }}{% if not loop.last %}\n\n{% endif %}{% endfor %}`.
-  A template with `{% message %}` blocks, as above, fails on an empty question.
+  A `{% message %}` block that holds nothing but `{{ question }}` fails on an empty question. A list of messages
+  doesn't.
 - which text goes into the search and which into the prompt. They can differ, for example when a step before
   rewrites the question.
 - what comes back: only the answer, or the documents too
@@ -197,7 +198,7 @@ An `AgentExecutor` becomes an `Agent`. Build it with `concept-mapping.md`.
 | `max_iterations=6` | `max_agent_steps=6`. Both count model calls. |
 | no `max_iterations` | `max_agent_steps=15`, the default of `AgentExecutor`. The default of Haystack is 100. |
 | at the limit, the result is a text and no error. An agent that can call several tools in one reply (`create_tool_calling_agent`, `create_openai_tools_agent`) returns "Agent stopped due to max iterations.", the other kinds return "Agent stopped due to iteration limit or time limit." | `result["exit_reason"] == "max_agent_steps"`, see "Limits" in `concept-mapping.md`. Return the same text if the callers show it. |
-| `early_stopping_method="generate"`: at the limit, one more model call writes a final answer. Only agents from `initialize_agent` have it. | `BackupAnswerHook` from `haystack.hooks.backup_answer` under `after_run`, in Haystack 3.6 and later. `result["last_message"]` is then that answer, and `exit_reason` stays `"max_agent_steps"`. Look it up, and report it as "built differently": the prompt of that call differs. |
+| `early_stopping_method="generate"`: at the limit, one more model call writes a final answer. Only agents from `initialize_agent` have it. | `BackupAnswerHook` from `haystack.hooks.backup_answer` under `after_run`, in Haystack 3.6 and later. `result["last_message"]` is then that answer, and `exit_reason` stays `"max_agent_steps"`. Look it up, and report it as "built differently": the prompt of that call differs. The hook is experimental and gives an `ExperimentalWarning` when it is built: say so in the report. |
 | `return_intermediate_steps=True` and `result["intermediate_steps"]` | `result["messages"]` has every tool call and every tool result |
 | `handle_parsing_errors=True` | no setting, see the table below |
 | `result["output"]` | `result["last_message"].text or ""` |
