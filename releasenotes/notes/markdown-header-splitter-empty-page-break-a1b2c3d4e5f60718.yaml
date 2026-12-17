@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    Fix ``MarkdownHeaderSplitter`` producing character-offset page numbers when ``page_break_character`` is an empty
+    string. An empty ``page_break_character`` now disables page break counting in both primary and secondary splitting.

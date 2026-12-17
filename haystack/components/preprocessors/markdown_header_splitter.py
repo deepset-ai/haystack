@@ -47,6 +47,7 @@ class MarkdownHeaderSplitter:
         Initialize the MarkdownHeaderSplitter.
 
         :param page_break_character: Character used to identify page breaks. Defaults to form feed ("\f").
+            If set to an empty string, page break counting is disabled.
         :param keep_headers: If True, headers are kept in the content. If False, headers are moved to metadata.
             Defaults to True.
         :param header_split_levels: List of header levels (1–6) to split on. For example, `[1, 2]` splits only
@@ -139,6 +140,11 @@ class MarkdownHeaderSplitter:
         if self.secondary_split and not self._is_warmed_up:
             self.secondary_splitter.warm_up()
             self._is_warmed_up = True
+
+    def _find_page_break_ends(self, text: str) -> list[int]:
+        if not self.page_break_character:
+            return []
+        return [match.end() for match in re.finditer(re.escape(self.page_break_character), text)]
 
     def _split_text_by_markdown_headers(self, text: str, doc_id: str) -> list[dict]:
         """
@@ -327,7 +333,7 @@ class MarkdownHeaderSplitter:
             )["documents"]
 
             # Store where each page break ends so splits after it get the next page number.
-            page_break_ends = [match.end() for match in re.finditer(re.escape(self.page_break_character), doc.content)]
+            page_break_ends = self._find_page_break_ends(doc.content)
             page_break_count = 0
 
             for split in secondary_splits:
@@ -380,7 +386,7 @@ class MarkdownHeaderSplitter:
             docs: list[tuple[Document, bool, int]] = []
 
             document_start_page = doc.meta.get("page_number", 1) if doc.meta else 1
-            page_break_ends = [match.end() for match in re.finditer(re.escape(self.page_break_character), doc.content)]
+            page_break_ends = self._find_page_break_ends(doc.content)
             total_page_breaks = len(page_break_ends)
             logger.debug(
                 "Processing document with id={doc_id}: starting at page {start_page}, "

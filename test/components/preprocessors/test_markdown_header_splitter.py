@@ -1288,6 +1288,22 @@ def test_page_break_in_removed_header_is_counted():
     assert [doc.meta["page_number"] for doc in docs] == [2, 2]
 
 
+@pytest.mark.parametrize("keep_headers", [True, False])
+@pytest.mark.parametrize("secondary_split", [None, "word"])
+def test_empty_page_break_character_disables_page_counting(keep_headers, secondary_split):
+    text = "# First\nBody one.\n\f\n## Second\nBody two with more words.\n"
+    splitter = MarkdownHeaderSplitter(
+        page_break_character="", keep_headers=keep_headers, secondary_split=secondary_split, split_length=3
+    )
+
+    docs = splitter.run(documents=[Document(content=text)])["documents"]
+    assert len(docs) >= 2
+    assert [doc.meta["page_number"] for doc in docs] == [1] * len(docs)
+
+    docs_with_start = splitter.run(documents=[Document(content=text, meta={"page_number": 5})])["documents"]
+    assert [doc.meta["page_number"] for doc in docs_with_start] == [5] * len(docs_with_start)
+
+
 def test_trailing_header_without_content_is_not_dropped():
     text = "# Header 1\nContent 1.\n# Header 2\n"
     docs = MarkdownHeaderSplitter().run(documents=[Document(content=text)])["documents"]
