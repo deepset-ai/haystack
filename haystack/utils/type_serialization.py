@@ -96,6 +96,13 @@ def serialize_type(target: Any) -> str:
     if typing.get_origin(target) is typing.Literal:
         return f"typing.Literal[{', '.join(repr(a) for a in get_args(target))}]"
 
+    # Annotated holds a type as its first argument and arbitrary metadata values after it.
+    if typing.get_origin(target) is typing.Annotated:
+        annotated_args = get_args(target)
+        inner_type = serialize_type(annotated_args[0])
+        metadata_str = ", ".join(repr(meta) for meta in annotated_args[1:])
+        return f"typing.Annotated[{inner_type}, {metadata_str}]"
+
     args = get_args(target)
 
     if isinstance(target, UnionType):
@@ -136,12 +143,29 @@ def serialize_type(target: Any) -> str:
 def _parse_generic_args(args_str: str) -> list[str]:
     args = []
     bracket_count = 0
+    quote_char: str | None = None
+    escaped = False
     current_arg = ""
 
     for char in args_str:
-        if char == "[":
+        if escaped:
+            current_arg += char
+            escaped = False
+            continue
+        if quote_char is not None:
+            current_arg += char
+            if char == "\\":
+                escaped = True
+            elif char == quote_char:
+                quote_char = None
+            continue
+        if char in ("'", '"'):
+            quote_char = char
+            current_arg += char
+            continue
+        if char in ("[", "(", "{"):
             bracket_count += 1
-        elif char == "]":
+        elif char in ("]", ")", "}"):
             bracket_count -= 1
 
         if char == "," and bracket_count == 0:
@@ -206,6 +230,33 @@ def _deserialize_type_arg(arg_str: str) -> Any:
 
 
 @mark_deserialization_internal
+def _deserialize_generic_type(type_str: str, main_type: Any, generics_str: str) -> Any:
+    # Parse literal args with ast.literal_eval, which safely handles
+    # str/int/bool/None/bytes and is quote-aware, so a comma inside a string value does not split the
+    # arguments.
+    if main_type is typing.Literal:
+        return typing.Literal[ast.literal_eval(f"({generics_str},)")]
+
+    if main_type is typing.Annotated:
+        parsed_args = _parse_generic_args(generics_str)
+        if len(parsed_args) < 2:
+            raise DeserializationError(f"Could not deserialize Annotated type: {type_str}")
+        base_type = deserialize_type(parsed_args[0])
+        meta_str = ", ".join(parsed_args[1:])
+        try:
+            metadata = ast.literal_eval(f"({meta_str},)")
+        except (ValueError, SyntaxError) as e:
+            raise DeserializationError(f"Could not deserialize Annotated metadata: {meta_str}") from e
+        return typing.Annotated[(base_type, *metadata)]
+
+    generic_args = [_deserialize_type_arg(arg) for arg in _parse_generic_args(generics_str)]
+    try:
+        return main_type[tuple(generic_args) if len(generic_args) > 1 else generic_args[0]]
+    except (TypeError, AttributeError) as e:
+        raise DeserializationError(f"Could not apply arguments {generic_args} to type {main_type}") from e
+
+
+@mark_deserialization_internal
 def deserialize_type(type_str: str) -> Any:
     """
     Deserializes a type given its full import path as a string, including nested generic types.
@@ -243,22 +294,8 @@ def deserialize_type(type_str: str) -> Any:
     if "[" in type_str and type_str.endswith("]"):
         main_type_str, generics_str = type_str.split("[", 1)
         generics_str = generics_str[:-1]
-
         main_type = deserialize_type(main_type_str)
-
-        # Parse literal args with ast.literal_eval, which safely handles
-        # str/int/bool/None/bytes and is quote-aware, so a comma inside a string value does not split the
-        # arguments.
-        if main_type is typing.Literal:
-            return typing.Literal[ast.literal_eval(f"({generics_str},)")]
-
-        generic_args = [_deserialize_type_arg(arg) for arg in _parse_generic_args(generics_str)]
-
-        # Reconstruct
-        try:
-            return main_type[tuple(generic_args) if len(generic_args) > 1 else generic_args[0]]
-        except (TypeError, AttributeError) as e:
-            raise DeserializationError(f"Could not apply arguments {generic_args} to type {main_type}") from e
+        return _deserialize_generic_type(type_str, main_type, generics_str)
 
     # Handle non-generic types
     # First, check if there's a module prefix

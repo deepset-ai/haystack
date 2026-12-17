@@ -7,7 +7,7 @@ import sys
 import typing
 from collections import deque
 from types import UnionType
-from typing import Any, Callable, Deque, Dict, FrozenSet, List, Literal, Optional, Set, Tuple, Union
+from typing import Annotated, Any, Callable, Deque, Dict, FrozenSet, List, Literal, Optional, Set, Tuple, Union
 
 import pytest
 
@@ -492,6 +492,41 @@ def test_build_pep604_union_type():
 
     result = _build_pep604_union_type([list[str], dict[str, int]])
     assert result == list[str] | dict[str, int]
+
+
+@pytest.mark.parametrize(
+    "annotated_type, expected_str",
+    [
+        pytest.param(Annotated[int, "units"], "typing.Annotated[int, 'units']", id="str-metadata"),
+        pytest.param(Annotated[int, 5], "typing.Annotated[int, 5]", id="int-metadata"),
+        pytest.param(Annotated[int, "a, b", 42], "typing.Annotated[int, 'a, b', 42]", id="comma-and-multi-metadata"),
+        pytest.param(list[Annotated[int, "x"]], "list[typing.Annotated[int, 'x']]", id="nested-in-list"),
+        pytest.param(
+            dict[str, Annotated[int, "x, [y]"]], "dict[str, typing.Annotated[int, 'x, [y]']]", id="nested-in-dict"
+        ),
+    ],
+)
+def test_annotated_type_round_trip(annotated_type, expected_str):
+    serialized = serialize_type(annotated_type)
+    assert serialized == expected_str
+    assert deserialize_type(serialized) == annotated_type
+
+
+def test_conditional_router_round_trip_with_annotated_output_type():
+    from haystack.components.routers import ConditionalRouter
+
+    routes = [
+        {
+            "condition": "{{ value > 0 }}",
+            "output": "{{ value }}",
+            "output_name": "positive",
+            "output_type": Annotated[int, "units"],
+        }
+    ]
+    router = ConditionalRouter(routes=routes)
+    data = router.to_dict()
+    restored = ConditionalRouter.from_dict(data)
+    assert restored.routes[0]["output_type"] == Annotated[int, "units"]
 
 
 if sys.version_info < (3, 14):
