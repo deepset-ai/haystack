@@ -39,14 +39,7 @@ from haystack.core.errors import DeserializationError
 # The default allowlist covers Haystack's own packages plus a small set of standard-library type modules
 # that are commonly referenced in serialized type annotations (e.g. `typing.List[str]`,
 # `collections.deque`). Importing these modules has no meaningful side effects on its own.
-DEFAULT_ALLOWED_MODULES: tuple[str, ...] = (
-    "haystack",
-    "haystack_integrations",
-    "haystack_experimental",
-    "builtins",
-    "typing",
-    "collections",
-)
+DEFAULT_ALLOWED_MODULES: tuple[str, ...] = ("haystack", "haystack_integrations", "builtins", "typing", "collections")
 DESERIALIZATION_ALLOWLIST_ENV_VAR = "HAYSTACK_DESERIALIZATION_ALLOWLIST"
 
 # Process-wide "off switch": when set to a truthy value, deserialization behaves as if every load

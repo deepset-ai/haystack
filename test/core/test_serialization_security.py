@@ -123,8 +123,9 @@ class TestAllowlistDefaults:
     def test_haystack_integrations_allowed(self):
         assert _is_module_allowed("haystack_integrations.components.retrievers")
 
-    def test_haystack_experimental_allowed(self):
-        assert _is_module_allowed("haystack_experimental")
+    def test_haystack_experimental_not_allowed(self):
+        # `haystack-experimental` is archived, so an application that still uses it allowlists it itself.
+        assert not _is_module_allowed("haystack_experimental")
 
     def test_typing_allowed(self):
         assert _is_module_allowed("typing")

@@ -27,7 +27,7 @@ pip install --upgrade haystack-ai
 
 Two dependency changes to be aware of:
 
-- **`haystack-experimental` is no longer installed automatically.** The package is now archived and unmaintained: `0.19.0.post1` is its final release. If your code still imports from `haystack_experimental`, install it explicitly and pin it with `pip install "haystack-experimental==0.19.0.post1"`. Most experiments graduated into `haystack-ai` itself, so prefer migrating your imports to the core equivalents.
+- **`haystack-experimental` is no longer installed automatically.** The package is now archived and unmaintained: `0.19.0.post1` is its final release. If your code still imports from `haystack_experimental`, install it explicitly and pin it with `pip install "haystack-experimental==0.19.0.post1"`. Most experiments graduated into `haystack-ai` itself, so prefer migrating your imports to the core equivalents. Serialized pipelines that still reference `haystack_experimental` components also need the module [added to the deserialization allowlist](#deserialization-is-gated-by-a-module-allowlist), because it is not on the default allowlist.
 - **Several components moved to dedicated integration packages** and now require an extra `pip install`. See [Components Moved to Integration Packages](#components-moved-to-integration-packages) below.
 
 ## Removed and Renamed Components
@@ -189,7 +189,7 @@ Keep in mind that `Pipeline.run` executes components sequentially and does not a
 
 ### Deserialization is gated by a module allowlist
 
-`Pipeline.load`, `Pipeline.loads`, and `Pipeline.from_dict` now refuse to import classes from modules outside a trusted-module allowlist and raise a `DeserializationError` instead. The default allowlist contains `haystack`, `haystack_integrations`, `haystack_experimental`, `builtins`, `typing`, and `collections`, so pipelines that only reference Haystack's own packages keep loading without changes.
+`Pipeline.load`, `Pipeline.loads`, and `Pipeline.from_dict` now refuse to import classes from modules outside a trusted-module allowlist and raise a `DeserializationError` instead. The default allowlist contains `haystack`, `haystack_integrations`, `builtins`, `typing`, and `collections`, so pipelines that only reference Haystack's own packages keep loading without changes.
 
 Pipelines that reference custom components, callables, or types in other packages need the extra modules explicitly allowed:
 

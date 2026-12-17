@@ -1,0 +1,14 @@
+---
+upgrade:
+  - |
+    ``haystack_experimental`` is no longer on the default deserialization allowlist, because the
+    ``haystack-experimental`` package is archived and no longer maintained. ``Pipeline.load``, ``Pipeline.loads``
+    and ``Pipeline.from_dict`` now raise a ``DeserializationError`` for a pipeline that references a class from
+    ``haystack_experimental``. To keep loading such a pipeline, add the module to the allowlist:
+
+    .. code:: python
+
+        pipeline = Pipeline.load(open("pipeline.yaml"), allowed_modules=["haystack_experimental"])
+
+    Alternatively, call ``haystack.core.serialization.allow_deserialization_module("haystack_experimental")`` once,
+    or set the ``HAYSTACK_DESERIALIZATION_ALLOWLIST`` environment variable to ``haystack_experimental``.

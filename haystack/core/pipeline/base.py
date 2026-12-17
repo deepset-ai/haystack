@@ -209,8 +209,8 @@ class PipelineBase:  # noqa: PLW1641
             Callbacks to invoke during deserialization.
         :param allowed_modules:
             Additional module patterns whose classes may be imported during deserialization.
-            By default, only modules under `haystack`, `haystack_integrations`, `haystack_experimental`,
-            `builtins`, `typing`, and `collections` are trusted. See
+            By default, only modules under `haystack`, `haystack_integrations`, `builtins`, `typing`, and
+            `collections` are trusted. See
             `haystack.core.serialization.allow_deserialization_module` for the matching semantics.
         :param unsafe:
             If `True`, bypass the deserialization allowlist entirely. Only use this when you fully
@@ -355,8 +355,8 @@ class PipelineBase:  # noqa: PLW1641
             Callbacks to invoke during deserialization.
         :param allowed_modules:
             Additional module patterns whose classes may be imported during deserialization.
-            By default, only modules under `haystack`, `haystack_integrations`, `haystack_experimental`,
-            `builtins`, `typing`, and `collections` are trusted.
+            By default, only modules under `haystack`, `haystack_integrations`, `builtins`, `typing`, and
+            `collections` are trusted.
         :param unsafe:
             If `True`, bypass the deserialization allowlist entirely. Only use this when you fully
             trust the source of the serialized data — any class in any importable module can be
@@ -401,8 +401,8 @@ class PipelineBase:  # noqa: PLW1641
             Callbacks to invoke during deserialization.
         :param allowed_modules:
             Additional module patterns whose classes may be imported during deserialization.
-            By default, only modules under `haystack`, `haystack_integrations`, `haystack_experimental`,
-            `builtins`, `typing`, and `collections` are trusted.
+            By default, only modules under `haystack`, `haystack_integrations`, `builtins`, `typing`, and
+            `collections` are trusted.
         :param unsafe:
             If `True`, bypass the deserialization allowlist entirely. Only use this when you fully
             trust the source of the serialized data — any class in any importable module can be
