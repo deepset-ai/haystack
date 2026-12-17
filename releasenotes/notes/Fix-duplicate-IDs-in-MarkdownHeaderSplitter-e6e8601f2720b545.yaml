@@ -1,0 +1,7 @@
+---
+fixes:
+  - |
+    Fixed ``MarkdownHeaderSplitter`` assigning the same document ID to repeated identical
+    sections when ``secondary_split`` is enabled, which caused indexing with
+    ``DuplicatePolicy.OVERWRITE`` to silently drop all but one of them. Repeated sections
+    now get distinct, deterministic IDs; IDs that were already unique are unchanged.

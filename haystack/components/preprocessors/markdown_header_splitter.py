@@ -5,6 +5,7 @@
 import re
 from bisect import bisect_right
 from copy import deepcopy
+from dataclasses import replace
 from typing import Literal
 
 from haystack import Document, component, logging
@@ -291,6 +292,7 @@ class MarkdownHeaderSplitter:
         """
         result_docs = []
         current_split_id = 0  # track split_id across all secondary splits from the same parent
+        seen_ids: set[str] = set()
 
         for doc, from_header_split, source_start_idx in documents:
             if doc.content is None:
@@ -353,6 +355,14 @@ class MarkdownHeaderSplitter:
                     for key in ["header", "parent_headers"]:
                         if key in doc.meta:
                             split.meta[key] = deepcopy(doc.meta[key])
+
+                # Repeated identical sections produce splits whose content and metadata were identical
+                # when their IDs were generated, so they share an ID even though their final split_id
+                # and split_idx_start differ. Recompute the ID from the final metadata for repeats
+                # only, so IDs that are already unique keep their existing value.
+                if split.id in seen_ids:
+                    split = replace(split, id=split._create_id())
+                seen_ids.add(split.id)
 
                 result_docs.append(split)
 
