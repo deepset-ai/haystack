@@ -590,6 +590,12 @@ class TestMemoryDocumentStore(
         with pytest.raises(DuplicateDocumentError):
             document_store.write_documents(docs)
 
+    def test_write_documents_accepts_generator(self, document_store):
+        docs = (Document(id=str(i), content=f"document {i}") for i in range(2))
+
+        assert document_store.write_documents(docs) == 2
+        assert document_store.count_documents() == 2
+
     def test_bm25_retrieval(self, document_store: InMemoryDocumentStore) -> None:
         # Tests if the bm25_retrieval method returns the correct document based on the input query.
         docs = [Document(content="Hello world"), Document(content="Haystack supports multiple languages")]
