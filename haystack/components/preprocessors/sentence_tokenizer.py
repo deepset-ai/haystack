@@ -78,12 +78,14 @@ QUOTE_SPANS_RE = re.compile(r'"[^"]*"|\'[^\']*\'')
 SENTENCE_CLOSING_CHARS_RE = r"[\)\]}\"'’”»]*"
 
 # Full-width sentence terminators of Chinese and Japanese. These scripts put no space between sentences, so NLTK,
-# which looks for whitespace after a sentence ending, never splits there. A terminator that a closing quote or
-# bracket follows ends quoted or bracketed text, not the sentence, so it is not a split point. The full-width full
-# stop `．` (common in Japanese technical writing) is also a decimal point and a list number, as in `３．５` and
-# `１．はじめに`, so a lone `．` next to a digit is not a split point either. The terminators are in the lookahead too,
-# so that a run like `？！」` is never split in the middle.
-_CJK_SENTENCE_END_RE = re.compile(r"[。！？｡．]+(?![。！？｡．」』”’）】〕》〉\)\]}\"'])")
+# which looks for whitespace after a sentence ending, never splits there. A run of terminators is matched together
+# with the closing quotes and brackets right after it, so the match is linear in the length of the run. A run that
+# closing characters follow ends quoted or bracketed text, as in `他说：“我走了。”然后离开了。`, which stays one
+# sentence, unless the next text opens a new quote or bracket, as in quoted dialogue `“你来了。”“嗯。”`. The full-width
+# full stop `．` (common in Japanese technical writing) is also a decimal point and a list number, as in `３．５`
+# and `１．はじめに`, so a lone `．` next to a digit is not a split point either.
+_CJK_SENTENCE_END_RE = re.compile(r"([。！？｡．]+)([」』”’）】〕》〉\)\]}\"']*)")
+_CJK_OPENING_CHARS = frozenset("「『“‘（【〔《〈")
 _DIGITS = frozenset("0123456789０１２３４５６７８９")
 
 if nltk_imports.is_successful():
@@ -229,9 +231,10 @@ class SentenceSplitter:
         new_sentence_spans = []
         for start, end in sentence_spans:
             for match in _CJK_SENTENCE_END_RE.finditer(text, start, end):
-                if match.group() == "．" and (
+                terminators_end = match.end(1)
+                if match.group(1) == "．" and (
                     (match.start() > 0 and text[match.start() - 1] in _DIGITS)
-                    or (match.end() < len(text) and text[match.end()] in _DIGITS)
+                    or (terminators_end < len(text) and text[terminators_end] in _DIGITS)
                 ):
                     continue
                 next_start = match.end()
@@ -239,6 +242,9 @@ class SentenceSplitter:
                     next_start += 1
                 if next_start == end:
                     break
+                # after closing quotes or brackets, split only where a new quote or bracket opens
+                if match.group(2) and text[next_start] not in _CJK_OPENING_CHARS:
+                    continue
                 # with keep_white_spaces=True a sentence keeps the whitespace up to the next one
                 new_sentence_spans.append((start, next_start if self.keep_white_spaces else match.end()))
                 start = next_start

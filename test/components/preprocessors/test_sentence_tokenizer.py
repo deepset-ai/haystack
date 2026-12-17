@@ -249,6 +249,27 @@ def test_split_sentences_does_not_split_on_a_full_width_terminator_inside_quotes
     ]
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "“你来了。”“嗯，来了。”“吃饭了吗？”“还没有。”他们沉默了一会儿。",
+        "“你来了。”\n“嗯，来了。”\n“吃饭了吗？”\n“还没有。”\n他们沉默了一会儿。",
+    ],
+)
+def test_split_sentences_splits_quoted_dialogue(text: str) -> None:
+    # a closing quote that a new quote follows ends a line of dialogue, with or without whitespace in between
+    splitter = SentenceSplitter(language="en")
+
+    sentences = splitter.split_sentences(text)
+
+    assert [sentence["sentence"] for sentence in sentences] == [
+        "“你来了。”",
+        "“嗯，来了。”",
+        "“吃饭了吗？”",
+        text[text.index("“还没有。”") :],
+    ]
+
+
 def test_split_sentences_splits_on_full_width_full_stop_but_not_next_to_digits() -> None:
     text = "１．はじめに\n結果は３．５でした．次の文．"
     splitter = SentenceSplitter(language="en")
@@ -268,6 +289,18 @@ def test_split_sentences_performance() -> None:
     _ = splitter.split_sentences(text)
     end = time.time()
 
+    assert end - start < 2, f"Execution time exceeded 2 seconds: {end - start:.2f} seconds"
+
+
+def test_split_sentences_performance_on_a_run_of_full_width_terminators() -> None:
+    # a long run of terminators before a closing quote must take linear time, see test_split_sentences_performance
+    splitter = SentenceSplitter(language="en")
+    text = "他说：“" + "。" * 1_000_000 + "”"
+    start = time.time()
+    sentences = splitter.split_sentences(text)
+    end = time.time()
+
+    assert [sentence["sentence"] for sentence in sentences] == [text]
     assert end - start < 2, f"Execution time exceeded 2 seconds: {end - start:.2f} seconds"
 
 
