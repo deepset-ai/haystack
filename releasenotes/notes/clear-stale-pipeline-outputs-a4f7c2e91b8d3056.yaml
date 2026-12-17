@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    Fixed ``Pipeline.run()`` and ``Pipeline.run_async()`` retaining stale unconnected outputs from an earlier
+    iteration when a component runs again in a loop and emits only connected outputs.
