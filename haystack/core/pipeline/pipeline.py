@@ -315,8 +315,7 @@ class Pipeline(PipelineBase):
             without outgoing connections.
 
         :raises ValueError:
-            If invalid inputs are provided to the pipeline, or if `include_outputs_from` contains a name that is
-            not a component in the pipeline.
+            If invalid inputs are provided to the pipeline.
         :raises PipelineRuntimeError:
             If the Pipeline contains cycles with unsupported connections that would cause
             it to get stuck and fail running.
@@ -897,8 +896,7 @@ class Pipeline(PipelineBase):
         :return: An async iterator containing partial (and final) outputs.
 
         :raises ValueError:
-            If invalid inputs are provided to the pipeline, if `concurrency_limit` is less than 1, or if
-            `include_outputs_from` contains a name that is not a component in the pipeline.
+            If invalid inputs are provided to the pipeline, or if `concurrency_limit` is less than 1.
         :raises PipelineMaxComponentRuns:
             If a component exceeds the maximum number of allowed executions within the pipeline.
         :raises PipelineRuntimeError:
@@ -1200,8 +1198,7 @@ class Pipeline(PipelineBase):
             without outgoing connections.
 
         :raises ValueError:
-            If invalid inputs are provided to the pipeline, if `concurrency_limit` is less than 1, or if
-            `include_outputs_from` contains a name that is not a component in the pipeline.
+            If invalid inputs are provided to the pipeline, or if `concurrency_limit` is less than 1.
         :raises PipelineRuntimeError:
             If the Pipeline contains cycles with unsupported connections that would cause
             it to get stuck and fail running.
@@ -1297,8 +1294,7 @@ class Pipeline(PipelineBase):
 
         :raises ValueError:
             If `streaming_components` contains unknown component names or components that do not support streaming,
-            or if invalid inputs are provided to the pipeline, or if `concurrency_limit` is less than 1, or if
-            `include_outputs_from` contains a name that is not a component in the pipeline.
+            or if invalid inputs are provided to the pipeline, or if `concurrency_limit` is less than 1.
         :raises PipelineRuntimeError:
             Surfaced during iteration. If the Pipeline contains cycles with unsupported connections that would cause
             it to get stuck and fail running, or if a Component fails or returns output in an unsupported type.

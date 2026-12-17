@@ -1146,18 +1146,14 @@ class PipelineBase:  # noqa: PLW1641
 
     def _validate_include_outputs_from(self, include_outputs_from: set[str]) -> None:
         """
-        Validates that every component name in `include_outputs_from` exists in the Pipeline.
-
-        :param include_outputs_from:
-            Set of component names whose outputs should be included in the pipeline results.
-        :raises ValueError:
-            If `include_outputs_from` contains a name that is not a component in the pipeline.
+        Logs a warning if `include_outputs_from` contains names that are not components in the Pipeline.
         """
         unknown = sorted(set(include_outputs_from) - set(self.graph.nodes))
         if unknown:
-            names = ", ".join(f"'{name}'" for name in unknown)
-            label = "Component named" if len(unknown) == 1 else "Components named"
-            raise ValueError(f"{label} {names} in `include_outputs_from` not found in the pipeline.")
+            logger.warning(
+                "Components {names} in `include_outputs_from` were not found in the pipeline and will be ignored.",
+                names=unknown,
+            )
 
     def validate_input(self, data: dict[str, Any]) -> None:
         """
