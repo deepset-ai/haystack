@@ -662,6 +662,19 @@ class TestRunComponentInIsolation:
         assert results == [{"first": {"value": 6}}]
         assert state["pipeline_outputs"] == {"first": {"value": 6}}
 
+    async def test_clears_stale_pipeline_outputs_when_all_outputs_are_consumed(self):
+        pp = Pipeline()
+        pp.add_component("first", _Doubler())
+        pp.add_component("second", _Doubler())
+        pp.connect("first.value", "second.value")
+        state = _build_isolation_state(pp, {"first": {"value": 3}})
+        state["pipeline_outputs"]["first"] = {"stale": 99}
+
+        results = [out async for out in pp._run_component_in_isolation(component_name="first", **state)]
+
+        assert results == []
+        assert "first" not in state["pipeline_outputs"]
+
 
 class TestInFlightTaskCleanupOnError:
     @pytest.mark.asyncio
