@@ -68,13 +68,13 @@ from haystack.components.generators.chat import OpenAIChatGenerator
 from haystack.dataclasses import ChatMessage
 from haystack_integrations.components.preprocessors.presidio import PresidioTextCleaner
 
-template = [ChatMessage.from_user("Answer this question: {{query}}")]
+template = [ChatMessage.from_user("Answer this question: {{query[0]}}")]
 
 query_pipeline = Pipeline()
 query_pipeline.add_component("cleaner", PresidioTextCleaner())
 query_pipeline.add_component("prompt_builder", ChatPromptBuilder(template=template))
 query_pipeline.add_component("llm", OpenAIChatGenerator(model="gpt-6-luna"))
-query_pipeline.connect("cleaner.texts[0]", "prompt_builder.query")
+query_pipeline.connect("cleaner.texts", "prompt_builder.query")
 query_pipeline.connect("prompt_builder", "llm")
 
 query_pipeline.run(
