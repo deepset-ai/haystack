@@ -1,0 +1,4 @@
+---
+fixes:
+  - |
+    Fix ``InMemoryDocumentStore.write_documents`` raising ``TypeError`` when given a generator. The method now supports iterable document inputs.
