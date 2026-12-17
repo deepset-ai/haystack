@@ -5,7 +5,8 @@ loaders:
       "compaction/types/protocol", "human_in_the_loop/dataclasses", "human_in_the_loop/hooks",
       "human_in_the_loop/policies", "human_in_the_loop/strategies", "human_in_the_loop/user_interfaces", "structured_output/hooks",
       "tool_result_offloading/hooks", "tool_result_offloading/policies", "tool_result_offloading/stores",
-      "tool_result_offloading/types/protocol"]
+      "tool_result_offloading/types/protocol", "prompt_injection/hooks", "prompt_injection/utils",
+      "prompt_injection/types/protocol"]
 processors:
   - type: filter
     documented_only: true
@@ -14,6 +15,6 @@ renderer:
   title: Hooks
   id: hooks-api
   description: Hooks that run at points in the Agent's run loop and influence it by mutating State, including
-    built-in context compaction, tool result offloading, structured output parsing, backup answers, and
-    Human-in-the-Loop tool confirmation.
+    built-in context compaction, tool result offloading, prompt injection detection, structured output parsing,
+    backup answers, and Human-in-the-Loop tool confirmation.
   filename: hooks_api.md

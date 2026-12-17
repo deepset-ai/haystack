@@ -138,7 +138,7 @@ print(ranked_docs)
 
 `HuggingFaceTEIRanker` is most efficient in query pipelines when used after a Retriever.
 
-Below is an example of a pipeline that retrieves documents from an `InMemoryDocumentStore` based on keyword search (using `InMemoryBM25Retriever`). It then uses the `HuggingFaceTEIRanker` to rank the retrieved documents according to their similarity to the query. The pipeline uses the default settings of the Ranker.
+Below is an example of a pipeline that retrieves documents from an `InMemoryDocumentStore` based on keyword search (using `InMemoryBM25Retriever`). It then uses the `HuggingFaceTEIRanker` to rank the retrieved documents according to their similarity to the query.
 
 ```python
 from haystack import Document, Pipeline

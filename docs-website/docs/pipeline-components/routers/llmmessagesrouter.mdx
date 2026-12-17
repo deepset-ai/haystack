@@ -65,7 +65,7 @@ from haystack.dataclasses import ChatMessage
 
 chat_generator = HuggingFaceAPIChatGenerator(
     api_type="serverless_inference_api",
-    api_params={"model": "meta-llama/Llama-Guard-4-12B", "provider": "groq"},
+    api_params={"model": "meta-llama/Llama-Guard-4-12B"},
 )
 
 router = LLMMessagesRouter(
@@ -102,7 +102,7 @@ system_prompt = """Classify the given message into one of the following labels:
 Respond with the label only, no other text.
 """
 
-chat_generator = OpenAIChatGenerator(model="gpt-4.1-mini")
+chat_generator = OpenAIChatGenerator(model="gpt-6-luna")
 
 router = LLMMessagesRouter(
     chat_generator=chat_generator,
@@ -172,13 +172,13 @@ prompt_builder = ChatPromptBuilder(
 router = LLMMessagesRouter(
     chat_generator=HuggingFaceAPIChatGenerator(
         api_type="serverless_inference_api",
-        api_params={"model": "meta-llama/Llama-Guard-4-12B", "provider": "groq"},
+        api_params={"model": "meta-llama/Llama-Guard-4-12B"},
     ),
     output_names=["unsafe", "safe"],
     output_patterns=["unsafe", "safe"],
 )
 
-llm = OpenAIChatGenerator(model="gpt-4.1-mini")
+llm = OpenAIChatGenerator()
 
 pipe = Pipeline()
 pipe.add_component("retriever", retriever)

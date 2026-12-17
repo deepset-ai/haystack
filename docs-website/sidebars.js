@@ -181,6 +181,7 @@ export default {
                 'pipeline-components/agents-1/structured-output',
                 'pipeline-components/agents-1/backup-answer',
                 'pipeline-components/agents-1/presidio-pii',
+                'pipeline-components/agents-1/transformers-prompt-injection',
               ],
             },
             'pipeline-components/agents-1/state',
@@ -389,6 +390,8 @@ export default {
             'pipeline-components/embedders/vllmtextembedder',
             'pipeline-components/embedders/vllmmultivectordocumentembedder',
             'pipeline-components/embedders/vllmmultivectortextembedder',
+            'pipeline-components/embedders/vllmsparsedocumentembedder',
+            'pipeline-components/embedders/vllmsparsetextembedder',
             'pipeline-components/embedders/watsonxdocumentembedder',
             'pipeline-components/embedders/watsonxtextembedder',
             'pipeline-components/embedders/external-integrations-embedders',
@@ -403,6 +406,7 @@ export default {
           },
           items: [
             'pipeline-components/evaluators/answerexactmatchevaluator',
+            'pipeline-components/evaluators/answerf1evaluator',
             'pipeline-components/evaluators/contextrelevanceevaluator',
             'pipeline-components/evaluators/deepevalevaluator',
             'pipeline-components/evaluators/documentmapevaluator',
@@ -771,6 +775,8 @@ export default {
         'tools/toolset',
         'tools/mcptool',
         'tools/mcptoolset',
+        'tools/a2atool',
+        'tools/a2atoolset',
         'tools/searchabletoolset',
         'tools/skilltoolset',
         {

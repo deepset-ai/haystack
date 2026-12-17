@@ -87,7 +87,7 @@ indexing_pipe.add_component("doc_length_router", DocumentLengthRouter(threshold=
 indexing_pipe.add_component(
     "content_extractor",
     LLMDocumentContentExtractor(
-        chat_generator=OpenAIChatGenerator(model="gpt-4.1-mini"),
+        chat_generator=OpenAIChatGenerator(model="gpt-6-luna"),
     ),
 )
 indexing_pipe.add_component(
