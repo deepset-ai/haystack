@@ -10,6 +10,7 @@ from typing import Any
 from haystack import logging
 from haystack.core.errors import DeserializationError, SerializationError
 from haystack.core.serialization_security import (
+    _check_callable_deserializable,
     _check_module_allowed,
     _check_not_denied_builtin,
     _check_not_denied_callable,
@@ -82,10 +83,16 @@ def deserialize_callable(callable_handle: str) -> Callable:
     `Pipeline.load(..., allowed_modules=[...])`, `allow_deserialization_module(...)`, or the
     `HAYSTACK_DESERIALIZATION_ALLOWLIST` environment variable.
 
+    A callable from a module on the default allowlist (`haystack`, `haystack_integrations`,
+    `haystack_experimental`, `builtins`, `typing`, `collections`) is resolved only if it is one of the few
+    callables Haystack serializes itself, such as `print_streaming_chunk`, or the function behind a `@tool`
+    or `@hook` object. Every callable from a module you allowlist yourself is resolved.
+
     :param callable_handle: The full path of the callable_handle
     :return: The callable
     :raises DeserializationError:
-        If the module path is not on the deserialization allowlist, or if the callable cannot
+        If the module path is not on the deserialization allowlist, if the callable comes from a
+        default-allowlisted module and is not one Haystack serializes itself, or if the callable cannot
         be found.
     """
     # Import here to avoid circular imports
@@ -132,6 +139,10 @@ def deserialize_callable(callable_handle: str) -> Callable:
         if isinstance(attr_value, (classmethod, staticmethod)):
             attr_value = attr_value.__func__
 
+        # A `@tool` or `@hook` object is something its author declared an Agent may call, so the function
+        # behind it does not need to be listed as deserializable.
+        declared_tool_or_hook = isinstance(attr_value, (Tool, FunctionHook))
+
         # Handle the case where @tool decorator replaced the function with a Tool object
         if isinstance(attr_value, Tool):
             attr_value = attr_value.function or attr_value.async_function
@@ -166,6 +177,13 @@ def deserialize_callable(callable_handle: str) -> Callable:
         # lets a hostile pipeline register them as Jinja custom filters, disarm the allowlist with
         # `'*'`, and then resolve and invoke arbitrary callables such as `os.system`.
         _check_not_deserialization_internal(attr_value, callable_handle)
+
+        # The checks above refuse known-dangerous callables. That cannot cover the default-allowlisted
+        # packages, where any function or class becomes dangerous once serialized data picks its arguments
+        # and chains its result (`typing._eval_type` evaluates a string). From those packages only the
+        # callables Haystack serializes itself resolve.
+        if not declared_tool_or_hook:
+            _check_callable_deserializable(attr_value, callable_handle, declared_module=module_name)
 
         return attr_value
 

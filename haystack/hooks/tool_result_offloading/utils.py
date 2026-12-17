@@ -17,7 +17,18 @@ logger = logging.getLogger(__name__)
 # Stops a second offload from offloading the pointer text again, since the pointer is itself a tool result.
 _OFFLOADED_META_KEY = "tool_result_offloaded"
 
-# Extension used for a binary block whose MIME type is unknown or maps to no known extension.
+# Extensions an offloaded image or file can be stored under. The tool that produced the block chooses its file
+# name and MIME type, and the store root can be any directory, so an extension taken from either as-is would let a
+# tool result decide how the file is treated where it lands: Python runs every `.pth` file in `site-packages` at
+# startup. Only document, data and media formats are listed.
+_STORABLE_EXTENSIONS = frozenset(
+    {".txt", ".md", ".csv", ".tsv", ".json"}
+    | {".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".odt", ".ods", ".odp"}
+    | {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff"}
+    | {".mp3", ".wav", ".ogg", ".flac", ".m4a", ".mp4", ".webm", ".mov"}
+)
+
+# Extension used for a binary block whose file name and MIME type give no extension from `_STORABLE_EXTENSIONS`.
 _FALLBACK_EXTENSION = ".bin"
 
 
@@ -185,9 +196,13 @@ def _offload_content_block(
         label = content_block.mime_type or "file"
         filename = content_block.filename
 
-    # What the tool called the file wins over its MIME type. Only the suffix is taken.
+    # What the tool called the file wins over its MIME type. Only the suffix is taken, and only a storable one.
+    filename_extension = Path(filename).suffix.lower() if filename else None
     mime_extension = mimetypes.guess_extension(content_block.mime_type) if content_block.mime_type else None
-    extension = (Path(filename).suffix if filename else "") or mime_extension or _FALLBACK_EXTENSION
+    extension = next(
+        (candidate for candidate in (filename_extension, mime_extension) if candidate in _STORABLE_EXTENSIONS),
+        _FALLBACK_EXTENSION,
+    )
     reference = store.write(key=f"{key_prefix}{extension}", content=data)
 
     named = f" named '{filename}'" if filename else ""
