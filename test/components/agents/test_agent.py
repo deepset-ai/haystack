@@ -810,7 +810,7 @@ class TestAgentRun:
         assert run_tool_mock.call_args.kwargs["tools"] == [weather_tool]
 
     @pytest.mark.parametrize("pass_tools_at", ["init", "run"])
-    def test_run_warns_when_inputs_from_state_key_missing_from_state_schema(self, pass_tools_at):
+    def test_run_raises_when_inputs_from_state_key_missing_from_state_schema(self, pass_tools_at):
         tool = Tool(
             name="recall",
             description="Recall memories for a user.",
@@ -818,19 +818,15 @@ class TestAgentRun:
             function=lambda user_id=None, session_id=None: user_id,
             inputs_from_state={"user_id": "user_id", "session_id": "session_id"},
         )
-        # Only `session_id` is declared, so only `user_id` should warn
+        # Only `session_id` is declared, so `user_id` should raise
         agent = Agent(
             chat_generator=MockChatGenerator("Hello"),
             tools=[tool] if pass_tools_at == "init" else [],
             state_schema={"session_id": {"type": str}},
         )
 
-        with pytest.warns(FutureWarning) as record:
+        with pytest.raises(ValueError, match=r"`state_schema`: 'user_id' \(tool 'recall'\)\."):
             agent.run([ChatMessage.from_user("Hi")], tools=[tool] if pass_tools_at == "run" else None)
-
-        messages = [str(w.message) for w in record if issubclass(w.category, FutureWarning)]
-        assert len(messages) == 1
-        assert "Tool 'recall' reads state key 'user_id' through `inputs_from_state`" in messages[0]
 
     @pytest.mark.parametrize("state_inputs", [{}, {"top_k": None}, {"top_k": 0}], ids=["omitted", "none", "zero"])
     def test_run_in_pipeline_returns_state_input_only_when_provided(self, state_inputs):

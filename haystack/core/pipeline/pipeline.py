@@ -382,6 +382,11 @@ class Pipeline(PipelineBase):
             ordered_component_names = pipeline_snapshot.ordered_component_names
             data = _deserialize_value_with_schema(pipeline_snapshot.original_input_data)
 
+            # Resuming skips `validate_input`, which is where a list socket that was also given a value from `data`
+            # becomes lazy variadic. Apply the same change here so the snapshot's restored inputs are collected
+            # together with the outputs of their connected senders.
+            self._make_connected_list_sockets_auto_variadic(data)
+
             if pipeline_snapshot.pipeline_state.inputs_format == INTERNAL_INPUTS_FORMAT:
                 inputs = _deserialize_value_with_schema(pipeline_snapshot.pipeline_state.inputs)
             else:

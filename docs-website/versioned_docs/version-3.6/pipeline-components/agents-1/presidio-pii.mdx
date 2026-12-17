@@ -1,0 +1,124 @@
+---
+title: "PII Detection"
+id: presidio-pii
+slug: "/presidio-pii"
+description: "Use PresidioPIIHook to redact, block, or stop on personally identifiable information in an Agent's messages, powered by Microsoft Presidio."
+---
+
+# PII Detection
+
+`PresidioPIIHook` checks an Agent's messages for personally identifiable information (PII), such as names, email addresses, and credit card numbers, and redacts it before it reaches the LLM provider. It can also block a message entirely or stop the run, depending on the type of PII it finds.
+
+<div className="key-value-table">
+
+|  |  |
+| --- | --- |
+| **Configured on**       | The [`Agent`](./agent.mdx) component, as a `PresidioPIIHook` registered under the `before_llm` and `after_run` [hook points](./hooks.mdx) |
+| **Key classes**         | `PresidioPIIHook` |
+| **Import path**         | `haystack_integrations.hooks.presidio` |
+| **API reference**       | [Presidio](/reference/integrations-presidio) |
+| **GitHub link**         | https://github.com/deepset-ai/haystack-core-integrations/tree/main/integrations/presidio |
+| **Package name**        | `presidio-haystack` |
+
+</div>
+
+## Overview
+
+[Microsoft Presidio](https://data-privacy-stack.github.io/presidio/) is an open-source framework for PII detection and anonymization. `PresidioPIIHook` runs it inside the Agent's run loop, so it checks every message the Agent handles: the user's input, tool results, and the model's replies.
+
+Each time it runs, the hook checks the messages it hasn't checked yet: user and assistant text and tool results. It skips system messages, system reminders, tool-call arguments, reasoning, images, and files. Every message is checked once, even when you register the hook at several hook points.
+
+Every entity type the hook finds maps to an action, and a message gets the strictest action among its entities:
+
+- `"redact"` (default): Each entity is replaced with a placeholder such as `<PERSON>`.
+- `"block"`: The message's text is replaced with `block_message`, followed by a note telling the model which entity types were found and not to ask for or repeat them. The Agent's final reply gets `block_message` alone, since it goes to the user.
+- `"stop"`: The message is redacted and the run stops before the next LLM call, with `exit_reason` set to `"pii_detected"`.
+
+The hook rewrites messages in place and never adds messages to the conversation.
+
+## Where to register it
+
+Register the same hook instance under two hook points:
+
+- `before_llm`, so PII never reaches the LLM provider.
+- `after_run`, so the final reply, and a tool result returned when the Agent stops on a tool exit condition, are checked too. No `before_llm` hook runs after the last LLM call.
+
+Hooks at the same hook point run in list order, and any hook listed before `PresidioPIIHook` sees the unredacted messages. List it first, for example ahead of a [`CompactionHook`](./compaction.mdx) that summarizes the conversation with an LLM. If you use [`ToolResultOffloadHook`](./tool-result-offloading.mdx), also register `PresidioPIIHook` first under `after_tool`, so PII doesn't end up in the offload store:
+
+```python
+hooks = {
+    "after_tool": [pii_hook, offload_hook],
+    "before_llm": [pii_hook, compaction_hook],
+    "after_run": [pii_hook],
+}
+```
+
+## Configuration
+
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `language` | `"en"` | ISO 639-1 language code for PII detection. The spaCy model is loaded automatically for supported languages. See [Presidio supported languages](https://data-privacy-stack.github.io/presidio/analyzer/languages/). |
+| `entities` | `None` | PII entity types to detect, for example `["PERSON", "PHONE_NUMBER"]`. If `None`, all types Presidio supports for `language` are detected. See [supported entities](https://data-privacy-stack.github.io/presidio/supported_entities/). |
+| `score_threshold` | `0.35` | Minimum confidence score (0–1) for a detected entity to count. |
+| `entity_score_thresholds` | `None` | Per-entity-type thresholds that override `score_threshold`, for example `{"PERSON": 0.6}` to ignore low-confidence name matches. |
+| `entity_actions` | `None` | Per-entity-type actions, one of `"redact"`, `"block"`, or `"stop"`, for example `{"CREDIT_CARD": "block"}`. Entity types not listed are redacted. |
+| `on_error` | `"block"` | What to do with a message when Presidio fails to check it: `"block"` replaces it with `block_message` and a note for the model, `"stop"` also stops the run, and `"pass"` leaves it unchanged, which can let PII through. |
+| `block_message` | `"[This message was removed because it contained sensitive information.]"` | The text that replaces the text of a blocked message. Except in the Agent's final reply, a note for the model follows it. |
+| `models` | `None` | Advanced override: spaCy model configurations, for example `[{"lang_code": "fr", "model_name": "fr_core_news_md"}]`. If `None`, the model is selected based on `language`. |
+
+The hook loads the spaCy model when the Agent warms up. A typo in an entity type in `entities`, `entity_score_thresholds`, or `entity_actions` raises a `ValueError` at that point.
+
+## Usage
+
+Install the `presidio-haystack` package:
+
+```bash
+pip install presidio-haystack
+```
+
+This example redacts names and locations, blocks messages with a credit card number, and stops the run on an IBAN:
+
+```python
+from haystack.components.agents import Agent
+from haystack.components.generators.chat import OpenAIResponsesChatGenerator
+from haystack.dataclasses import ChatMessage
+from haystack_integrations.hooks.presidio import PresidioPIIHook
+
+pii_hook = PresidioPIIHook(
+    entity_score_thresholds={"PERSON": 0.6},
+    entity_actions={"CREDIT_CARD": "block", "IBAN_CODE": "stop"},
+)
+agent = Agent(
+    chat_generator=OpenAIResponsesChatGenerator(model="gpt-5.4-nano"),
+    hooks={"before_llm": [pii_hook], "after_run": [pii_hook]},
+)
+
+result = agent.run(messages=[ChatMessage.from_user("Hi, I'm John Smith from Berlin.")])
+print(result["messages"][0].text)
+# >> Hi, I'm <PERSON> from <LOCATION>.
+```
+
+This example requires the `OPENAI_API_KEY` environment variable.
+
+When a message triggers `"stop"`, check the exit reason:
+
+```python
+result = agent.run(
+    messages=[ChatMessage.from_user("Send the refund to DE89370400440532013000.")]
+)
+print(result["exit_reason"])
+# >> pii_detected
+```
+
+## Tracing
+
+Each time the hook runs, it records its decision on its tracing span under `haystack.agent.hook.pii.*`: how many messages it checked, whether it found anything, the action it took, the count of each entity type, and whether Presidio failed. The checked and rewritten texts are recorded as content tags, so they're only emitted when content tracing is on.
+
+:::warning
+With content tracing on, traces contain raw PII: the hook's input tag holds the original text, and the Agent's own spans record messages before any hook redacts them.
+:::
+
+## Limitations
+
+- When the Agent or its chat generator has a `streaming_callback`, the reply streams to the user before any hook runs, so the hook can't remove PII from the reply in that mode.
+- The model only sees placeholders, so the tool-call arguments it writes contain placeholders too. A tool that needs the real value, such as an email address to send to, receives `<EMAIL_ADDRESS>`.

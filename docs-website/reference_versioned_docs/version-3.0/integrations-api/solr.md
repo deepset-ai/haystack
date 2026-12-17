@@ -175,7 +175,7 @@ Usage example:
 
 ```python
 from haystack import Pipeline
-from haystack.components.embedders import SentenceTransformersTextEmbedder
+from haystack_integrations.components.embedders.sentence_transformers import SentenceTransformersTextEmbedder
 from haystack_integrations.document_stores.solr import SolrDocumentStore
 from haystack_integrations.components.retrievers.solr import SolrEmbeddingRetriever
 
@@ -327,7 +327,7 @@ and fuses the two result lists with a `DocumentJoiner`.
 Usage example:
 
 ```python
-from haystack.components.embedders import SentenceTransformersTextEmbedder
+from haystack_integrations.components.embedders.sentence_transformers import SentenceTransformersTextEmbedder
 from haystack_integrations.document_stores.solr import SolrDocumentStore
 from haystack_integrations.components.retrievers.solr import SolrHybridRetriever
 
@@ -482,8 +482,8 @@ keys become Solr field names and must therefore consist of letters, digits and u
 Two things Solr cannot do:
 
 - `Document.sparse_embedding` is ignored, with a warning, because Solr has no sparse vector field.
-- Comparing `content` with `==` is a phrase match against an analysed field rather than exact
-  string equality. Filter on a metadata field when exact matching matters.
+- Filters on `content` with `==`, `!=`, `in` and `not in` are a phrase match against an analysed field
+  rather than exact string equality. Filter on a metadata field when exact matching matters.
 
 #### __init__
 
@@ -501,6 +501,7 @@ __init__(
     manage_schema: bool = True,
     config_set: str = "_default",
     vector_field_type_params: dict[str, Any] | None = None,
+    content_field_type: str = "text_general",
     auth: tuple[Secret, Secret] | tuple[str, str] | None = (
         Secret.from_env_var("SOLR_USERNAME", strict=False),
         Secret.from_env_var("SOLR_PASSWORD", strict=False),
@@ -539,6 +540,11 @@ Create a new `SolrDocumentStore`.
 - **vector_field_type_params** (<code>dict\[str, Any\] | None</code>) – extra attributes for the vector field type, for example
   `{"hnswM": 32}` on Solr 10 or `{"hnswMaxConnections": 32}` on Solr 9. Left unset by default
   because Solr 10 renamed these attributes without a compatibility shim.
+- **content_field_type** (<code>str</code>) – Solr field type used when `manage_schema` creates the `content` field.
+  Choose a language-specific type such as `text_it`, `text_fr` or `text_de`, all defined in Solr's
+  `_default` configset, to get stemming and elision handling in BM25 retrieval. The type must
+  already exist in the core's schema. An existing `content` field keeps its type: changing it
+  requires a new core and reindexing.
 - **auth** (<code>tuple\[Secret, Secret\] | tuple\[str, str\] | None</code>) – username and password for basic authentication. Reads the `SOLR_USERNAME` and
   `SOLR_PASSWORD` environment variables by default. Pass `None` to disable authentication.
 - **verify_certs** (<code>bool</code>) – whether to verify TLS certificates.
@@ -629,6 +635,7 @@ Returns how many documents match the given filters.
 **Parameters:**
 
 - **filters** (<code>dict\[str, Any\]</code>) – the filters to apply.
+  For filter syntax, see [Haystack metadata filtering](https://docs.haystack.deepset.ai/docs/metadata-filtering).
 
 **Returns:**
 
@@ -645,6 +652,7 @@ Returns how many documents match the given filters.
 **Parameters:**
 
 - **filters** (<code>dict\[str, Any\]</code>) – the filters to apply.
+  For filter syntax, see [Haystack metadata filtering](https://docs.haystack.deepset.ai/docs/metadata-filtering).
 
 **Returns:**
 
@@ -669,7 +677,11 @@ All Haystack operators are supported: `==`, `!=`, `>`, `>=`, `<`, `<=`, `in`, `n
   nobody meant.
 - Because the value's Python type selects the Solr field, `{"field": "meta.page", "value": 100}`
   and `{"field": "meta.page", "value": "100"}` match different documents.
-- `==` on `content` is a phrase match against an analysed field, not exact equality.
+- `==`, `!=`, `in` and `not in` on `content` don't test exact equality: they match documents whose
+  content contains the value as a phrase, that is, the same words in the same order and next to each
+  other, ignoring case and punctuation. For example, `==` with the value `"Foo Document"` matches a
+  document with the content `"A foo document."`, and `!=` excludes it. Filters on `content` are useful to
+  select documents containing a phrase; for relevance-ranked text search, use a retriever.
 
 **Parameters:**
 
@@ -696,6 +708,7 @@ See `filter_documents` for the supported operators and their caveats.
 **Parameters:**
 
 - **filters** (<code>dict\[str, Any\] | None</code>) – the filters to apply to the document list.
+  For filter syntax, see [Haystack metadata filtering](https://docs.haystack.deepset.ai/docs/metadata-filtering).
 
 **Returns:**
 
@@ -813,6 +826,9 @@ Deletes all documents matching the given filters.
 **Parameters:**
 
 - **filters** (<code>dict\[str, Any\]</code>) – the filters selecting the documents to delete.
+  For filter syntax, see [Haystack metadata filtering](https://docs.haystack.deepset.ai/docs/metadata-filtering).
+  Filters on `content` match the value as a phrase, not exact equality, so they also select documents
+  whose content contains the value within longer text. See `filter_documents` for details.
 
 **Returns:**
 
@@ -831,6 +847,9 @@ Deletes all documents matching the given filters.
 **Parameters:**
 
 - **filters** (<code>dict\[str, Any\]</code>) – the filters selecting the documents to delete.
+  For filter syntax, see [Haystack metadata filtering](https://docs.haystack.deepset.ai/docs/metadata-filtering).
+  Filters on `content` match the value as a phrase, not exact equality, so they also select documents
+  whose content contains the value within longer text. See `filter_documents` for details.
 
 **Returns:**
 
@@ -853,6 +872,9 @@ field whenever a metadata value changes Python type, since the type is part of t
 **Parameters:**
 
 - **filters** (<code>dict\[str, Any\]</code>) – the filters selecting the documents to update.
+  For filter syntax, see [Haystack metadata filtering](https://docs.haystack.deepset.ai/docs/metadata-filtering).
+  Filters on `content` match the value as a phrase, not exact equality, so they also select documents
+  whose content contains the value within longer text. See `filter_documents` for details.
 - **meta** (<code>dict\[str, Any\]</code>) – the metadata to merge into each matching document.
 
 **Returns:**
@@ -870,6 +892,9 @@ Merges `meta` into the metadata of every document matching `filters`.
 **Parameters:**
 
 - **filters** (<code>dict\[str, Any\]</code>) – the filters selecting the documents to update.
+  For filter syntax, see [Haystack metadata filtering](https://docs.haystack.deepset.ai/docs/metadata-filtering).
+  Filters on `content` match the value as a phrase, not exact equality, so they also select documents
+  whose content contains the value within longer text. See `filter_documents` for details.
 - **meta** (<code>dict\[str, Any\]</code>) – the metadata to merge into each matching document.
 
 **Returns:**
@@ -913,6 +938,7 @@ Counts the distinct values of each given metadata field among documents matching
 **Parameters:**
 
 - **filters** (<code>dict\[str, Any\]</code>) – the filters restricting which documents are considered.
+  For filter syntax, see [Haystack metadata filtering](https://docs.haystack.deepset.ai/docs/metadata-filtering).
 - **metadata_fields** (<code>list\[str\]</code>) – the metadata fields to count distinct values for.
 
 **Returns:**
@@ -932,6 +958,7 @@ Counts the distinct values of each given metadata field among documents matching
 **Parameters:**
 
 - **filters** (<code>dict\[str, Any\]</code>) – the filters restricting which documents are considered.
+  For filter syntax, see [Haystack metadata filtering](https://docs.haystack.deepset.ai/docs/metadata-filtering).
 - **metadata_fields** (<code>list\[str\]</code>) – the metadata fields to count distinct values for.
 
 **Returns:**
@@ -1226,7 +1253,8 @@ schema_payload(
     existing_field_types: set[str],
     existing_fields: set[str],
     existing_dynamic_fields: set[str],
-    vector_field_type_params: dict[str, Any] | None = None
+    vector_field_type_params: dict[str, Any] | None = None,
+    content_field_type: str = "text_general"
 ) -> dict[str, Any]
 ```
 
@@ -1242,6 +1270,8 @@ Build an idempotent Schema API payload creating only what the core is missing.
 - **vector_field_type_params** (<code>dict\[str, Any\] | None</code>) – extra attributes for the vector field type, for example
   `{"hnswM": 32}` on Solr 10 or `{"hnswMaxConnections": 32}` on Solr 9. Left unset by default so
   that one payload is valid on both major versions, which renamed these attributes.
+- **content_field_type** (<code>str</code>) – Solr field type of the `content` field, for example `text_it` for
+  Italian stemming and elision. Must already be defined in the core's schema.
 
 **Returns:**
 

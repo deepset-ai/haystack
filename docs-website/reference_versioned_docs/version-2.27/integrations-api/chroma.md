@@ -311,11 +311,13 @@ embedding function passing a string.
 - **host** (<code>str | None</code>) – The host address for the remote Chroma HTTP client connection. Cannot be used with `persist_path`.
 - **port** (<code>int | None</code>) – The port number for the remote Chroma HTTP client connection. Cannot be used with `persist_path`.
 - **distance_function** (<code>Literal['l2', 'cosine', 'ip']</code>) – The distance metric for the embedding space.
-- `"l2"` computes the Euclidean (straight-line) distance between vectors,
-  where smaller scores indicate more similarity.
-- `"cosine"` computes the cosine similarity between vectors,
-  with higher scores indicating greater similarity.
-- `"ip"` stands for inner product, where higher scores indicate greater similarity between vectors.
+  Chroma returns a distance for each match, which is converted into a score where a higher score means
+  a closer match. If the collection already exists, its own distance metric decides the scores.
+- `"l2"` computes the squared Euclidean distance `d` between vectors, and the score is `1 / (1 + d)`,
+  in the range (0, 1\].
+- `"cosine"` computes the cosine distance between vectors, and the score is the cosine similarity,
+  between -1 and 1.
+- `"ip"` stands for inner product, and the score is the inner product of the vectors.
   **Note**: `distance_function` can only be set during the creation of a collection.
   To change the distance metric of an existing collection, consider cloning the collection.
 - **metadata** (<code>dict | None</code>) – a dictionary of chromadb collection parameters passed directly to chromadb's client
@@ -618,7 +620,7 @@ Search the documents in the store using the provided text queries.
 
 **Returns:**
 
-- <code>list\[list\[Document\]\]</code> – matching documents for each query.
+- <code>list\[list\[Document\]\]</code> – matching documents for each query, where a higher score means a closer match.
 
 #### search_async
 
@@ -640,7 +642,7 @@ Asynchronous methods are only supported for HTTP connections.
 
 **Returns:**
 
-- <code>list\[list\[Document\]\]</code> – matching documents for each query.
+- <code>list\[list\[Document\]\]</code> – matching documents for each query, where a higher score means a closer match.
 
 #### search_embeddings
 
@@ -662,7 +664,8 @@ Perform vector search on the stored document, pass the embeddings of the queries
 
 **Returns:**
 
-- <code>list\[list\[Document\]\]</code> – a list of lists of documents that match the given filters.
+- <code>list\[list\[Document\]\]</code> – a list of lists of documents that match the given filters, where a higher score means a closer
+  match.
 
 #### search_embeddings_async
 
@@ -686,7 +689,8 @@ Asynchronous methods are only supported for HTTP connections.
 
 **Returns:**
 
-- <code>list\[list\[Document\]\]</code> – a list of lists of documents that match the given filters.
+- <code>list\[list\[Document\]\]</code> – a list of lists of documents that match the given filters, where a higher score means a closer
+  match.
 
 #### count_documents_by_filter
 
