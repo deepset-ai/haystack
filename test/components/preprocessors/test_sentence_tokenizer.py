@@ -133,6 +133,16 @@ def test_quote_spans_regex():
     assert len(matches7) == 1
     assert matches7[0].group() == "'fine.'"
 
+    # word characters include digits and accented letters, so a possessive after either is not a
+    # quote mark either ("90's", "café's" -- review feedback on the first version of this fix)
+    text8 = "In the 90's it was fine. Then it wasn't."
+    matches8 = list(QUOTE_SPANS_RE.finditer(text8))
+    assert len(matches8) == 0
+
+    text9 = "The café's menu is short. The chef's isn't."
+    matches9 = list(QUOTE_SPANS_RE.finditer(text9))
+    assert len(matches9) == 0
+
 
 def test_split_sentences_splits_across_contractions() -> None:
     # contractions and possessives must not be treated as quote spans that join sentences
@@ -146,6 +156,21 @@ def test_split_sentences_splits_across_contractions() -> None:
         "We left early.",
         "It's late now.",
         "They didn't come.",
+    ]
+
+
+def test_split_sentences_splits_across_digit_and_accented_possessives() -> None:
+    # end-to-end: a possessive after a digit or an accented letter must not join the sentences
+    # around it into one chunk
+    splitter = SentenceSplitter(language="en")
+
+    sentences = splitter.split_sentences("In the 90's it was fine. Then it wasn't.")
+    assert [sentence["sentence"].rstrip() for sentence in sentences] == ["In the 90's it was fine.", "Then it wasn't."]
+
+    sentences = splitter.split_sentences("The café's menu is short. The chef's isn't.")
+    assert [sentence["sentence"].rstrip() for sentence in sentences] == [
+        "The café's menu is short.",
+        "The chef's isn't.",
     ]
 
 
