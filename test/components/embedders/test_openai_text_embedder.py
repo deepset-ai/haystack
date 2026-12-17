@@ -26,14 +26,12 @@ class TestOpenAITextEmbedder:
         assert embedder.organization is None
         assert embedder.prefix == ""
         assert embedder.suffix == ""
-        assert embedder.timeout is None
-        assert embedder.max_retries is None
+        assert embedder.timeout == 30.0
+        assert embedder.max_retries == 5
         assert embedder.client is None
         assert embedder.async_client is None
 
-    def test_init_with_parameters(self, monkeypatch):
-        monkeypatch.setenv("OPENAI_TIMEOUT", "100")
-        monkeypatch.setenv("OPENAI_MAX_RETRIES", "10")
+    def test_init_with_parameters(self):
         embedder = OpenAITextEmbedder(
             api_key=Secret.from_token("fake-api-key"),
             model="model",
@@ -55,28 +53,6 @@ class TestOpenAITextEmbedder:
         assert embedder.client is None
         assert embedder.async_client is None
 
-    def test_init_with_parameters_and_env_vars(self, monkeypatch):
-        monkeypatch.setenv("OPENAI_TIMEOUT", "100")
-        monkeypatch.setenv("OPENAI_MAX_RETRIES", "10")
-        embedder = OpenAITextEmbedder(
-            api_key=Secret.from_token("fake-api-key"),
-            model="model",
-            api_base_url="https://my-custom-base-url.com",
-            organization="fake-organization",
-            prefix="prefix",
-            suffix="suffix",
-        )
-        assert embedder.api_key.resolve_value() == "fake-api-key"
-        assert embedder.model == "model"
-        assert embedder.api_base_url == "https://my-custom-base-url.com"
-        assert embedder.organization == "fake-organization"
-        assert embedder.prefix == "prefix"
-        assert embedder.suffix == "suffix"
-        assert embedder.timeout is None
-        assert embedder.max_retries is None
-        assert embedder.client is None
-        assert embedder.async_client is None
-
     def test_to_dict(self, monkeypatch):
         monkeypatch.setenv("OPENAI_API_KEY", "fake-api-key")
         component = OpenAITextEmbedder()
@@ -92,8 +68,8 @@ class TestOpenAITextEmbedder:
                 "http_client_kwargs": None,
                 "prefix": "",
                 "suffix": "",
-                "timeout": None,
-                "max_retries": None,
+                "timeout": 30.0,
+                "max_retries": 5,
             },
         }
 
@@ -252,15 +228,6 @@ class TestComponentLifecycle:
         assert embedder.client is not None
         assert embedder.client.max_retries == 1
         assert embedder.client.timeout == 40.0
-
-    def test_warm_up_uses_timeout_and_max_retries_from_env_vars(self, monkeypatch):
-        monkeypatch.setenv("OPENAI_TIMEOUT", "100")
-        monkeypatch.setenv("OPENAI_MAX_RETRIES", "10")
-        embedder = OpenAITextEmbedder(api_key=Secret.from_token("fake-api-key"))
-        embedder.warm_up()
-        assert embedder.client is not None
-        assert embedder.client.max_retries == 10
-        assert embedder.client.timeout == 100.0
 
     def test_key_resolved_at_warm_up_not_init(self, monkeypatch):
         monkeypatch.delenv("OPENAI_API_KEY", raising=False)

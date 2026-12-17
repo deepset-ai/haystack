@@ -146,9 +146,7 @@ class TestLifecycle:
 
     @pytest.mark.asyncio
     @patch("haystack.components.routers.openai_decisions_image_router.AsyncOpenAI")
-    async def test_warm_up_async(self, mock_client, monkeypatch):
-        monkeypatch.delenv("OPENAI_TIMEOUT", raising=False)
-        monkeypatch.delenv("OPENAI_MAX_RETRIES", raising=False)
+    async def test_warm_up_async(self, mock_client):
         router = OpenAIDecisionsImageRouter(labels=_LABELS)
         mock_client.assert_not_called()
         await router.warm_up_async()

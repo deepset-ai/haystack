@@ -1,0 +1,10 @@
+---
+upgrade:
+  - |
+    Haystack's OpenAI and Azure OpenAI components no longer read the ``OPENAI_TIMEOUT`` and ``OPENAI_MAX_RETRIES``
+    environment variables, deprecated in Haystack 3.6.
+
+    If you relied on the environment variables, pass the values to the component constructor instead.
+
+    ``timeout`` now defaults to ``30.0`` seconds and ``max_retries`` to ``5``. Passing ``None`` also uses these values,
+    so pipelines serialized with ``timeout: null`` or ``max_retries: null`` keep loading and working as before.
