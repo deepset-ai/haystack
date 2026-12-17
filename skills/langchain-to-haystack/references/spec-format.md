@@ -95,6 +95,7 @@ The folder `spec-examples/` has complete specs:
 - [`plain-language-editor.md`](spec-examples/plain-language-editor.md): the smallest spec that is valid.
 - [`it-helpdesk-agent.md`](spec-examples/it-helpdesk-agent.md): every section, and one entry of every type.
 - [`deep-research-agent.md`](spec-examples/deep-research-agent.md) and [`deep-research-researcher.md`](spec-examples/deep-research-researcher.md): an agent and its sub-agent, written from existing code, with a label on every statement.
+- [`ticket-triage.md`](spec-examples/ticket-triage.md): a workflow with execution logic.
 
 ## The three types
 
