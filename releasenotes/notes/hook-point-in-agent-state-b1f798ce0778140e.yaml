@@ -1,0 +1,23 @@
+---
+features:
+  - |
+    The ``Agent`` now writes the hook point currently running (for example ``"before_llm"`` or ``"after_tool"``)
+    to the ``hook_point`` key of its ``State`` before running that point's hooks. A hook registered under several
+    hook points can read it to behave differently at each one:
+
+    .. code:: python
+
+        from haystack.components.agents.state import State
+        from haystack.hooks import hook
+
+        @hook
+        def remind(state: State) -> None:
+            # Skip the reminder after tools run, where it could become the Agent's last message.
+            if state.get("hook_point") == "after_tool":
+                return
+            ...
+upgrade:
+  - |
+    ``hook_point`` is now a reserved ``Agent`` state key. If your ``state_schema`` defines a ``hook_point`` key,
+    the ``Agent`` raises a ``ValueError`` at construction. Rename the key in your ``state_schema`` and in the tools
+    and hooks that read it.

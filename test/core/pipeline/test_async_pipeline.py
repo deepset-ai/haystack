@@ -17,7 +17,7 @@ from haystack.components.retrievers.in_memory import InMemoryBM25Retriever, InMe
 from haystack.components.routers import ConditionalRouter
 from haystack.components.routers.conditional_router import Route
 from haystack.core.component.types import Variadic
-from haystack.core.errors import PipelineRuntimeError
+from haystack.core.errors import PipelineMaxComponentRuns, PipelineRuntimeError
 from haystack.document_stores.in_memory import InMemoryDocumentStore
 
 _test_context_var: contextvars.ContextVar[str] = contextvars.ContextVar("_test_context_var", default="unset")
@@ -513,6 +513,36 @@ class _Doubler:
     @component.output_types(value=int)
     def run(self, value: int) -> dict[str, int]:
         return {"value": value * 2}
+
+
+@pytest.mark.parametrize(
+    "worker_name", ["a_worker", "z_worker"], ids=["worker-checked-first", "worker-batched-after-sink"]
+)
+@pytest.mark.asyncio
+async def test_run_async_enforces_run_limit_for_each_ready_component(worker_name):
+    @component
+    class Worker:
+        def __init__(self):
+            self.calls = 0
+
+        @component.output_types(value=int)
+        def run(self, seed: int, feedback: int = 0) -> dict[str, int]:
+            self.calls += 1
+            return {"value": seed} if feedback == 0 else {}
+
+    worker = Worker()
+    pipeline = Pipeline(max_runs_per_component=1)
+    pipeline.add_component(worker_name, worker)
+    pipeline.add_component("router", _Doubler())
+    pipeline.add_component("sink", _Doubler())
+    pipeline.connect(f"{worker_name}.value", "router.value")
+    # The router makes both components ready in the same batch.
+    pipeline.connect("router.value", f"{worker_name}.feedback")
+    pipeline.connect("router.value", "sink.value")
+
+    with pytest.raises(PipelineMaxComponentRuns, match=f"Maximum run count 1 reached for component '{worker_name}'"):
+        await pipeline.run_async({worker_name: {"seed": 1}})
+    assert worker.calls == 1
 
 
 def _build_isolation_state(pipeline: Pipeline, data: dict) -> dict:

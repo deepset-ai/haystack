@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    ``PythonCodeSplitter`` no longer emits empty chunks or wrong ``start_line`` values when top-level statements share
+    a line (for example ``x = 1; y = 2``).

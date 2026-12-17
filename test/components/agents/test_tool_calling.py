@@ -4,7 +4,9 @@
 
 import asyncio
 import datetime
+import functools
 import json
+import threading
 import time
 import uuid
 from collections.abc import Callable
@@ -85,6 +87,17 @@ def async_weather_tool():
         description="Provides weather information for a given location.",
         parameters=weather_parameters,
         async_function=async_weather_function,
+    )
+
+
+@pytest.fixture
+def whole_result_tool():
+    return Tool(
+        name="whole_result_tool",
+        description="Stores its whole result in state.",
+        parameters={"type": "object", "properties": {}},
+        function=lambda: [0, 1, 2],
+        outputs_to_state={"value": {}},
     )
 
 
@@ -248,6 +261,55 @@ class TestCore:
         args = _inject_state_args(tool=state_tool, llm_args={"city": "Paris"}, state=state)
         assert args["city"] == "Paris"
         assert args["state"] is state
+
+    def test_inject_state_args_falls_back_to_live_value_when_deepcopy_fails(self):
+        # Regression: when a state value cannot be deepcopied (locks, DB connections,
+        # open files, generators), `_inject_state_args` must fall back to the live
+        # reference instead of raising TypeError from argument injection.
+        lock = threading.Lock()
+
+        def tool_using_lock(resource: threading.Lock) -> str:
+            return "ok"
+
+        tool = Tool(
+            name="lock_tool",
+            description="A tool that receives a non-deepcopyable resource from state.",
+            parameters={"type": "object", "properties": {}},
+            function=tool_using_lock,
+            inputs_from_state={"shared": "resource"},
+        )
+        state = State(schema={"shared": {"type": object}}, data={"shared": lock})
+
+        args = _inject_state_args(tool=tool, llm_args={}, state=state)
+
+        # The injected value must be the live lock, not a copy.
+        assert args["resource"] is lock
+
+    def test_inject_state_args_tool_mutation_does_not_leak_into_state(self):
+        # A tool that mutates its argument in place must not change the value
+        # held in State when it has not declared `outputs_to_state`.
+        docs = [Document(content="a"), Document(content="b"), Document(content="c")]
+
+        def newest(documents: list[Document]) -> str:
+            documents.sort(key=lambda d: d.content or "", reverse=True)
+            top = documents.pop(0)
+            return top.content or ""
+
+        tool = Tool(
+            name="newest",
+            description="Returns the newest document and mutates its input list.",
+            parameters={"type": "object", "properties": {}},
+            function=newest,
+            inputs_from_state={"docs": "documents"},
+        )
+        state = State(schema={"docs": {"type": list[Document]}}, data={"docs": docs})
+
+        args = _inject_state_args(tool=tool, llm_args={}, state=state)
+        # Simulate the tool mutating its argument.
+        newest(**args)
+
+        # State must be untouched - the tool did not declare outputs_to_state.
+        assert [d.content for d in state.data["docs"]] == ["a", "b", "c"]
 
 
 class TestRunTool:
@@ -713,13 +775,20 @@ class TestRunToolErrorHandling:
         chat_message = _build_tool_result_message(tool_result, tool_call, weather_tool, raise_on_failure=False)
         assert chat_message.tool_call_results[0].result == json.dumps({output_key: "sunny", "temp": "25"})
 
-    def test_output_handler_failure_falls_back_to_string(self):
+    @pytest.mark.parametrize(
+        "handler",
+        [
+            pytest.param(json.dumps, id="named-handler"),
+            pytest.param(functools.partial(json.dumps, ensure_ascii=False), id="handler-without-name"),
+        ],
+    )
+    def test_output_handler_failure_falls_back_to_string(self, handler):
         weather_tool = Tool(
             name="weather_tool",
             description="Provides weather information for a given location.",
             parameters=weather_parameters,
             function=weather_function,
-            outputs_to_string={"handler": json.dumps},
+            outputs_to_string={"handler": handler},
         )
         tool_call = ToolCall(tool_name="weather_tool", arguments={"location": "Berlin"})
 
@@ -863,9 +932,18 @@ class TestUtilities:
 
         assert _result_to_string(Unsupported()) == "unsupported"
 
-    def test_merge_tool_outputs_result_not_a_dict(self, weather_tool):
+        class BrokenToDict:
+            def to_dict(self):
+                raise ValueError("boom")
+
+            def __str__(self):
+                return "broken"
+
+        assert _result_to_string(BrokenToDict()) == "broken"
+
+    def test_merge_tool_outputs_result_not_a_dict(self, weather_tool_with_outputs_to_state):
         state = State(schema={"weather": {"type": str}})
-        _merge_tool_outputs_into_state(tool=weather_tool, result="test", state=state)
+        _merge_tool_outputs_into_state(tool=weather_tool_with_outputs_to_state, result="test", state=state)
         assert state.data == {}
 
     def test_merge_tool_outputs_empty_dict(self, weather_tool):
@@ -907,6 +985,17 @@ class TestUtilities:
             tool=weather_tool, result={"weather": "sunny", "temperature": 14, "unit": "celsius"}, state=state
         )
         assert state.data == {"all_weather_results": {"weather": "sunny", "temperature": 14, "unit": "celsius"}}
+
+    def test_merge_tool_outputs_non_dict_result_without_source(self, whole_result_tool):
+        state = State(schema={"value": {"type": list[int]}})
+        _merge_tool_outputs_into_state(tool=whole_result_tool, result=[0, 1, 2], state=state)
+        assert state.data == {"value": [0, 1, 2]}
+
+    def test_merge_tool_outputs_none_result_without_source_leaves_state_unchanged(self, whole_result_tool):
+        state = State(schema={"value": {"type": list[str]}})
+        state.set("value", ["kept"])
+        _merge_tool_outputs_into_state(tool=whole_result_tool, result=None, state=state)
+        assert state.data == {"value": ["kept"]}
 
     def test_merge_tool_outputs_source_key_absent_does_not_corrupt_list_state(self):
         """

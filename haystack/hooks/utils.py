@@ -5,7 +5,7 @@
 from typing import Any
 
 from haystack.core.serialization import component_to_dict
-from haystack.dataclasses import ChatMessage, ChatRole
+from haystack.dataclasses import ChatMessage, ChatRole, ToolCall
 from haystack.hooks.protocol import Hook, HookPoint
 from haystack.utils.deserialization import deserialize_component_inplace
 
@@ -16,6 +16,25 @@ _SYSTEM_REMINDER_META_KEY = "system_reminder"
 def _is_system_reminder(message: ChatMessage) -> bool:
     """Return whether a message is a user message that a system reminder hook added."""
     return message.is_from(role=ChatRole.USER) and _SYSTEM_REMINDER_META_KEY in message.meta
+
+
+def _with_tool_calls(message: ChatMessage, tool_calls: list[ToolCall], keep_content: bool) -> ChatMessage:
+    """
+    Copy an assistant message, keeping only the given tool calls.
+
+    :param message: The assistant message to copy.
+    :param tool_calls: The tool calls the copy holds.
+    :param keep_content: Whether the copy keeps the message's text and reasoning. When a message is split into
+        several copies, only one should keep them: the OpenAI Responses API rejects repeated reasoning items.
+    :returns: The copied assistant message.
+    """
+    return ChatMessage.from_assistant(
+        text=message.text if keep_content else None,
+        meta=message.meta,
+        name=message.name,
+        tool_calls=tool_calls,
+        reasoning=message.reasoning if keep_content else None,
+    )
 
 
 # Hooks are (de)serialized with `component_to_dict` / `deserialize_component_inplace` even though they aren't

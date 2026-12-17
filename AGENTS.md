@@ -64,6 +64,11 @@ Edit the generated file in `releasenotes/notes/`. Release notes use reStructured
 
 Community contributors can have only one open pull request at a time in this repository. Before opening a PR on the user's behalf, check whether they already have one open (`gh pr list --author @me`); if so, tell them instead of opening another.
 
+Before opening a PR, read [.github/REJECTED_PULL_REQUESTS.md](.github/REJECTED_PULL_REQUESTS.md), unless the PR comes from a maintainer.
+It lists the kinds  of PRs maintainers close without merging: fixes for inputs no real user or component produces,
+changes to behavior  that is intended or documented, and changes to settled design decisions. If the planned change
+matches any of them,  do not open the PR; tell the user which rule applies.
+
 In addition, there are rules inferred from previous code reviews. Follow them like a
 reviewer's note: they encode reasons, not ceremony, so when a rule genuinely does not
 fit the change at hand, say why rather than contorting the code to satisfy it.

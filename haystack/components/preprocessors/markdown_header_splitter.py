@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import re
+from bisect import bisect_right
 from copy import deepcopy
 from typing import Literal
 
@@ -19,6 +20,8 @@ class MarkdownHeaderSplitter:
     Split documents at ATX-style Markdown headers (#), with optional secondary splitting.
 
     Headers may be indented by up to three spaces, following CommonMark; lines indented further are content.
+    Header prefixes may be followed by spaces or tabs before the header text.
+    Heading-like lines inside fenced code blocks and HTML comment blocks stay in the surrounding content.
 
     This component processes text documents by:
     - Splitting them into chunks at Markdown headers (e.g., '#', '##', etc.), preserving header hierarchy as metadata.
@@ -86,12 +89,13 @@ class MarkdownHeaderSplitter:
         self.keep_headers = keep_headers
         self.header_split_levels = header_split_levels
         self._header_split_levels_set = set(header_split_levels)
-        self._header_pattern = re.compile(r"(?m)^ {0,3}(#{1,6}) (.+)$")  # ATX-style .md-headers
+        self._header_pattern = re.compile(r"(?m)^ {0,3}(#{1,6})[ \t](.+)$")  # ATX-style .md-headers
         # Optional closing sequence of an ATX header, e.g. the trailing "##" in "## Install ##". It is not part of
         # the header text. Only spaces/tabs may surround it, with an optional carriage return for Windows line endings.
         self._closing_sequence_pattern = re.compile(r"(?:^|[ \t])#+[ \t]*\r?$")
 
-        # Matches fenced code blocks, following the CommonMark rules for fences
+        # Match comments and fences together so the first opener determines which closer to look for.
+        # The fence alternative follows the CommonMark rules for fences
         # (https://spec.commonmark.org/0.31.2/#fenced-code-blocks). Broken down:
         #   ^[ ]{0,3}         - a fence starts a line, indented by at most three spaces (four or more
         #                       make it an indented code block, which this splitter does not track)
@@ -105,7 +109,9 @@ class MarkdownHeaderSplitter:
         #                     - closing fence: the same character, at least as many times as the
         #                       opening fence, indented by at most three spaces and followed only by
         #                       spaces or tabs. A block that is never closed runs to the end of the text.
-        self._code_block_pattern = re.compile(
+        self._non_heading_block_pattern = re.compile(
+            # Check the whole opening line for a closer: even <!--> contains -->.
+            r"^[ ]{0,3}(?=<!--).*?(?:-->[^\n]*|\Z)|"
             r"^[ ]{0,3}(?:(?P<backticks>`{3,})(?![^\n]*`)|(?P<tildes>~{3,}))[^\n]*(?:\n|\Z)"
             r".*?"
             r"(?:^[ ]{0,3}(?(backticks)(?P=backticks)`*|(?P=tildes)~*)[ \t]*\r?$|\Z)",
@@ -134,10 +140,6 @@ class MarkdownHeaderSplitter:
             self.secondary_splitter.warm_up()
             self._is_warmed_up = True
 
-    def _code_block_spans(self, text: str) -> list[tuple[int, int]]:
-        """Return the (start, end) character spans of all fenced code blocks in text."""
-        return [(m.start(), m.end()) for m in self._code_block_pattern.finditer(text)]
-
     def _split_text_by_markdown_headers(self, text: str, doc_id: str) -> list[dict]:
         """
         Split text by ATX-style headers (#) and create chunks with appropriate metadata.
@@ -148,18 +150,17 @@ class MarkdownHeaderSplitter:
         """
         logger.debug("Splitting text by markdown headers")
 
-        # Pre-compute fenced code block spans so that # lines inside code blocks (e.g. Python comments) are not
-        # mistaken for Markdown headers.
-        code_spans = self._code_block_spans(text)
-
-        # find headers at the configured levels only, excluding any that fall inside a code block. Content between
-        # skipped headers is absorbed into the preceding chunk's span since end = next_match.start().
-        matches = [
-            m
-            for m in re.finditer(self._header_pattern, text)
-            if len(m.group(1)) in self._header_split_levels_set
-            and not any(start <= m.start() < end for start, end in code_spans)
-        ]
+        # Headers and excluded blocks both arrive in source order, so each block is visited only once.
+        blocks = self._non_heading_block_pattern.finditer(text)
+        block = next(blocks, None)
+        matches = []
+        for match in self._header_pattern.finditer(text):
+            if len(match.group(1)) not in self._header_split_levels_set:
+                continue
+            while block is not None and block.end() <= match.start():
+                block = next(blocks, None)
+            if block is None or match.start() < block.start():
+                matches.append(match)
 
         # return unsplit if no headers found
         if not matches:
@@ -379,7 +380,8 @@ class MarkdownHeaderSplitter:
             docs: list[tuple[Document, bool, int]] = []
 
             document_start_page = doc.meta.get("page_number", 1) if doc.meta else 1
-            total_page_breaks = doc.content.count(self.page_break_character)
+            page_break_ends = [match.end() for match in re.finditer(re.escape(self.page_break_character), doc.content)]
+            total_page_breaks = len(page_break_ends)
             logger.debug(
                 "Processing document with id={doc_id}: starting at page {start_page}, "
                 "contains {page_breaks} page breaks in total",
@@ -391,7 +393,7 @@ class MarkdownHeaderSplitter:
                 meta = deepcopy(doc.meta) if doc.meta else {}
                 chunk_start_page = (
                     document_start_page
-                    + doc.content.count(self.page_break_character, 0, split["source_start_idx"])
+                    + bisect_right(page_break_ends, split["source_start_idx"])
                     # breaks the chunk opens with end the previous page, so its text is on a later one
                     + _leading_page_breaks(split["content"], self.page_break_character)
                 )

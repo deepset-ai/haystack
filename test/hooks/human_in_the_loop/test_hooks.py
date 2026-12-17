@@ -53,6 +53,7 @@ def _state_with(messages: list[ChatMessage], tools: list[Tool]) -> State:
     schema = {
         "messages": {"type": list[ChatMessage], "handler": merge_lists},
         "tools": {"type": list, "handler": replace_values},
+        "hook_point": {"type": str, "handler": replace_values},
     }
     state = State(schema=schema, data={})
     state.set("messages", messages, handler_override=replace_values)

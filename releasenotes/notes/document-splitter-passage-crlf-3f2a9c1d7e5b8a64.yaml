@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    ``DocumentSplitter`` with ``split_by="passage"`` now recognizes blank lines written with CRLF line endings
+    (``"\r\n\r\n"``) as passage boundaries. Previously, text with Windows line endings stayed in a single passage,
+    while the same text with LF line endings was split. Splitting of LF text is unchanged.

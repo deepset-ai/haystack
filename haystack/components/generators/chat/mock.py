@@ -4,10 +4,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import json
 import re
-from collections.abc import Callable, Sequence
+import time
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import replace
 from typing import Any
 
@@ -34,7 +36,9 @@ logger = logging.getLogger(__name__)
 #   - `response_fn(messages, tools)` — additionally receives the `tools` passed to `run` (a `ToolsType` or `None`),
 #     so the reply can depend on the runtime tool schema (for example, to build a tool call whose arguments follow
 #     the tool's parameter names, or to route between the available tools).
-ResponseFn = Callable[..., str | ChatMessage]
+# Either shape may be async (an `async def` or any callable returning an awaitable); `run_async` awaits the result,
+# while `run` rejects it.
+ResponseFn = Callable[..., str | ChatMessage | Awaitable[str | ChatMessage]]
 
 
 @component
@@ -57,11 +61,15 @@ class MockChatGenerator:
       This is useful when the reply should depend on the input, for example to echo back part of the prompt. If the
       callable accepts a second positional argument, it also receives the `tools` passed to `run` (a `ToolsType` or
       `None`), so the reply can depend on the runtime tool schema — handy for exercising Agents whose tool set varies.
+      The callable can also be a coroutine function (`async def`), which `run_async` awaits.
     - **Echo (default)**: with no configuration, the component echoes back the text of the last message that has
       text content. This makes it usable out of the box for quick prototyping.
 
     Pass `ChatMessage` objects (rather than plain strings) to return tool calls or reasoning content, which is handy
     for exercising tool-calling pipelines without a real model.
+
+    Set `delay` to wait a fixed number of seconds before every reply, for example to simulate model latency in load
+    tests. `run_async` waits without blocking the event loop.
 
     ### Usage example
 
@@ -102,6 +110,7 @@ class MockChatGenerator:
         model: str = "mock-model",
         meta: dict[str, Any] | None = None,
         streaming_callback: StreamingCallbackT | None = None,
+        delay: float = 0.0,
     ) -> None:
         """
         Creates an instance of MockChatGenerator.
@@ -114,18 +123,24 @@ class MockChatGenerator:
         :param response_fn: An optional callable that returns the reply as a string or an assistant `ChatMessage`. It
             receives the input messages; if it accepts a second positional argument, it also receives the `tools`
             passed to `run` (a `ToolsType` or `None`), letting the reply depend on the runtime tool schema. Use this
-            for input-dependent responses. Mutually exclusive with `responses`. To support serialization, pass a named
-            function (lambdas and nested functions cannot be serialized).
+            for input-dependent responses. It can be async (an `async def` or any callable returning an awaitable),
+            in which case it can only be used with `run_async`. Mutually exclusive with `responses`. To support
+            serialization, pass a named function (lambdas and nested functions cannot be serialized).
         :param model: The model name reported in the response metadata. Purely cosmetic; no model is loaded.
         :param meta: Additional metadata merged into the `meta` of every returned `ChatMessage`. A per-response
             `ChatMessage`'s own metadata takes precedence over this value.
         :param streaming_callback: An optional callback invoked with `StreamingChunk` objects reconstructed from the
             predefined response. It lets the mock exercise streaming code paths without a real model.
-        :raises ValueError: If both `responses` and `response_fn` are provided, if `responses` is an empty list, or if
-            a `ChatMessage` response does not have the `assistant` role.
+        :param delay: Seconds to wait before producing each reply, to simulate model latency. `run` blocks with
+            `time.sleep`; `run_async` uses `asyncio.sleep` and does not block the event loop. With streaming, the
+            wait happens before the first chunk. Must be zero or greater. Defaults to `0.0` (no wait).
+        :raises ValueError: If both `responses` and `response_fn` are provided, if `responses` is an empty list, if
+            a `ChatMessage` response does not have the `assistant` role, or if `delay` is negative.
         """
         if responses is not None and response_fn is not None:
             raise ValueError("Pass either 'responses' or 'response_fn', not both.")
+        if delay < 0:
+            raise ValueError(f"'delay' must be zero or greater, got {delay}.")
 
         self._responses = self._normalize_responses(responses)
         self.response_fn = response_fn
@@ -133,6 +148,7 @@ class MockChatGenerator:
         self.model = model
         self.meta = meta or {}
         self.streaming_callback = streaming_callback
+        self.delay = delay
         self._call_count = 0
         self._is_warmed_up = False
 
@@ -181,6 +197,7 @@ class MockChatGenerator:
             model=self.model,
             meta=self.meta,
             streaming_callback=streaming_callback,
+            delay=self.delay,
         )
 
     @classmethod
@@ -262,12 +279,31 @@ class MockChatGenerator:
         meta.update(base.meta)
         return meta
 
+    def _call_response_fn(
+        self, response_fn: ResponseFn, messages: list[ChatMessage], tools: ToolsType | None
+    ) -> str | ChatMessage | Awaitable[str | ChatMessage]:
+        """Call `response_fn`, passing `tools` only if it accepts them."""
+        return response_fn(messages, tools) if self._response_fn_wants_tools else response_fn(messages)
+
+    def _finalize_response_fn_reply(self, messages: list[ChatMessage], raw: str | ChatMessage) -> ChatMessage:
+        """Turn a `response_fn` result into the finalized reply with metadata attached."""
+        base = self._coerce_to_message(raw)
+        return replace(base, _meta=self._build_meta(messages, base))
+
     def _build_reply(self, messages: list[ChatMessage], tools: ToolsType | None) -> ChatMessage | None:
         """Select and finalize the reply for the given input messages. Returns `None` when there is nothing to echo."""
         if self.response_fn is not None:
-            raw = self.response_fn(messages, tools) if self._response_fn_wants_tools else self.response_fn(messages)
-            base = self._coerce_to_message(raw)
-        elif self._responses is not None:
+            raw = self._call_response_fn(self.response_fn, messages, tools)
+            if inspect.isawaitable(raw):
+                if inspect.iscoroutine(raw):
+                    raw.close()  # suppress the "coroutine was never awaited" RuntimeWarning
+                raise ValueError(
+                    "'response_fn' returned an awaitable and can only be used with run_async(); "
+                    "pass a synchronous function to use run()."
+                )
+            return self._finalize_response_fn_reply(messages, raw)
+
+        if self._responses is not None:
             base = self._responses[self._call_count % len(self._responses)]
             self._call_count += 1
         else:
@@ -278,13 +314,26 @@ class MockChatGenerator:
 
         return replace(base, _meta=self._build_meta(messages, base))
 
+    async def _build_reply_async(self, messages: list[ChatMessage], tools: ToolsType | None) -> ChatMessage | None:
+        """Async counterpart of `_build_reply` that awaits an awaitable `response_fn` result."""
+        if self.response_fn is None:
+            return self._build_reply(messages, tools)
+
+        raw = self._call_response_fn(self.response_fn, messages, tools)
+        if inspect.isawaitable(raw):
+            raw = await raw
+        return self._finalize_response_fn_reply(messages, raw)
+
     def _make_chunks(self, reply: ChatMessage) -> list[StreamingChunk]:
         """Reconstruct streaming chunks from a finalized reply so streaming callbacks can be exercised."""
         component_info = ComponentInfo.from_component(self)
         chunks: list[StreamingChunk] = []
 
         # Stream the text content word by word in content block 0.
-        parts = re.findall(r"\S+\s*", reply.text) if reply.text else []
+        # Leading whitespace belongs to the first chunk, and whitespace-only text
+        # streams as one chunk: the chunks must join back into the reply that run()
+        # returns (real generators do not trim).
+        parts = re.findall(r"\s*\S+\s*|\s+", reply.text) if reply.text else []
         for idx, part in enumerate(parts):
             chunks.append(
                 StreamingChunk(
@@ -348,6 +397,7 @@ class MockChatGenerator:
         :param tools_strict: Accepted for interface compatibility and ignored.
         :returns: A dictionary with a single key `replies` containing the predefined reply as a list of one
             `ChatMessage` (empty in echo mode when there is no message to echo).
+        :raises ValueError: If `response_fn` returns an awaitable; use `run_async` instead.
         """
         self.warm_up()
 
@@ -356,6 +406,8 @@ class MockChatGenerator:
             init_callback=self.streaming_callback, runtime_callback=streaming_callback, requires_async=False
         )
 
+        if self.delay > 0:
+            time.sleep(self.delay)
         reply = self._build_reply(messages, tools)
         if reply is None:
             return {"replies": []}
@@ -400,7 +452,9 @@ class MockChatGenerator:
             init_callback=self.streaming_callback, runtime_callback=streaming_callback, requires_async=True
         )
 
-        reply = self._build_reply(messages, tools)
+        if self.delay > 0:
+            await asyncio.sleep(self.delay)
+        reply = await self._build_reply_async(messages, tools)
         if reply is None:
             return {"replies": []}
 

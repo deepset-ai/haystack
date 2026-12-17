@@ -3,8 +3,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import logging
-from collections.abc import Iterable
-from typing import Any
+import re
+from collections.abc import Callable, Iterable
+from typing import Any, Literal
 from unittest.mock import patch
 
 import pytest
@@ -272,6 +273,11 @@ class TestPipelineBase:
         result = pipeline.dumps()
         with open(f"{test_files_path}/yaml/test_pipeline.yaml") as f:
             assert f.read() == result
+
+    @pytest.mark.parametrize("payload", ["", "# only a comment", "[]", "42"])
+    def test_pipeline_loads_rejects_non_mapping_document(self, payload):
+        with pytest.raises(DeserializationError, match="expects a dictionary"):
+            PipelineBase.loads(payload)
 
     def test_pipeline_loads_invalid_data(self):
         invalid_yaml = """components:
@@ -1948,6 +1954,11 @@ class TestPipelineBaseFromDict:
     def test_from_dict_with_empty_dict(self):
         assert PipelineBase() == PipelineBase.from_dict({})
 
+    @pytest.mark.parametrize("payload", ["components:", "components: []"])
+    def test_pipeline_loads_rejects_non_mapping_components(self, payload):
+        with pytest.raises(DeserializationError, match="Pipeline 'components' must be a dictionary"):
+            PipelineBase.loads(payload)
+
     def test_from_dict_with_components_instances(self):
         add_two = AddFixedValue(add=2)
         add_default = AddFixedValue()
@@ -2292,6 +2303,22 @@ class TestPipelineConnect:
         with pytest.raises(PipelineConnectError):
             pipe.connect("comp1", "comp2")
 
+    def test_connect_error_displays_incompatible_callable_parameters(self):
+        producer = component_class(name="Producer", output_types={"callback": Callable[[int], str]})()
+        consumer = component_class(name="Consumer", input_types={"callback": Callable[[str], str]})()
+        pipe = Pipeline()
+        pipe.add_component(name="producer", instance=producer)
+        pipe.add_component(name="consumer", instance=consumer)
+
+        expected = (
+            "Cannot connect 'producer.callback' with 'consumer.callback': "
+            "their declared input and output types do not match.\n"
+            "'producer':\n - callback: Callable[[int], str]\n"
+            "'consumer':\n - callback: Callable[[str], str] (available)"
+        )
+        with pytest.raises(PipelineConnectError, match=re.escape(expected)):
+            pipe.connect(sender="producer.callback", receiver="consumer.callback")
+
     def test_connect_with_multiple_sender_connections_with_same_type_and_differing_name(self):
         comp1 = component_class("Comp1", output_types={"val1": int, "val2": int})()
         comp2 = component_class("Comp2", input_types={"value": int})()
@@ -2319,6 +2346,16 @@ class TestPipelineConnect:
         pipe.connect("producer.items", "consumer.sources")
         assert list(pipe.graph.edges) == [("producer", "consumer", "items/sources")]
         assert pipe.graph["producer"]["consumer"]["items/sources"]["conversion_strategy"] is None
+
+    def test_connect_literal_output_to_str_input(self):
+        producer = component_class("Producer", output_types={"label": Literal["positive", "negative"]})()
+        consumer = component_class("Consumer", input_types={"text": str})()
+        pipe = PipelineBase()
+        pipe.add_component("producer", producer)
+        pipe.add_component("consumer", consumer)
+        pipe.connect("producer.label", "consumer.text")
+        assert list(pipe.graph.edges) == [("producer", "consumer", "label/text")]
+        assert pipe.graph["producer"]["consumer"]["label/text"]["conversion_strategy"] is None
 
     def test_connect_list_output_to_list_or_iterable_input_is_ambiguous(self):
         producer = component_class("Producer", output_types={"value": list[str]})()
@@ -2885,12 +2922,7 @@ class TestFindComponentsBlockingPipeline:
         pipe.add_component("comp2", FakeComponent())
         pipe.connect("comp1.value", "comp2.input_")
 
-        priority_queue = FIFOPriorityQueue()
-        priority_queue.push("comp1", ComponentPriority.BLOCKED)
-        priority_queue.push("comp2", ComponentPriority.BLOCKED)
-
         blocking_comps, blocking_comp_types = pipe._find_components_blocking_pipeline(
-            priority_queue=priority_queue,
             component_visits={"comp1": 1, "comp2": 0},
             inputs={
                 "comp1": {"input_": [{"sender": None, "value": "some user input"}]},
@@ -2911,13 +2943,7 @@ class TestFindComponentsBlockingPipeline:
         pipe.connect("comp1.value", "comp2.input_")
         pipe.connect("comp2.value", "comp3.input_")
 
-        priority_queue = FIFOPriorityQueue()
-        priority_queue.push("comp1", ComponentPriority.BLOCKED)
-        priority_queue.push("comp2", ComponentPriority.BLOCKED)
-        priority_queue.push("comp3", ComponentPriority.BLOCKED)
-
         blocking_comps, blocking_comp_types = pipe._find_components_blocking_pipeline(
-            priority_queue=priority_queue,
             component_visits={"comp1": 1, "comp2": 0, "comp3": 0},
             inputs={
                 "comp1": {"input_": [{"sender": None, "value": "some user input"}]},
@@ -2942,15 +2968,7 @@ class TestFindComponentsBlockingPipeline:
         pipe.connect("comp2.value", "blocking_comp.input_")
         pipe.connect("router.route2", "a_comp3.input_")
 
-        priority_queue = FIFOPriorityQueue()
-        priority_queue.push("comp1", ComponentPriority.BLOCKED)
-        priority_queue.push("router", ComponentPriority.BLOCKED)
-        priority_queue.push("comp2", ComponentPriority.BLOCKED)
-        priority_queue.push("blocking_comp", ComponentPriority.BLOCKED)
-        priority_queue.push("a_comp3", ComponentPriority.BLOCKED)
-
         blocking_comps, blocking_comp_types = pipe._find_components_blocking_pipeline(
-            priority_queue=priority_queue,
             component_visits={"comp1": 1, "router": 1, "comp2": 1, "a_comp3": 0, "blocking_comp": 0},
             inputs={
                 # Mimicking the user providing "route1" as input to the pipeline.run

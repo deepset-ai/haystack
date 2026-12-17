@@ -51,7 +51,7 @@ class HybridRetriever:
     ):
         embedding_retriever = InMemoryEmbeddingRetriever(document_store)
         bm25_retriever = InMemoryBM25Retriever(document_store)
-        text_embedder = SentenceTransformersTextEmbedder(embedder_model)
+        text_embedder = SentenceTransformersTextEmbedder(model=embedder_model)
         document_joiner = DocumentJoiner()
 
         self.pipeline = Pipeline()

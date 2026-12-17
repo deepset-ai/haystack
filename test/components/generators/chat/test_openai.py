@@ -473,6 +473,8 @@ class TestOpenAIChatGenerator:
         component = OpenAIChatGenerator(api_key=Secret.from_token("test-api-key"))
         response = component.run(chat_messages)
 
+        assert "n" not in openai_mock_chat_completion.call_args.kwargs
+
         # check that the component returns the correct ChatMessage response
         assert isinstance(response, dict)
         assert "replies" in response
@@ -527,6 +529,7 @@ class TestOpenAIChatGenerator:
         [
             ("gpt-5.6-terra", {}, "none"),
             ("gpt-6-sol", {}, "none"),
+            ("gpt-6.1-terra", {}, "none"),
             ("gpt-5.6-terra", {"reasoning_effort": "low"}, "low"),
             ("gpt-5.4", {}, None),
         ],
@@ -561,11 +564,17 @@ class TestOpenAIChatGenerator:
             api_key=Secret.from_token("test-api-key"),
             generation_kwargs={"max_completion_tokens": 10, "temperature": 0.5},
         )
-        component.run(chat_messages, generation_kwargs={"temperature": 0.9})
+        component.run(chat_messages, generation_kwargs={"temperature": 0.9, "n": 2})
 
         _, kwargs = openai_mock_chat_completion.call_args
+        assert kwargs["n"] == 2
         assert kwargs["temperature"] == 0.9
         assert kwargs["max_completion_tokens"] == 10
+
+    def test_run_with_streaming_rejects_multiple_responses(self) -> None:
+        component = OpenAIChatGenerator(api_key=Secret.from_token("test-api-key"), generation_kwargs={"n": 2})
+        with pytest.raises(ValueError, match="Cannot stream multiple responses"):
+            component.run("Hello", streaming_callback=lambda _: None)
 
     @pytest.mark.parametrize(
         ("generation_kwargs", "expected_options"),
@@ -948,17 +957,18 @@ class TestOpenAIChatGenerator:
         reason="Export an env var called OPENAI_API_KEY containing the OpenAI API key to run this test.",
     )
     @pytest.mark.integration
-    def test_live_run(self) -> None:
+    @pytest.mark.parametrize(("model", "reasoning_effort"), [("gpt-5.6-luna", "none"), ("gpt-6.2-sol", "low")])
+    def test_live_run(self, model: str, reasoning_effort: str) -> None:
         # The trailing assistant message has no content parts, as a reply whose only tool call was discarded does.
         # It serializes with empty content, so this also checks the API accepts that, not just the converter.
         chat_messages = [ChatMessage.from_user("What's the capital of France"), ChatMessage.from_assistant(text=None)]
-        component = OpenAIChatGenerator(model="gpt-5.6-luna", generation_kwargs={"reasoning_effort": "none", "n": 1})
+        component = OpenAIChatGenerator(model=model, generation_kwargs={"reasoning_effort": reasoning_effort})
         results = component.run(chat_messages)
         assert len(results["replies"]) == 1
         message: ChatMessage = results["replies"][0]
         assert message.text is not None
         assert "Paris" in message.text
-        assert "gpt-5.6-luna" in message.meta["model"]
+        assert model in message.meta["model"]
         assert message.meta["finish_reason"] == "stop"
         assert message.meta["usage"]["prompt_tokens"] > 0
 
@@ -2048,6 +2058,7 @@ class TestChatCompletionChunkConversion:
 
         assert message.text is None
         assert message.meta["refusal"] == "I cannot help with that."
+        assert message.meta["finish_reason"] == "content_filter"
 
     def test_convert_usage_chunk_to_streaming_chunk(self) -> None:
 
@@ -2087,7 +2098,13 @@ class TestChatCompletionChunkConversion:
         completion = ChatCompletion(id="test", created=0, model="test", object="chat.completion", choices=[choice])
         message = _convert_chat_completion_to_chat_message(completion=completion, choice=choice)
         assert message.text is None
-        assert message.meta == {"model": "test", "index": 0, "finish_reason": "stop", "usage": None, "refusal": refusal}
+        assert message.meta == {
+            "model": "test",
+            "index": 0,
+            "finish_reason": "content_filter",
+            "usage": None,
+            "refusal": refusal,
+        }
 
     @pytest.mark.parametrize("arguments", ["", None])
     def test_convert_chat_completion_with_zero_argument_tool_call(self, arguments: str | None) -> None:

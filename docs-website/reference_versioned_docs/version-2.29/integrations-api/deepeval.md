@@ -43,7 +43,10 @@ print(output["results"])
 
 ```python
 __init__(
-    metric: str | DeepEvalMetric, metric_params: dict[str, Any] | None = None
+    metric: str | DeepEvalMetric,
+    metric_params: dict[str, Any] | None = None,
+    *,
+    max_concurrent: int = 4
 ) -> None
 ```
 
@@ -55,6 +58,7 @@ Construct a new DeepEval evaluator.
 - **metric_params** (<code>dict\[str, Any\] | None</code>) – Parameters to pass to the metric's constructor.
   Refer to the `RagasMetric` class for more details
   on required parameters.
+- **max_concurrent** (<code>int</code>) – Maximum number of test cases evaluated at the same time by `run_async`.
 
 #### run
 
@@ -79,6 +83,31 @@ Run the DeepEval evaluator on the provided inputs.
 - `name` - The name of the metric.
 - `score` - The score of the metric.
 - `explanation` - An optional explanation of the score.
+
+#### run_async
+
+```python
+run_async(**inputs: Any) -> dict[str, Any]
+```
+
+Run the DeepEval evaluator asynchronously on the provided inputs.
+
+Test cases are evaluated concurrently, up to `max_concurrent` at a time, using the metric's async
+`a_measure` method. A separate metric copy is used per test case
+because DeepEval metrics keep state (`score`, `reason`) on the
+metric instance.
+
+**Parameters:**
+
+- **inputs** (<code>Any</code>) – The inputs to evaluate. These are determined by the
+  metric being calculated. See `DeepEvalMetric` for more
+  information.
+
+**Returns:**
+
+- <code>dict\[str, Any\]</code> – A dictionary with a single `results` entry that contains
+  a nested list of metric results. The shape matches the
+  output of the `run` method.
 
 #### to_dict
 

@@ -1,0 +1,4 @@
+---
+fixes:
+  - |
+    ``LLMEvaluator`` no longer escapes non-ASCII text in few-shot examples as ``\uXXXX`` in the prompt.

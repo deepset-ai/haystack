@@ -36,6 +36,7 @@ Learn more about the MCP protocol and its architecture at the [official MCP webs
 
 - `name` is _mandatory_ and specifies the name of the tool.
 - `server_info` is _mandatory_ and needs to be either an `SSEServerInfo`, `StreamableHttpServerInfo` or `StdioServerInfo` object that contains connection information.
+  To authenticate to an HTTP server with a token, custom headers, or OAuth 2.0, see [Authenticating to the Server](./mcptoolset.mdx#authenticating-to-the-server). It works the same for `MCPTool`.
 - `description` is _optional_ and provides context to the LLM about what the tool does.
 
 ### Results

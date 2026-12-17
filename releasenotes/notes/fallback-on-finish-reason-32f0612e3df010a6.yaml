@@ -1,0 +1,7 @@
+---
+features:
+  - |
+    If a chat generator reports that a reply was filtered or cut short by a token limit, ``FallbackChatGenerator`` can
+    now send the same request to the next chat generator in the list. Enable ``fallback_on_content_filter`` to retry
+    filtered replies or ``fallback_on_incomplete_response`` to retry replies cut short by a token limit.
+    Both options are off by default.

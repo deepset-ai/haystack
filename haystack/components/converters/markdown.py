@@ -15,6 +15,7 @@ from haystack import Document, component, logging
 from haystack.components.converters.utils import get_bytestream_from_source, normalize_metadata
 from haystack.dataclasses import ByteStream
 from haystack.lazy_imports import LazyImport
+from haystack.utils.progress import _get_progress_bar_setting
 
 with LazyImport("Run 'pip install markdown-it-py mdit_plain'") as markdown_conversion_imports:
     from markdown_it import MarkdownIt
@@ -23,7 +24,16 @@ with LazyImport("Run 'pip install markdown-it-py mdit_plain'") as markdown_conve
 
 logger = logging.getLogger(__name__)
 
-_FRONTMATTER_PATTERN = re.compile(r"\A---[ \t]*\r?\n(?P<frontmatter>.*?)(?:\r?\n)---[ \t]*(?:\r?\n|$)", re.DOTALL)
+_FRONTMATTER_PATTERN = re.compile(
+    r"\A---[ \t]*\r?\n(?P<frontmatter>.*?)^---[ \t]*(?:\r?\n|$)", re.DOTALL | re.MULTILINE
+)
+_LINE_BREAK_TAG_PATTERN = re.compile(r"</?br[\s/>]", re.IGNORECASE)
+
+
+def _render_html_inline(tokens: list[Any], idx: int, _options: Any, _env: Any) -> str:
+    """Replace line break tags with a space to keep words apart and drop other inline HTML tags."""
+    # A newline would split the row when tables are not parsed
+    return " " if _LINE_BREAK_TAG_PATTERN.match(tokens[idx].content) else ""
 
 
 def _render_table_cell_open(tokens: list[Any], idx: int, _options: Any, _env: Any) -> str:
@@ -74,6 +84,7 @@ class MarkdownToDocument:
             If True converts table contents into a single line.
         :param progress_bar:
             If True shows a progress bar when running.
+            The `HAYSTACK_PROGRESS_BARS` environment variable can override this setting at run time.
         :param store_full_path:
             If True, the full path of the file is stored in the metadata of the document.
             If False, only the file name is stored.
@@ -114,9 +125,10 @@ class MarkdownToDocument:
             - `documents`: List of created Documents
         """
         parser = MarkdownIt(renderer_cls=RendererPlain)
+        renderer: RendererPlain = parser.renderer
+        renderer.rules["html_inline"] = _render_html_inline
         if self.table_to_single_line:
             parser.enable("table")
-            renderer: RendererPlain = parser.renderer
             renderer.rules["table_open"] = _render_table_boundary
             renderer.rules["table_close"] = _render_table_boundary
             renderer.rules["th_open"] = _render_table_cell_open
@@ -129,7 +141,7 @@ class MarkdownToDocument:
             zip(sources, meta_list, strict=True),
             total=len(sources),
             desc="Converting markdown files to Documents",
-            disable=not self.progress_bar,
+            disable=not _get_progress_bar_setting(self.progress_bar),
         ):
             try:
                 bytestream = get_bytestream_from_source(source)

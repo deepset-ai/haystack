@@ -14,32 +14,32 @@
     "write-heading-ids": "docusaurus write-heading-ids",
     "update-next-version": "node scripts/update-next-version.js",
     "create-version": "node scripts/create-new-version.js",
-    "vercel:dev": "vercel dev",
-    "generate-llms-txt": "docusaurus generate-llms-txt"
+    "vercel:dev": "vercel dev"
   },
   "dependencies": {
     "@docusaurus/core": "3.10.2",
     "@docusaurus/faster": "3.10.2",
-    "@docusaurus/plugin-client-redirects": "3.10.2",
     "@docusaurus/plugin-content-docs": "3.10.2",
     "@docusaurus/plugin-ideal-image": "3.10.2",
     "@docusaurus/plugin-vercel-analytics": "3.10.2",
     "@docusaurus/preset-classic": "3.10.2",
     "@mdx-js/react": "^3.0.0",
-    "@types/turndown": "^5.0.6",
-    "@vercel/node": "^31.0.0",
+    "@vercel/node": "^41.0.0",
+    "cheerio": "^1.0.0-rc.12",
     "clsx": "^2.0.0",
-    "docusaurus-plugin-generate-llms-txt": "^0.0.1",
     "prism-react-renderer": "^2.3.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "sharp": "^0.35.0",
     "turndown": "^7.2.2",
-    "vercel": "^66.1.0"
+    "vercel": "^69.1.0"
   },
   "devDependencies": {
     "@docusaurus/module-type-aliases": "3.10.2",
     "@docusaurus/types": "3.10.2"
+  },
+  "overrides": {
+    "websocket-driver": "^0.8.0"
   },
   "browserslist": {
     "production": [

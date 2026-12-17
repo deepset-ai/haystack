@@ -14,6 +14,11 @@ from haystack.hooks import FunctionHook, Hook, HookPoint, hook
 from haystack.hooks.invocation import _run_hooks, _run_hooks_async
 
 
+def _hook_state() -> State:
+    """Return an empty State with the `hook_point` key the hook runners write to."""
+    return State(schema={"hook_point": {"type": str}})
+
+
 @hook
 def traced_function_hook(state: State) -> None:
     state.set(key="messages", value=[])
@@ -84,7 +89,7 @@ class TestRunHooks:
     def test_runs_all_hooks_for_hook_point_in_order(self):
         log: list = []
         hooks: dict[HookPoint, list[Hook]] = {"before_llm": [RecordingHook("a", log), RecordingHook("b", log)]}
-        _run_hooks(hooks=hooks, hook_point="before_llm", state=State(schema={}))
+        _run_hooks(hooks=hooks, hook_point="before_llm", state=_hook_state())
         assert log == [("run", "a"), ("run", "b")]
 
     def test_only_runs_the_given_hook_point(self):
@@ -93,11 +98,11 @@ class TestRunHooks:
             "before_llm": [RecordingHook("a", log)],
             "on_exit": [RecordingHook("b", log)],
         }
-        _run_hooks(hooks=hooks, hook_point="on_exit", state=State(schema={}))
+        _run_hooks(hooks=hooks, hook_point="on_exit", state=_hook_state())
         assert log == [("run", "b")]
 
     def test_no_hooks_for_hook_point_is_noop(self):
-        _run_hooks(hooks={}, hook_point="before_llm", state=State(schema={}))  # does not raise
+        _run_hooks(hooks={}, hook_point="before_llm", state=_hook_state())  # does not raise
 
     def test_traces_each_hook_invocation_as_a_sibling(self, spying_tracer):
         log: list = []
@@ -105,7 +110,7 @@ class TestRunHooks:
             "before_llm": [RecordingHook(label="a", log=log), RecordingHook(label="b", log=log)]
         }
         with spying_tracer.trace(operation_name="parent") as parent_span:
-            _run_hooks(hooks=hooks, hook_point="before_llm", state=State(schema={}))
+            _run_hooks(hooks=hooks, hook_point="before_llm", state=_hook_state())
         hook_spans = [span for span in spying_tracer.spans if span.operation_name == "haystack.agent.hook"]
         assert len(hook_spans) == 2
         assert all(span.parent_span is parent_span for span in hook_spans)
@@ -120,7 +125,7 @@ class TestRunHooks:
         )
 
     def test_function_hook_span_identifies_wrapped_function(self, spying_tracer):
-        _run_hooks(hooks={"before_run": [traced_function_hook]}, hook_point="before_run", state=State(schema={}))
+        _run_hooks(hooks={"before_run": [traced_function_hook]}, hook_point="before_run", state=_hook_state())
         span = spying_tracer.spans[0]
         assert span.operation_name == "haystack.agent.hook"
         assert span.tags == {
@@ -136,11 +141,11 @@ class TestRunHooks:
         # We don't support serialization of partials or callable-object instances, so the span name falls back to the
         # class name.
         function_hook = FunctionHook(function=function)
-        _run_hooks(hooks={"before_run": [function_hook]}, hook_point="before_run", state=State(schema={}))
+        _run_hooks(hooks={"before_run": [function_hook]}, hook_point="before_run", state=_hook_state())
         assert spying_tracer.spans[0].tags["haystack.agent.hook.name"] == "FunctionHook"
 
     def test_no_hooks_does_not_create_span(self, spying_tracer):
-        _run_hooks(hooks={}, hook_point="before_llm", state=State(schema={}))
+        _run_hooks(hooks={}, hook_point="before_llm", state=_hook_state())
         assert spying_tracer.spans == []
 
 
@@ -149,7 +154,7 @@ class TestRunHooksAsync:
     async def test_awaits_run_async_when_present(self):
         log: list = []
         await _run_hooks_async(
-            hooks={"before_llm": [AsyncRecordingHook("a", log)]}, hook_point="before_llm", state=State(schema={})
+            hooks={"before_llm": [AsyncRecordingHook("a", log)]}, hook_point="before_llm", state=_hook_state()
         )
         assert log == [("run_async", "a")]
 
@@ -157,7 +162,7 @@ class TestRunHooksAsync:
     async def test_falls_back_to_run_when_no_run_async(self):
         log: list = []
         await _run_hooks_async(
-            hooks={"before_llm": [RecordingHook("a", log)]}, hook_point="before_llm", state=State(schema={})
+            hooks={"before_llm": [RecordingHook("a", log)]}, hook_point="before_llm", state=_hook_state()
         )
         assert log == [("run", "a")]
 
@@ -165,7 +170,7 @@ class TestRunHooksAsync:
     async def test_falls_back_to_run_in_worker_thread(self):
         hook = ThreadRecordingHook()
         event_loop_thread_id = threading.get_ident()
-        await _run_hooks_async(hooks={"before_llm": [hook]}, hook_point="before_llm", state=State(schema={}))
+        await _run_hooks_async(hooks={"before_llm": [hook]}, hook_point="before_llm", state=_hook_state())
         assert hook.thread_id is not None
         assert hook.thread_id != event_loop_thread_id
 
@@ -173,7 +178,7 @@ class TestRunHooksAsync:
     async def test_runs_in_order_mixing_sync_and_async(self):
         log: list = []
         hooks: dict[HookPoint, list[Hook]] = {"before_llm": [AsyncRecordingHook("a", log), RecordingHook("b", log)]}
-        await _run_hooks_async(hooks=hooks, hook_point="before_llm", state=State(schema={}))
+        await _run_hooks_async(hooks=hooks, hook_point="before_llm", state=_hook_state())
         assert log == [("run_async", "a"), ("run", "b")]
 
     @pytest.mark.asyncio
@@ -181,9 +186,7 @@ class TestRunHooksAsync:
         log: list = []
         hook_instance = AsyncRecordingHook(label="a", log=log)
         with spying_tracer.trace(operation_name="parent") as parent_span:
-            await _run_hooks_async(
-                hooks={"after_tool": [hook_instance]}, hook_point="after_tool", state=State(schema={})
-            )
+            await _run_hooks_async(hooks={"after_tool": [hook_instance]}, hook_point="after_tool", state=_hook_state())
         hook_span = spying_tracer.spans[1]
         assert hook_span.operation_name == "haystack.agent.hook"
         assert hook_span.parent_span is parent_span

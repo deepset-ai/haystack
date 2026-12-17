@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import re
 from collections.abc import Callable
 from copy import deepcopy
 from typing import Any, Literal
@@ -21,7 +22,9 @@ with LazyImport("Run 'pip install tiktoken'") as tiktoken_imports:
 logger = logging.getLogger(__name__)
 
 # mapping of split by character, 'function' and 'sentence' don't split by character
-_CHARACTER_SPLIT_BY_MAPPING = {"page": "\f", "passage": "\n\n", "period": ".", "word": " ", "line": "\n"}
+_CHARACTER_SPLIT_BY_MAPPING = {"page": "\f", "period": ".", "word": " ", "line": "\n"}
+# Passages are separated by a blank line, which can use LF or CRLF line endings.
+_PASSAGE_DELIMITER = re.compile(r"\r?\n\r?\n")
 
 
 @component
@@ -79,12 +82,13 @@ class DocumentSplitter:
             - `word` for splitting by spaces (" ")
             - `period` for splitting by periods (".")
             - `page` for splitting by form feed ("\\f")
-            - `passage` for splitting by double line breaks ("\\n\\n")
+            - `passage` for splitting by double line breaks ("\\n\\n" or "\\r\\n\\r\\n")
             - `line` for splitting each line ("\\n")
             - `sentence` for splitting by NLTK sentence tokenizer
             - `token` for splitting by token count using tiktoken (requires `pip install tiktoken`)
 
-        :param split_length: The maximum number of units in each split.
+        :param split_length: The maximum number of units in each split. When splitting by word with
+            `respect_sentence_boundary=True`, a single sentence longer than this limit is kept whole in its own split.
         :param split_overlap: The number of overlapping units for each split.
         :param split_threshold: The minimum number of units per split. If a split has fewer units
             than the threshold, it's attached to the previous split.
@@ -320,11 +324,23 @@ class DocumentSplitter:
         )
 
     def _split_by_character(self, doc: Document) -> list[Document]:
-        split_at = _CHARACTER_SPLIT_BY_MAPPING[self.split_by]
-        units = doc.content.split(split_at)  # type: ignore[union-attr]
-        # Add the delimiter back to all units except the last one
-        for i in range(len(units) - 1):
-            units[i] += split_at
+        # run() has already checked that doc.content is a string.
+        content: str = doc.content  # type: ignore[assignment]
+        if self.split_by == "passage":
+            # Keep each matched delimiter (LF or CRLF blank line) attached to the unit before it
+            units = []
+            start = 0
+            for match in _PASSAGE_DELIMITER.finditer(content):
+                end = match.end()
+                units.append(content[start:end])
+                start = end
+            units.append(content[start:])
+        else:
+            split_at = _CHARACTER_SPLIT_BY_MAPPING[self.split_by]
+            units = content.split(split_at)
+            # Add the delimiter back to all units except the last one
+            for i in range(len(units) - 1):
+                units[i] += split_at
         text_splits, splits_pages, splits_start_idxs = self._concatenate_units(
             units, self.split_length, self.split_overlap, self.split_threshold
         )
@@ -574,7 +590,9 @@ class DocumentSplitter:
 
                 # Get the number of sentences that overlap with the next chunk
                 num_sentences_to_keep = DocumentSplitter._number_of_sentences_to_keep(
-                    sentences=current_chunk, split_length=split_length, split_overlap=split_overlap
+                    sentences=current_chunk,
+                    split_overlap=split_overlap,
+                    overlap_word_budget=split_length - next_sentence_word_count,
                 )
                 # Set up information for the new chunk
                 if num_sentences_to_keep > 0:
@@ -602,13 +620,13 @@ class DocumentSplitter:
         return text_splits, split_start_page_numbers, split_start_indices
 
     @staticmethod
-    def _number_of_sentences_to_keep(sentences: list[str], split_length: int, split_overlap: int) -> int:
+    def _number_of_sentences_to_keep(sentences: list[str], split_overlap: int, overlap_word_budget: int) -> int:
         """
-        Returns the number of sentences to keep in the next chunk based on the `split_overlap` and `split_length`.
+        Returns the number of sentences to keep in the next chunk based on `split_overlap` and `overlap_word_budget`.
 
         :param sentences: The list of sentences to split.
-        :param split_length: The maximum number of words in each split.
         :param split_overlap: The number of overlapping words in each split.
+        :param overlap_word_budget: The space left for overlap after accounting for the next sentence, in words.
         :returns: The number of sentences to keep in the next chunk.
         """
         # If the split_overlap is 0, we don't need to keep any sentences
@@ -620,8 +638,7 @@ class DocumentSplitter:
         # Next overlapping Document should not start exactly the same as the previous one, so we skip the first sentence
         for sent in reversed(sentences[1:]):
             num_words += len(sent.split())
-            # If the number of words is larger than the split_length then don't add any more sentences
-            if num_words > split_length:
+            if num_words > overlap_word_budget:
                 break
             num_sentences_to_keep += 1
             if num_words >= split_overlap:

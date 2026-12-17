@@ -216,8 +216,14 @@ class DocumentCleaner:
         :returns: The text without extra whitespaces.
         """
         texts = text.split("\f")
-        cleaned_text = [re.sub(r"\s\s+", " ", text).strip() for text in texts]
+        cleaned_text = [re.sub(r"\s\s+", self._collapse_whitespace_run, text).strip() for text in texts]
         return "\f".join(cleaned_text)
+
+    @staticmethod
+    def _collapse_whitespace_run(match: re.Match[str]) -> str:
+        # A CRLF line ending is one line break, like "\n", so it is kept instead of being collapsed into a space
+        run = match.group()
+        return run if run == "\r\n" else " "
 
     def _remove_regex(self, text: str, regex: str) -> str:
         """
@@ -366,5 +372,8 @@ class DocumentCleaner:
         seqs_ngrams = map(partial(self._allngram, min_ngram=min_ngram, max_ngram=max_ngram), sequences)
         intersection = reduce(set.intersection, seqs_ngrams)
 
-        longest = max(intersection, key=len, default="")
+        # Set order depends on hash randomization, so break ties by position to keep the result stable across runs.
+        # Every common ngram is a substring of the first sequence, so find() always finds it.
+        first_sequence = sequences[0]
+        longest = max(intersection, key=lambda ngram: (len(ngram), -first_sequence.find(ngram)), default="")
         return longest if longest.strip() else ""

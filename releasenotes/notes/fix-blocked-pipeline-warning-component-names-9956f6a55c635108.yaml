@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    The "pipeline appears to be blocked" warning now names the component that is actually blocked. It could
+    list components that had already run instead, for example the router in front of a component that never
+    received all of its inputs, or the other components of a loop instead of the one that got stuck.

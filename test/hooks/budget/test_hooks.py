@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import logging
+import re
 from typing import Annotated, Any
 from unittest.mock import MagicMock
 
@@ -12,8 +13,8 @@ from haystack.components.agents import Agent
 from haystack.components.agents.state import State
 from haystack.components.generators.chat import MockChatGenerator
 from haystack.core.serialization import default_from_dict, default_to_dict
-from haystack.dataclasses import ChatMessage, ChatRole, ToolCall
-from haystack.hooks.budget import StepBudgetReminderHook, TokenBudgetHook
+from haystack.dataclasses import ChatMessage, ChatRole, ReasoningContent, ToolCall
+from haystack.hooks.budget import StepBudgetReminderHook, TokenBudgetHook, ToolBudgetHook
 from haystack.hooks.budget.hooks import _FINAL_MESSAGE_TEXT
 from haystack.hooks.utils import _SYSTEM_REMINDER_META_KEY
 from haystack.tools import tool
@@ -183,3 +184,114 @@ class TestStepBudgetReminderHook:
 
         assert result["exit_reason"] == "max_agent_steps"
         assert [message.text for message in last_messages] == ["hi", None, _TWO_LEFT, _LAST_STEP]
+
+
+def _tool_state(tool_names: list[str], counts: dict[str, int]) -> State:
+    schema = {"messages": {"type": list[ChatMessage]}, "tool_call_counts": {"type": dict[str, int]}}
+    tool_calls = [ToolCall(tool_name=name, arguments={}, id=f"call_{i}") for i, name in enumerate(tool_names)]
+    reasoning = ReasoningContent(reasoning_text="plan", extra={"id": "rs_1"})
+    messages = [
+        ChatMessage.from_user("hi"),
+        ChatMessage.from_assistant(text="thinking", tool_calls=tool_calls, reasoning=reasoning),
+    ]
+    return State(schema=schema, data={"messages": messages, "tool_call_counts": counts})
+
+
+def _approved_and_rejected(state: State) -> tuple[list[str], list[str]]:
+    """Return the tool names left to run on the last message and the tool names that got a rejection result."""
+    messages = state.data["messages"]
+    approved = [tc.tool_name for tc in messages[-1].tool_calls]
+    rejected = [m.tool_call_result.origin.tool_name for m in messages if m.tool_call_result is not None]
+    return approved, rejected
+
+
+class TestToolBudgetHook:
+    @pytest.mark.parametrize(
+        ("budgets", "pending", "counts", "expected_approved", "expected_rejected"),
+        [
+            ({"search": 2}, ["search"], {"search": 1}, ["search"], []),
+            ({"search": 2}, ["search", "fetch"], {"search": 2}, ["fetch"], ["search"]),
+            ({"search": 2}, ["search", "search", "search"], {"search": 1}, ["search"], ["search", "search"]),
+            ({"*": 1}, ["search", "fetch"], {"search": 1}, ["fetch"], ["search"]),
+            ({"search": 5, "*": 0}, ["search", "fetch"], {}, ["search"], ["fetch"]),
+        ],
+        ids=["under-budget", "used-up", "parallel-calls", "wildcard-per-tool", "exact-key-wins"],
+    )
+    def test_rejects_calls_over_budget(self, budgets, pending, counts, expected_approved, expected_rejected):
+        state = _tool_state(tool_names=pending, counts=counts)
+        ToolBudgetHook(budgets=budgets).run(state)
+        if not expected_rejected:
+            assert len(state.data["messages"]) == 2
+        assert _approved_and_rejected(state) == (expected_approved, expected_rejected)
+
+    def test_rejections_precede_the_approved_calls_and_keep_reasoning_once(self):
+        state = _tool_state(tool_names=["search", "fetch"], counts={"search": 5})
+        ToolBudgetHook(budgets={"search": 5}).run(state)
+
+        _, rejected_call, rejected_result, approved_call = state.data["messages"]
+        assert rejected_call.text == "thinking"
+        assert [tc.id for tc in rejected_call.tool_calls] == ["call_0"]
+        assert rejected_result.tool_call_result.error is True
+        assert rejected_result.tool_call_result.result == (
+            "Tool budget for 'search' is used up (5/5). Continue with the results you already have."
+        )
+        assert [tc.id for tc in approved_call.tool_calls] == ["call_1"]
+        # Only the first copy keeps the text and reasoning, since the OpenAI Responses API rejects duplicates.
+        assert rejected_call.reasoning.reasoning_text == "plan"
+        assert approved_call.text is None
+        assert approved_call.reasoning is None
+
+    def test_records_rejected_calls_on_the_span(self, spying_tracer):
+        state = _tool_state(tool_names=["search", "search"], counts={"search": 1})
+        with spying_tracer.trace(operation_name="haystack.agent.hook"):
+            ToolBudgetHook(budgets={"search": 1}).run(state)
+
+        tags = spying_tracer.spans[0].tags
+        assert tags["haystack.agent.hook.tool_budget.rejected_count"] == 2
+        assert tags["haystack.agent.hook.tool_budget.rejected_calls"] == [
+            {"tool_name": "search", "tool_call_id": "call_0", "used": 1, "allowance": 1},
+            {"tool_name": "search", "tool_call_id": "call_1", "used": 1, "allowance": 1},
+        ]
+
+    def test_negative_budget_raises(self):
+        with pytest.raises(ValueError, match=re.escape("Tool budgets must be 0 or more calls, got -1 for 'search'.")):
+            ToolBudgetHook(budgets={"search": -1})
+
+    def test_to_dict_from_dict_roundtrip(self):
+        budgets = {"search": 5, "*": 20}
+        restored = ToolBudgetHook.from_dict(ToolBudgetHook(budgets=budgets).to_dict())
+        assert restored.budgets == budgets
+
+    def test_caps_tool_calls_in_an_agent_run(self):
+        agent = Agent(
+            chat_generator=MockChatGenerator(),
+            tools=[fetch],
+            hooks={"before_tool": [ToolBudgetHook(budgets={"fetch": 2})]},
+        )
+        agent.warm_up()
+        agent.chat_generator.run = MagicMock(  # type: ignore[method-assign]
+            side_effect=[
+                _fetch_reply(10),
+                {
+                    "replies": [
+                        ChatMessage.from_assistant(
+                            tool_calls=[
+                                ToolCall("fetch", {"topic": "y"}, id="a"),
+                                ToolCall("fetch", {"topic": "z"}, id="b"),
+                            ]
+                        )
+                    ]
+                },
+                {"replies": [ChatMessage.from_assistant("done")]},
+            ]
+        )
+        result = agent.run(messages=[ChatMessage.from_user("hi")])
+
+        assert result["tool_call_counts"]["fetch"] == 2
+        assert result["exit_reason"] == "text"
+        tool_results = [m.tool_call_result for m in result["messages"] if m.tool_call_result is not None]
+        assert [(r.result, r.error) for r in tool_results] == [
+            ("DATA", False),
+            ("Tool budget for 'fetch' is used up (2/2). Continue with the results you already have.", True),
+            ("DATA", False),
+        ]

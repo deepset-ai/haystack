@@ -644,7 +644,7 @@ Example using SSE (deprecated):
 
 ```python
 import json
-from haystack.tools import MCPTool, SSEServerInfo
+from haystack_integrations.tools.mcp import MCPTool, SSEServerInfo
 
 # Create tool instance
 tool = MCPTool(
@@ -661,7 +661,7 @@ Example using stdio:
 
 ```python
 import json
-from haystack.tools import MCPTool, StdioServerInfo
+from haystack_integrations.tools.mcp import MCPTool, StdioServerInfo
 
 # Create tool instance
 tool = MCPTool(
@@ -887,6 +887,21 @@ toolset = MCPToolset(
 )
 ```
 
+Example overriding the descriptions the server gives its tools:
+
+```python
+from haystack_integrations.tools.mcp import MCPToolset, StdioServerInfo
+
+# Tools listed in tool_descriptions get the given description; the others keep the server's
+toolset = MCPToolset(
+    server_info=StdioServerInfo(command="uvx", args=["mcp-server-git"]),
+    tool_names=["git_status", "git_diff", "git_log"],
+    tool_descriptions={
+        "git_diff": "Show unstaged changes. Call this before git_log when reviewing local work.",
+    },
+)
+```
+
 Example using SSE (deprecated):
 
 ```python
@@ -913,6 +928,7 @@ __init__(
     inputs_from_state: dict[str, dict[str, str]] | None = None,
     outputs_to_state: dict[str, dict[str, dict[str, Any]]] | None = None,
     outputs_to_string: dict[str, dict[str, Any]] | None = None,
+    tool_descriptions: dict[str, str] | None = None,
 ) -> None
 ```
 
@@ -944,6 +960,11 @@ Initialize the MCP toolset.
   Tool names should match available tools from the server; a warning is logged for
   unknown tools.
   Example: `{"git_diff": {"source": "diff", "handler": format_diff}}`
+- **tool_descriptions** (<code>dict\[str, str\] | None</code>) – Optional dictionary mapping tool names to the description to use instead of
+  the one the server provides. Tools not in the mapping keep the server's description.
+  Tool names should match available tools from the server; a warning is logged for
+  unknown tools.
+  Example: `{"git_diff": "Show unstaged changes in the repository."}`
 
 **Raises:**
 
@@ -1052,7 +1073,11 @@ OAuth 2.0 configuration for authenticating to an MCP server.
 
 Supports the Client Credentials grant (RFC 6749 §4.4), which is non-interactive and suited for
 machine-to-machine connections. The authorization server and its token endpoint are discovered from the
-MCP server, as described in the MCP authorization spec.
+MCP server, as described in the MCP authorization spec, and the client credentials are only sent to it if its
+metadata names the configured `issuer`. This stops an untrusted or compromised MCP server from redirecting
+the credentials to an authorization server of its choosing.
+
+Requires `mcp>=1.30.0` (v1) or `mcp>=2.2.0` (v2), the first versions that can pin the issuer.
 
 Usage example:
 
@@ -1076,10 +1101,10 @@ toolset = MCPToolset(server_info=server_info)
 
 - **client_id** (<code>str</code>) – OAuth client identifier.
 - **client_secret** (<code>Secret</code>) – OAuth client secret.
-- **issuer** (<code>str | None</code>) – Issuer identifier of the authorization server that issued the client credentials.
-  When set, tokens are only requested from an authorization server whose metadata names exactly this issuer.
-  Recommended, and required by future versions of the `mcp` SDK. Needs `mcp>=1.30.0` (v1) or `mcp>=2.2.0`
-  (v2).
+- **issuer** (<code>str</code>) – Issuer identifier of the authorization server that issued the client credentials, for example
+  `"https://auth.example.com"`. Tokens are only requested from an authorization server whose metadata names
+  exactly this issuer; any other authorization server advertised by the MCP server is rejected before the
+  client credentials are sent.
 - **scopes** (<code>list\[str\] | None</code>) – OAuth scopes to request.
 - **token_endpoint_auth_method** (<code>Literal['client_secret_basic', 'client_secret_post']</code>) – How the client authenticates to the token endpoint:
   `"client_secret_basic"` (HTTP Basic, the default) or `"client_secret_post"` (credentials in the request body).

@@ -1,0 +1,13 @@
+---
+security:
+  - |
+    ``RichConsoleUI`` and ``SimpleConsoleUI`` now display tool parameters as plain text when asking for confirmation.
+    Terminal control characters such as ANSI escape codes are removed, and ``RichConsoleUI`` no longer interprets
+    Rich markup in parameter keys and values.
+    Previously, LLM-generated parameters could hide or rewrite parts of the confirmation prompt, so a user might
+    approve a tool call without seeing its full arguments.
+    Thanks to holistis (https://github.com/holistis) for reporting this issue.
+fixes:
+  - |
+    ``RichConsoleUI`` no longer raises ``rich.errors.MarkupError`` when a tool parameter contains square-bracket text
+    such as ``[/foo]``.

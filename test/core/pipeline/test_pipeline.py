@@ -3,7 +3,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import logging
+import re
 from concurrent.futures import ThreadPoolExecutor
+from typing import Literal
 
 import pytest
 
@@ -68,6 +70,91 @@ class ListChatMessageAcceptor:
     @component.output_types(result=list[ChatMessage])
     def run(self, messages: list[ChatMessage]) -> dict[str, list[ChatMessage]]:
         return {"result": messages}
+
+
+@component
+class OptionalListStrAcceptor:
+    @component.output_types(result=list[str] | None)
+    def run(self, query: str, texts: list[str] | None = None) -> dict[str, list[str] | None]:
+        return {"result": texts}
+
+
+@component
+class SilentRouter:
+    @component.output_types(left=str, right=str)
+    def run(self) -> dict[str, str]:
+        return {}
+
+
+def _pipeline_with_unfed_auto_variadic_input() -> Pipeline:
+    p = Pipeline()
+    p.add_component("router", SilentRouter())
+    p.add_component("receiver", OptionalListStrAcceptor())
+    p.connect("router.left", "receiver.texts")
+    p.connect("router.right", "receiver.texts")
+    return p
+
+
+@component
+class OneBranchRouter:
+    @component.output_types(a=int, b=int)
+    def run(self, value: int) -> dict[str, int]:
+        return {"a": value}
+
+
+@component
+class PayloadBuilder:
+    @component.output_types(payload=int)
+    def run(self, a: int, b: int) -> dict[str, int]:
+        return {"payload": a + b}
+
+
+@component
+class Incrementer:
+    @component.output_types(value=int)
+    def run(self, value: int) -> dict[str, int]:
+        return {"value": value + 1}
+
+
+@component
+class TokenRouter:
+    """Sends `loop` and `token` on the first pass and only `loop` afterwards. `done` is never sent."""
+
+    @component.output_types(loop=int, token=str, done=int)
+    def run(self, value: int) -> dict[str, int | str]:
+        if value < 2:
+            return {"loop": value, "token": "t"}
+        return {"loop": value}
+
+
+@component
+class Gate:
+    @component.output_types(value=int)
+    def run(self, value: int, token: str) -> dict[str, int]:
+        return {"value": value}
+
+
+def _pipeline_blocked_on_missing_branch() -> tuple[Pipeline, dict]:
+    p = Pipeline()
+    p.add_component("router", OneBranchRouter())
+    p.add_component("payload_builder", PayloadBuilder())
+    p.connect("router.a", "payload_builder.a")
+    p.connect("router.b", "payload_builder.b")
+    return p, {"router": {"value": 1}}
+
+
+def _pipeline_blocked_inside_loop() -> tuple[Pipeline, dict]:
+    p = Pipeline()
+    p.add_component("joiner", BranchJoiner(int))
+    p.add_component("inc", Incrementer())
+    p.add_component("router", TokenRouter())
+    p.add_component("gate", Gate())
+    p.connect("joiner.value", "inc.value")
+    p.connect("inc.value", "router.value")
+    p.connect("router.loop", "gate.value")
+    p.connect("router.token", "gate.token")
+    p.connect("gate.value", "joiner.value")
+    return p, {"joiner": {"value": 0}}
 
 
 @component
@@ -306,6 +393,31 @@ class TestPipeline:
         assert "Cannot run pipeline - the pipeline appears to be blocked." in caplog.text
         assert " - 'second' (SimpleComponentTwoInputs)" in caplog.text
 
+    @pytest.mark.parametrize(
+        "build_pipeline, expected_blocked",
+        [(_pipeline_blocked_on_missing_branch, ["payload_builder"]), (_pipeline_blocked_inside_loop, ["gate"])],
+        ids=["missing-branch", "inside-loop"],
+    )
+    def test_run_blocked_warning_names_only_the_blocked_component(self, caplog, build_pipeline, expected_blocked):
+        caplog.set_level(logging.WARNING)
+        p, data = build_pipeline()
+        p.run(data)
+        assert re.findall(r"- '(\w+)' \(", caplog.text) == expected_blocked
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "build_pipeline, expected_blocked",
+        [(_pipeline_blocked_on_missing_branch, ["payload_builder"]), (_pipeline_blocked_inside_loop, ["gate"])],
+        ids=["missing-branch", "inside-loop"],
+    )
+    async def test_run_async_blocked_warning_names_only_the_blocked_component(
+        self, caplog, build_pipeline, expected_blocked
+    ):
+        caplog.set_level(logging.WARNING)
+        p, data = build_pipeline()
+        await p.run_async(data)
+        assert re.findall(r"- '(\w+)' \(", caplog.text) == expected_blocked
+
     def test_pipeline_ensure_inputs_are_deep_copied(self):
         """
         Test to ensure that pipeline deep copies the inputs before passing them to components.
@@ -493,6 +605,16 @@ class TestPipeline:
         result = p.run({})
         assert [m.text for m in result["receiver"]["result"]] == ["hello", "world", "!"]
 
+    def test_run_auto_variadic_input_with_no_sender_output_gets_default(self):
+        """An auto-joined list input that no sender feeds gets its own default, not the default wrapped in a list."""
+        result = _pipeline_with_unfed_auto_variadic_input().run({"receiver": {"query": "q"}})
+        assert result["receiver"]["result"] is None
+
+    @pytest.mark.asyncio
+    async def test_run_async_auto_variadic_input_with_no_sender_output_gets_default(self):
+        result = await _pipeline_with_unfed_auto_variadic_input().run_async({"receiver": {"query": "q"}})
+        assert result["receiver"]["result"] is None
+
     def test_connect_rejects_list_of_documents_to_single_document(self):
         @component
         class DocsProducer:
@@ -551,3 +673,32 @@ class TestPipeline:
         p.add_component("consumer", SingleStrConsumer())
         p.connect("producer.texts", "consumer.text")
         assert p.run({}) == {"consumer": {"out": "only-one"}}
+
+    def test_run_wraps_literal_output_into_list_input(self):
+        @component
+        class LiteralProducer:
+            @component.output_types(label=Literal["a", "b"])
+            def run(self) -> dict[str, str]:
+                return {"label": "a"}
+
+        p = Pipeline()
+        p.add_component("producer", LiteralProducer())
+        p.add_component("receiver", ListStrAcceptor())
+        p.connect("producer.label", "receiver.texts")
+
+        assert p.run({}) == {"receiver": {"result": ["a"]}}
+
+    @pytest.mark.asyncio
+    async def test_run_async_wraps_literal_output_into_list_input(self):
+        @component
+        class LiteralProducer:
+            @component.output_types(label=Literal["a", "b"])
+            def run(self) -> dict[str, str]:
+                return {"label": "a"}
+
+        p = Pipeline()
+        p.add_component("producer", LiteralProducer())
+        p.add_component("receiver", ListStrAcceptor())
+        p.connect("producer.label", "receiver.texts")
+
+        assert await p.run_async({}) == {"receiver": {"result": ["a"]}}

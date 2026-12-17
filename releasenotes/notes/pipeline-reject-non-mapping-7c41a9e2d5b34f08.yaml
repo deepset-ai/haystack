@@ -1,0 +1,4 @@
+---
+fixes:
+  - |
+    ``Pipeline.from_dict`` and ``Pipeline.loads`` now raise a ``DeserializationError`` instead of an ``AttributeError`` when the input or its ``components`` entry is not a mapping, such as an empty YAML document.

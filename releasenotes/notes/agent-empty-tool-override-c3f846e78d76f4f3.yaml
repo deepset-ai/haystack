@@ -1,0 +1,3 @@
+---
+fixes:
+  - Passing ``tools=[]`` to ``Agent.run()`` or ``Agent.run_async()`` now runs without tools even when the agent has no tools configured.

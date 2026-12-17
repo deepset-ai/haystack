@@ -1,0 +1,6 @@
+fixes:
+  - |
+    ``AskOncePolicy`` now remembers every confirmed set of parameters for a tool. Before, it kept only the last one,
+    so after confirming a tool call with parameters A and then with parameters B, a repeat call with A asked for
+    confirmation again. The policy now also stores a copy of the confirmed parameters, so changing the dict afterwards
+    doesn't change what counts as approved.
