@@ -1,0 +1,98 @@
+---
+title: "OtariWebSearchTool"
+id: otariwebsearchtool
+slug: "/otariwebsearchtool"
+description: "A Tool that allows Agents to search the web through an Otari LLM gateway."
+---
+
+# OtariWebSearchTool
+
+A Tool that allows Agents to search the web through an [Otari](https://github.com/mozilla-ai/otari) LLM gateway.
+
+<div className="key-value-table">
+
+|  |  |
+| --- | --- |
+| **Mandatory init variables** | `api_key`: An Otari API key. Can be set with `OTARI_API_KEY` env var. |
+| **API reference**            | [Otari](/reference/integrations-otari) |
+| **GitHub link**              | https://github.com/deepset-ai/haystack-core-integrations/blob/main/integrations/otari/src/haystack_integrations/tools/otari/web_tools.py |
+| **Package name**             | `otari-haystack` |
+
+</div>
+
+## Overview
+
+`OtariWebSearchTool` wraps the [`OtariWebSearch`](../../pipeline-components/websearch/otariwebsearch.mdx) component, providing a tool interface for use in agent workflows. The gateway runs the search on the search provider set up for your API key. See [Web search on the gateway](../../pipeline-components/websearch/otariwebsearch.mdx#web-search-on-the-gateway) for the setup.
+
+The LLM can only pass a `query`. The number of results, the gateway, and the end user that a search is tracked for are set by your application when it creates the tool.
+
+Results are formatted as a string, with each result showing its title, its URL, and the first 1,000 characters of its text. This makes it straightforward for the LLM to cite its sources. The default description tells the LLM to treat the results as untrusted data.
+
+To let an Agent also read the pages it finds, add the [`OtariWebFetchTool`](otariwebfetchtool.mdx).
+
+### Parameters
+
+All parameters are keyword-only.
+
+- `api_key` is _mandatory_ and holds the Otari API key. The default setting reads it from the `OTARI_API_KEY` environment variable.
+- `api_base_url` is _optional_ and sets the gateway to call. If unset, the `OTARI_BASE_URL` environment variable or otari.ai at `https://api.otari.ai/api/v1` applies. See [Gateways](../../pipeline-components/websearch/otariwebsearch.mdx#gateways).
+- `top_k` is _optional_ and sets the maximum number of results to return, from 1 to 20. It defaults to 5.
+- `user` and `end_user_budget_id` are _optional_ and name the end user of a service key that the searches are tracked for, and the budget to start a new end user on.
+- `timeout` and `max_retries` are _optional_ and default to 30 seconds and no retries.
+- `name` is _optional_ and defaults to "otari_web_search". Specifies the name of the tool.
+- `description` is _optional_ and provides context to the LLM about what the tool does. If not provided, a default description is applied.
+
+To create the tool for the same gateway and API key as an [`OtariChatGenerator`](../../pipeline-components/generators/otarichatgenerator.mdx), use `OtariWebSearchTool.from_chat(generator)`. It accepts all parameters except `api_key` and `api_base_url`.
+
+## Usage
+
+Install the Otari integration to use the `OtariWebSearchTool`:
+
+```shell
+pip install otari-haystack
+```
+
+### On its own
+
+Basic usage to search the web:
+
+```python
+from haystack_integrations.tools.otari import OtariWebSearchTool
+
+tool = OtariWebSearchTool(top_k=3)
+
+result = tool.invoke(query="What is Haystack by deepset?")
+
+for document in result["documents"]:
+    print(document.meta["title"], "-", document.meta["url"])
+# >> What is Haystack? deepset’s open-source framework for produ… - https://www.promptlayer.com/glossary/haystack
+# >> Haystack Enterprise Platform | Sovereign AI for Agents - https://www.deepset.ai/haystack-platform
+# >> What is Haystack? 2026 Deepset RAG Guide - https://futureagi.com/blog/what-is-haystack-2026
+```
+
+### With an Agent
+
+You can use `OtariWebSearchTool` with the [Agent](../../pipeline-components/agents-1/agent.mdx) component. The Agent will automatically invoke the tool when it needs information from the web.
+
+```python
+from haystack.components.agents import Agent
+from haystack.dataclasses import ChatMessage
+from haystack_integrations.components.generators.otari import OtariChatGenerator
+from haystack_integrations.tools.otari import OtariWebSearchTool
+
+generator = OtariChatGenerator()
+
+agent = Agent(
+    chat_generator=generator,
+    tools=[OtariWebSearchTool.from_chat(generator, top_k=3)],
+)
+
+result = agent.run(messages=[ChatMessage.from_user("What is Haystack by deepset?")])
+
+print(result["last_message"].text)
+# >> Haystack by deepset is an open-source Python framework for building applications
+# >> powered by large language models (LLMs), such as AI agents, document
+# >> question-answering systems, and search tools. ...
+# >>
+# >> [Haystack documentation](https://docs.haystack.deepset.ai/docs/intro)
+```
