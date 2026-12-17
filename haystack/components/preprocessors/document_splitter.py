@@ -277,7 +277,7 @@ class DocumentSplitter:
         with `split_overlap` overlap, then decodes each chunk back to a string.
         Stops once a chunk reaches the end of the document, avoiding overlap-only trailing chunks.
         """
-        tokens = self._tiktoken_tokenizer.encode_ordinary(doc.content)  # type: ignore[union-attr, arg-type]
+        tokens = self._tiktoken_tokenizer.encode_ordinary(doc.content)  # type: ignore[union-attr]
         if not tokens:
             if self.skip_empty_documents:
                 return []

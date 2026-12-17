@@ -32,7 +32,9 @@ class TestCSVToDocument:
         bytestream = ByteStream.from_file_path(test_files_path / "csv" / "sample_1.csv")
         bytestream.meta["file_path"] = str(test_files_path / "csv" / "sample_1.csv")
         bytestream.meta["key"] = "value"
-        files = [bytestream, test_files_path / "csv" / "sample_2.csv", test_files_path / "csv" / "sample_3.csv"]
+        file_2 = test_files_path / "csv" / "sample_2.csv"
+        file_3 = test_files_path / "csv" / "sample_3.csv"
+        files = [bytestream, file_2, file_3]
         converter = CSVToDocument()
         output = converter.run(sources=files)
         docs = output["documents"]
@@ -40,8 +42,8 @@ class TestCSVToDocument:
         assert docs[0].content == "Name,Age\r\nJohn Doe,27\r\nJane Smith,37\r\nMike Johnson,47\r\n"
         assert isinstance(docs[0].content, str)
         assert docs[0].meta == {"file_path": os.path.basename(bytestream.meta["file_path"]), "key": "value"}
-        assert docs[1].meta["file_path"] == os.path.basename(files[1])
-        assert docs[2].meta["file_path"] == os.path.basename(files[2])
+        assert docs[1].meta["file_path"] == os.path.basename(file_2)
+        assert docs[2].meta["file_path"] == os.path.basename(file_3)
 
     def test_run_with_store_full_path_false(self, test_files_path):
         """

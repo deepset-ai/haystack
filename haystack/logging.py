@@ -264,7 +264,7 @@ def _patch_structlog_call_information(logger: logging.Logger) -> None:
             sinfo = _format_stack(f) if stack_info else None
             return f.f_code.co_filename, f.f_lineno, f.f_code.co_name, sinfo
 
-        logger.findCaller = findCaller  # type: ignore
+        logger.findCaller = findCaller
     except ImportError:
         pass
 
