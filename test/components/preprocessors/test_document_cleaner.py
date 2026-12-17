@@ -122,6 +122,35 @@ class TestDocumentCleaner:
         assert "Line one.\nLine two." in lf_result
         assert crlf_result == lf_result.replace("\n", "\r\n")
 
+    def test_remove_empty_lines_crlf_matches_lf_without_extra_whitespace_removal(self):
+        lf_text = "Line one.\n\n  \nLine two.\nLine three.\n\f\n \nPage two.\nEnd.\n"
+        cleaner = DocumentCleaner(remove_extra_whitespaces=False, remove_empty_lines=True)
+
+        lf_result = cleaner.run(documents=[Document(content=lf_text)])["documents"][0].content
+        crlf_result = cleaner.run(documents=[Document(content=lf_text.replace("\n", "\r\n"))])["documents"][0].content
+
+        assert lf_result == "Line one.\nLine two.\nLine three.\fPage two.\nEnd."
+        assert crlf_result == lf_result.replace("\n", "\r\n")
+        assert "\r\f" not in crlf_result
+        assert not crlf_result.endswith("\r")
+
+    @pytest.mark.parametrize(
+        "text, expected",
+        [
+            ("a\r\nb\r\n", "a\r\nb"),
+            ("a\r\nb\r\n\r\n", "a\r\nb"),
+            ("a\r\n  \r\nb", "a\r\nb"),
+            ("  \r\n\r\n", ""),
+            ("a\r\nb", "a\r\nb"),
+            ("a\rb\r\nc\r\n", "a\rb\r\nc"),
+            ("a\r\nb\n\r\nc\n", "a\r\nb\nc"),
+        ],
+    )
+    def test_remove_empty_lines_crlf_single_page(self, text, expected):
+        cleaner = DocumentCleaner(remove_extra_whitespaces=False, remove_empty_lines=True)
+        result = cleaner.run(documents=[Document(content=text)])["documents"][0].content
+        assert result == expected
+
     def test_remove_substrings(self):
         cleaner = DocumentCleaner(remove_substrings=["This", "A", "words", "🪲"])
         result = cleaner.run(documents=[Document(content="This is a text with some words.\f🪲")])
