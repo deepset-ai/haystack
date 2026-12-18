@@ -1,5 +1,7 @@
 ---
 fixes:
   - |
-    Fixed ``Pipeline.run()`` and ``Pipeline.run_async()`` retaining stale unconnected outputs from an earlier
-    iteration when a component runs again in a loop and emits only connected outputs.
+    Fixed ``Pipeline.run()`` and ``Pipeline.run_async()`` retaining stale outputs from an earlier
+    iteration when a component runs again in a loop and emits only connected outputs or an empty
+    output dictionary (the earlier entry is now removed unless the component is listed in
+    ``include_outputs_from``).
