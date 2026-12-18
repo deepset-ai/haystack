@@ -261,8 +261,21 @@ class DOCXToDocument:
         :param document: The DOCX Document object.
         :returns: List of strings (paragraph texts and table representations) with page breaks added as '\f' characters.
         """
+        return self._extract_block_elements(document.element.body, document)
+
+    def _extract_block_elements(
+        self, container: Any, document: "DocxDocument", *, include_text_boxes: bool = True
+    ) -> list[str]:
+        """
+        Extracts paragraphs, tables, and non-placeholder block-level content controls from an XML container.
+
+        :param container: A block container element such as `w:body`, `w:sdtContent`, or `w:txbxContent`.
+        :param document: The DOCX Document object.
+        :param include_text_boxes: Whether to extract anchored text boxes from paragraphs inside `container`.
+        :returns: List of extracted strings in document order.
+        """
         elements = []
-        for element in document.element.body:
+        for element in container:
             if isinstance(element, _Comment):
                 continue
             if element.tag.endswith("p"):
@@ -272,7 +285,8 @@ class DOCXToDocument:
                 else:
                     para_text = self._process_links_in_paragraph(paragraph)
                 elements.append(para_text)
-                elements.extend(self._extract_text_boxes(element, document))
+                if include_text_boxes:
+                    elements.extend(self._extract_text_boxes(element, document))
             elif element.tag.endswith("tbl"):
                 table = docx.table.Table(element, document)
                 table_str = (
@@ -281,6 +295,11 @@ class DOCXToDocument:
                     else self._table_to_csv(table)
                 )
                 elements.append(table_str)
+            elif element.tag == _CONTENT_CONTROL_TAG and not self._shows_placeholder(element):
+                for control_content in element.iterchildren(_CONTENT_CONTROL_CONTENT_TAG):
+                    elements.extend(
+                        self._extract_block_elements(control_content, document, include_text_boxes=include_text_boxes)
+                    )
 
         return elements
 
@@ -300,16 +319,7 @@ class DOCXToDocument:
             # Skip the `mc:Fallback` copy, or the same text is emitted twice.
             if any(ancestor.tag == _FALLBACK_TAG for ancestor in text_box.iterancestors()):
                 continue
-            for child in text_box:
-                if child.tag.endswith("p"):
-                    elements.append(self._process_links_in_paragraph(Paragraph(child, document)))
-                elif child.tag.endswith("tbl"):
-                    table = docx.table.Table(child, document)
-                    elements.append(
-                        self._table_to_markdown(table)
-                        if self.table_format == DOCXTableFormat.MARKDOWN
-                        else self._table_to_csv(table)
-                    )
+            elements.extend(self._extract_block_elements(text_box, document, include_text_boxes=False))
         return elements
 
     def _process_paragraph_with_page_breaks(self, paragraph: "Paragraph") -> str:

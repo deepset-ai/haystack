@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    ``DOCXToDocument`` now extracts paragraphs, links, anchored text boxes, and tables inside non-placeholder
+    block-level Word content controls (``<w:sdt><w:sdtContent>``) in the document body and inside text boxes
+    (``<w:txbxContent>``), while still skipping placeholder-only controls (``<w:showingPlcHdr/>``).
