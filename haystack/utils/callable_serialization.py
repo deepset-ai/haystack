@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import functools
 import inspect
 from collections.abc import Callable
 from typing import Any
@@ -45,6 +46,9 @@ def serialize_callable(callable_handle: Callable) -> str:
         raise SerializationError("Serialization of lambdas is not supported.")
     if "<locals>" in qualname:
         raise SerializationError("Serialization of nested functions is not supported.")
+
+    if isinstance(callable_handle, functools.partial):
+        raise SerializationError("Serialization of partial functions is not supported.")
 
     name = qualname or callable_handle.__name__
 

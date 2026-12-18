@@ -128,8 +128,8 @@ Hooks are callables that receive the live `State` and run at specific points in 
 - `on_exit`: runs when the Agent is about to stop on an exit condition. An `on_exit` hook can keep the Agent
   running by setting `state.set("continue_run", True)`.
 
-Use the `@hook` decorator to build a hook from a function. This `on_exit` hook keeps the Agent running until a
-required tool has been called.
+Use the `@hook` decorator to build a hook from a function. This `on_exit` hook keeps the Agent running when it
+stops with a text reply, until it finishes by calling `save_result`.
 
 ```python
 from haystack.components.agents import Agent
@@ -150,14 +150,17 @@ def save_result(content: Annotated[str, "The result to save"]) -> str:
 
 @hook
 def require_save(state: State) -> None:
-    if state.get("tool_call_counts", {}).get("save_result", 0) == 0:
-        state.set("messages", [ChatMessage.from_system("Call `save_result` before finishing.")])
+    if state.data.get("exit_reason") == "text":
+        # Marked as a system reminder so context compaction doesn't take it for the user's task
+        nudge = ChatMessage.from_user("Call `save_result` before finishing.", meta={"system_reminder": True})
+        state.set("messages", [nudge])
         state.set("continue_run", True)  # keep the Agent running instead of stopping
 
 
 agent = Agent(
     chat_generator=OpenAIResponsesChatGenerator(),
     tools=[save_result],
+    exit_conditions=["save_result"],
     hooks={"on_exit": [require_save]},
 )
 ```
@@ -350,6 +353,7 @@ Process messages and execute tools until an exit condition is met.
   precedence, keys set only at initialization are kept.
 - **tools** (<code>ToolsType | list\[str\] | None</code>) – Optional list of Tool objects, a Toolset, or list of tool names to use for this run.
   When passing tool names, tools are selected from the Agent's originally configured tools.
+  Pass an empty list to run without tools.
   Tool and Toolset objects passed here are warmed up automatically; the caller is responsible for
   closing them if they hold resources.
 - **hook_context** (<code>dict\[str, Any\] | None</code>) – Optional dictionary of request-scoped resources made available to hooks via
@@ -377,7 +381,7 @@ Process messages and execute tools until an exit condition is met.
   `messages` whose `tool_call_result.origin.tool_name` matches it, which may not be `last_message` when
   the model called several tools at once), or `"max_agent_steps"` (the Agent hit `max_agent_steps` before
   meeting an exit condition), or a custom reason a hook supplied through the `stop_run` state key.
-- Any additional keys defined in the `state_schema`.
+- Additional keys from `state_schema` passed as inputs or set during the run.
 
 #### run_async
 
@@ -409,6 +413,7 @@ if available.
   precedence, keys set only at initialization are kept.
 - **tools** (<code>ToolsType | list\[str\] | None</code>) – Optional list of Tool objects, a Toolset, or list of tool names to use for this run.
   When passing tool names, tools are selected from the Agent's originally configured tools.
+  Pass an empty list to run without tools.
   Tool and Toolset objects passed here are warmed up automatically; the caller is responsible for
   closing them if they hold resources.
 - **hook_context** (<code>dict\[str, Any\] | None</code>) – Optional dictionary of request-scoped resources made available to hooks via
@@ -436,7 +441,7 @@ if available.
   `messages` whose `tool_call_result.origin.tool_name` matches it, which may not be `last_message` when
   the model called several tools at once), or `"max_agent_steps"` (the Agent hit `max_agent_steps` before
   meeting an exit condition), or a custom reason a hook supplied through the `stop_run` state key.
-- Any additional keys defined in the `state_schema`.
+- Additional keys from `state_schema` passed as inputs or set during the run.
 
 ## state/state
 

@@ -43,6 +43,8 @@ bj.run(value=[3, 4, 5])
 # ValueError: BranchJoiner expects only one input, but 3 were received.
 ```
 
+Only one of the connected branches should produce output in each pipeline run, for example, the branch chosen by a router or the branch that continues a loop. `BranchJoiner` runs as soon as it receives a value, so if several branches produce output at different times, it runs once per value and every component after it runs multiple times too. To collect the outputs of several branches, use a joiner that waits for all of them, such as [`ListJoiner`](listjoiner.mdx) or [`DocumentJoiner`](documentjoiner.mdx).
+
 ## Usage
 
 ### On its own
@@ -96,7 +98,7 @@ pipe = Pipeline()
 
 # Add components to the pipeline
 pipe.add_component("joiner", BranchJoiner(list[ChatMessage]))
-pipe.add_component("fc_llm", OpenAIChatGenerator(model="gpt-4.1-mini"))
+pipe.add_component("fc_llm", OpenAIChatGenerator())
 pipe.add_component("validator", JsonSchemaValidator(json_schema=person_schema))
 
 # Connect components

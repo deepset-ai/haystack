@@ -1,0 +1,227 @@
+---
+title: "HuggingFaceAPIChatGenerator"
+id: huggingfaceapichatgenerator
+slug: "/huggingfaceapichatgenerator"
+description: "This generator enables chat completion using various Hugging Face APIs."
+hep_available: true
+---
+
+# HuggingFaceAPIChatGenerator
+
+This generator enables chat completion using various Hugging Face APIs.
+
+<div className="key-value-table">
+
+|  |  |
+| --- | --- |
+| **Most common position in a pipeline** | After a [`ChatPromptBuilder`](../builders/chatpromptbuilder.mdx) |
+| **Mandatory init variables** | `api_type`: The type of Hugging Face API to use  <br /> <br />`api_params`: A dictionary with one of the following keys:  <br /> <br />- `model`: Hugging Face model ID. Required when `api_type` is `SERVERLESS_INFERENCE_API`.**OR** - `url`: URL of the inference endpoint. Required when `api_type` is `INFERENCE_ENDPOINTS` or `TEXT_GENERATION_INFERENCE`. |
+| **Mandatory run variables** | `messages`: A list of [`ChatMessage`](../../concepts/data-classes/chatmessage.mdx) objects representing the chat or a plain string |
+| **Output variables** | `replies`: A list of replies of the LLM to the input chat |
+| **API reference** | [Hugging Face API](/reference/integrations-huggingface-api) |
+| **GitHub link** | https://github.com/deepset-ai/haystack-core-integrations/tree/main/integrations/huggingface_api |
+| **Package name** | `huggingface-api-haystack` |
+
+</div>
+
+## Overview
+
+`HuggingFaceAPIChatGenerator` can be used to generate chat completions using different Hugging Face APIs:
+
+- [Inference Providers](https://huggingface.co/docs/inference-providers/index)
+- [Inference Endpoints](https://huggingface.co/inference-endpoints)
+- [Self-hosted Text Generation Inference](https://github.com/huggingface/text-generation-inference)
+
+This component's main input is a list of `ChatMessage` objects. `ChatMessage` is a data class that contains a message, a role (who generated the message, such as `user`, `assistant`, `system`, `tool`), and optional metadata. If a string is passed, it is converted into a list containing a single `ChatMessage` with the `user` role. For more information, check out our [`ChatMessage` docs](../../concepts/data-classes/chatmessage.mdx).
+
+By default, the component reads `HF_API_TOKEN` first, then `HF_TOKEN`. You can also pass a token explicitly with `token` at initialization.
+
+### Streaming
+
+This Generator supports [streaming](guides-to-generators/choosing-the-right-generator.mdx#streaming-support) the tokens from the LLM directly in output. To do so, pass a function to the `streaming_callback` init parameter.
+
+## Usage
+
+Install the `huggingface-api-haystack` package to use the `HuggingFaceAPIChatGenerator`:
+
+```shell
+pip install huggingface-api-haystack
+```
+
+### On its own
+
+#### Using Inference Providers
+
+Use an account with purchased or plan-included [compute credits](https://huggingface.co/docs/inference-providers/pricing). For a [fine-grained token](https://huggingface.co/settings/tokens), enable **Make calls to Inference Providers**.
+
+Set `api_params["model"]` to a supported chat model. Omit `provider` (equivalent to `provider="auto"`) to let the router select an available provider and fall back to another when needed.
+
+Append a routing suffix to the model ID to choose how requests are routed. For example, `google/gemma-4-26B-A4B-it:deepinfra` selects DeepInfra, and `google/gemma-4-26B-A4B-it:fastest` selects the fastest available provider.
+
+```python
+from haystack_integrations.components.generators.huggingface_api import (
+    HuggingFaceAPIChatGenerator,
+)
+from haystack.dataclasses import ChatMessage
+from haystack.utils import Secret
+from haystack_integrations.common.huggingface_api.utils import HFGenerationAPIType
+
+messages = [
+    ChatMessage.from_system("You are a helpful, respectful and honest assistant"),
+    ChatMessage.from_user("What's Natural Language Processing?"),
+]
+
+# the api_type can be expressed using the HFGenerationAPIType enum or as a string
+api_type = HFGenerationAPIType.SERVERLESS_INFERENCE_API
+api_type = "serverless_inference_api"  # this is equivalent to the above
+
+generator = HuggingFaceAPIChatGenerator(
+    api_type=api_type,
+    api_params={"model": "google/gemma-4-26B-A4B-it"},
+    token=Secret.from_env_var("HF_API_TOKEN"),
+)
+
+result = generator.run(messages)
+print(result)
+```
+
+#### Using Inference Endpoints
+
+Deploy a model on a [dedicated Inference Endpoint](https://huggingface.co/docs/inference-endpoints/index) and pass its URL in `api_params["url"]`. Hugging Face lists [hourly rates and bills by the minute](https://huggingface.co/docs/inference-endpoints/pricing).
+
+Public endpoints accept anonymous requests. The example below uses a token for an endpoint that [requires authentication](https://huggingface.co/docs/inference-endpoints/guides/configuration).
+
+```python
+from haystack_integrations.components.generators.huggingface_api import (
+    HuggingFaceAPIChatGenerator,
+)
+from haystack.dataclasses import ChatMessage
+from haystack.utils import Secret
+
+messages = [
+    ChatMessage.from_system("You are a helpful, respectful and honest assistant"),
+    ChatMessage.from_user("What's Natural Language Processing?"),
+]
+
+generator = HuggingFaceAPIChatGenerator(
+    api_type="inference_endpoints",
+    api_params={"url": "<your-inference-endpoint-url>"},
+    token=Secret.from_env_var("HF_API_TOKEN"),
+)
+
+result = generator.run(messages)
+print(result)
+```
+
+#### Using Inference Providers with Text and Image Input
+
+You can also use this component with multimodal models that support both text and image input:
+
+```python
+from haystack_integrations.components.generators.huggingface_api import (
+    HuggingFaceAPIChatGenerator,
+)
+from haystack.dataclasses import ChatMessage, ImageContent
+from haystack.utils import Secret
+from haystack_integrations.common.huggingface_api.utils import HFGenerationAPIType
+
+# Create an image from file path, URL, or base64
+image = ImageContent.from_file_path("path/to/your/image.jpg")
+
+# Create a multimodal message with both text and image
+messages = [
+    ChatMessage.from_user(content_parts=["Describe this image in detail", image]),
+]
+
+generator = HuggingFaceAPIChatGenerator(
+    api_type=HFGenerationAPIType.SERVERLESS_INFERENCE_API,
+    api_params={"model": "Qwen/Qwen3.5-9B"},
+    token=Secret.from_token("<your-api-key>"),
+)
+
+result = generator.run(messages)
+print(result)
+```
+
+#### Using Self-Hosted Text Generation Inference (TGI)
+
+[Hugging Face Text Generation Inference](https://github.com/huggingface/text-generation-inference) is a toolkit for efficiently deploying and serving LLMs.
+
+TGI is in maintenance mode. To serve a chat model locally with Docker, run:
+
+```shell
+model=HuggingFaceH4/zephyr-7b-beta
+volume=$PWD/data # share a volume with the Docker container to avoid downloading weights every run
+
+docker run --gpus all --shm-size 1g -p 8080:80 -v $volume:/data ghcr.io/huggingface/text-generation-inference:1.4 --model-id $model
+```
+
+For more information, refer to the [official TGI repository](https://github.com/huggingface/text-generation-inference).
+
+The Generator expects the `url` of your TGI instance in `api_params`.
+
+```python
+from haystack_integrations.components.generators.huggingface_api import (
+    HuggingFaceAPIChatGenerator,
+)
+from haystack.dataclasses import ChatMessage
+
+messages = [
+    ChatMessage.from_system("You are a helpful, respectful and honest assistant"),
+    ChatMessage.from_user("What's Natural Language Processing?"),
+]
+
+generator = HuggingFaceAPIChatGenerator(
+    api_type="text_generation_inference",
+    api_params={"url": "http://localhost:8080"},
+)
+
+result = generator.run(messages)
+print(result)
+```
+
+### In a pipeline
+
+```python
+from haystack.components.builders import ChatPromptBuilder
+from haystack_integrations.components.generators.huggingface_api import (
+    HuggingFaceAPIChatGenerator,
+)
+from haystack.dataclasses import ChatMessage
+from haystack import Pipeline
+from haystack.utils import Secret
+from haystack_integrations.common.huggingface_api.utils import HFGenerationAPIType
+
+prompt_builder = ChatPromptBuilder()
+llm = HuggingFaceAPIChatGenerator(
+    api_type=HFGenerationAPIType.SERVERLESS_INFERENCE_API,
+    api_params={"model": "google/gemma-4-26B-A4B-it"},
+    token=Secret.from_env_var("HF_API_TOKEN"),
+)
+
+pipe = Pipeline()
+pipe.add_component("prompt_builder", prompt_builder)
+pipe.add_component("llm", llm)
+pipe.connect("prompt_builder.prompt", "llm.messages")
+location = "Berlin"
+messages = [
+    ChatMessage.from_system(
+        "Always respond in German even if some input data is in other languages.",
+    ),
+    ChatMessage.from_user("Tell me about {{location}}"),
+]
+result = pipe.run(
+    data={
+        "prompt_builder": {
+            "template_variables": {"location": location},
+            "template": messages,
+        },
+    },
+)
+
+print(result)
+```
+
+## Additional References
+
+🧑‍🍳 Cookbook: [Build with Google Gemma: chat and RAG](https://haystack.deepset.ai/cookbook/gemma_chat_rag)

@@ -110,6 +110,18 @@ class TestDocumentCleaner:
             "This is a text with some words. There is a second sentence. And there is a third sentence.\f"
         )
 
+    @pytest.mark.parametrize("remove_empty_lines", [True, False])
+    def test_remove_whitespaces_crlf_matches_lf(self, remove_empty_lines):
+        lf_text = "Line one.\nLine two.  \n\nLine \n three.\n \nLine four.\f Line five.\n"
+        cleaner = DocumentCleaner(remove_empty_lines=remove_empty_lines)
+
+        lf_result = cleaner.run(documents=[Document(content=lf_text)])["documents"][0].content
+        crlf_result = cleaner.run(documents=[Document(content=lf_text.replace("\n", "\r\n"))])["documents"][0].content
+
+        assert lf_result is not None
+        assert "Line one.\nLine two." in lf_result
+        assert crlf_result == lf_result.replace("\n", "\r\n")
+
     def test_remove_substrings(self):
         cleaner = DocumentCleaner(remove_substrings=["This", "A", "words", "🪲"])
         result = cleaner.run(documents=[Document(content="This is a text with some words.\f🪲")])
@@ -121,6 +133,27 @@ class TestDocumentCleaner:
         result = cleaner.run(documents=[Document(content="This is a  text \f with   some words.")])
         assert len(result["documents"]) == 1
         assert result["documents"][0].content == "This is a text\fwith some words."
+
+    @pytest.mark.parametrize(
+        "content, expected",
+        [
+            ("    def f():\n        return 1\n", "    def f():\n        return 1\n"),
+            ("    keep indent [TODO] here\n", "keep indent  here"),
+            ("\n# Page 1 [TODO]\n\f\n## Page 2\n    indented\n", "# Page 1\f\n## Page 2\n    indented\n"),
+        ],
+        ids=["no-match", "match", "multi-page"],
+    )
+    def test_remove_regex_strips_only_matching_pages(self, content, expected):
+        cleaner = DocumentCleaner(remove_empty_lines=False, remove_extra_whitespaces=False, remove_regex=r"\[TODO\]")
+        result = cleaner.run(documents=[Document(content=content)])
+        assert result["documents"][0].content == expected
+
+    def test_remove_regex_with_strip_whitespaces(self):
+        cleaner = DocumentCleaner(
+            remove_empty_lines=False, remove_extra_whitespaces=False, remove_regex=r"Page \d$", strip_whitespaces=True
+        )
+        result = cleaner.run(documents=[Document(content="\n  Body 1\nPage 1\f  Body 2  \n")])
+        assert result["documents"][0].content == "Body 1\f  Body 2"
 
     def test_remove_repeated_substrings(self):
         cleaner = DocumentCleaner(
@@ -168,6 +201,23 @@ class TestDocumentCleaner:
         # With no genuine repeated header/footer, all three pages must round-trip unchanged and in order.
         assert result.content.split("\f") == ["PAGE ONE", "The quick brown fox jumps high", "PAGE THREE"]
         assert result.content == text
+
+    @pytest.mark.parametrize("position", ["header", "footer"])
+    def test_remove_repeated_substrings_breaks_ties_deterministically(self, position):
+        cleaner = DocumentCleaner(
+            remove_empty_lines=False, remove_extra_whitespaces=False, remove_repeated_substrings=True
+        )
+        # Eight equally long candidates; the one that appears first must win regardless of set order.
+        tied_phrases = [f"{letter * 3} {letter * 3} {letter * 3}" for letter in "ABCDEFGH"]
+
+        def page(i: int) -> str:
+            repeated = " ".join(f"{phrase} p{i}" for phrase in tied_phrases)
+            body = " ".join(f"w{i}x{j}" for j in range(80))
+            return f"{repeated} {body}" if position == "header" else f"{body} {repeated}"
+
+        pages = ["First page", page(1), page(2), page(3), "Last page"]
+        result = cleaner.run(documents=[Document(content="\f".join(pages))])["documents"][0]
+        assert result.content == "\f".join(p.replace(tied_phrases[0], "") for p in pages)
 
     def test_copy_metadata(self):
         cleaner = DocumentCleaner()
@@ -264,6 +314,7 @@ class TestDocumentCleaner:
             score=0.1,
             embedding=[0.1, 0.2, 0.3],
             sparse_embedding=SparseEmbedding([0, 2], [0.1, 0.3]),
+            multivector_embedding=[[1.0, 0.0], [0.0, 1.0]],
         )
         res = cleaner.run(documents=[document])
 
@@ -278,6 +329,7 @@ class TestDocumentCleaner:
         assert res["documents"][0].score == document.score
         assert res["documents"][0].embedding == document.embedding
         assert res["documents"][0].sparse_embedding == document.sparse_embedding
+        assert res["documents"][0].multivector_embedding == document.multivector_embedding
 
     def test_strip_whitespaces(self):
         """Test that strip_whitespaces removes only leading and trailing whitespace."""

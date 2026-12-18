@@ -1,0 +1,100 @@
+---
+title: "Tool Budget"
+id: tool-budget
+slug: "/tool-budget"
+description: "Use ToolBudgetHook to cap how often an Agent can call each tool in one run."
+---
+
+# Tool Budget
+
+`ToolBudgetHook` caps how often an Agent can call each tool in one run. Once a tool's budget is used up, further calls to it don't run. The model gets a tool result saying so and can finish with the results it already has.
+
+<div className="key-value-table">
+
+|  |  |
+| --- | --- |
+| **Configured on**       | The [`Agent`](./agent.mdx) component, as a `ToolBudgetHook` registered under the `before_tool` [hook point](./hooks.mdx) |
+| **Key classes**         | `ToolBudgetHook` |
+| **Import path**         | `haystack.hooks.budget` |
+| **API reference**       | [Hooks](/reference/hooks-api) |
+| **GitHub link**         | https://github.com/deepset-ai/haystack/blob/main/haystack/hooks/budget/ |
+| **Package name**        | `haystack-ai` |
+
+</div>
+
+:::warning
+`ToolBudgetHook` is experimental. Its API can change in any release, without following the usual deprecation policy.
+:::
+
+## Overview
+
+An Agent can keep calling the same tool, such as a search tool, long after it has what it needs. `max_agent_steps` and [`TokenBudgetHook`](./token-budget.mdx) limit the whole run. `ToolBudgetHook` limits individual tools and lets the run continue.
+
+Registered under `before_tool`, the hook checks each tool call the model requested against the calls already made in the run, which the Agent tracks in `tool_call_counts` in its [`State`](./state.mdx). A call over budget doesn't run. Instead, it gets an error tool result like:
+
+```
+Tool budget for 'search' is used up (5/5). Continue with the results you already have.
+```
+
+The model sees this result in the next LLM call and can adapt, the same way it sees a call rejected by a [`ConfirmationHook`](./human-in-the-loop.mdx). Calls within budget run as usual.
+
+## Setting budgets
+
+`budgets` maps tool names to the maximum number of calls each tool can make in one run. The `"*"` key gives each tool without its own entry the same allowance, counted separately per tool.
+
+Tools that no key covers are not limited. An allowance of `0` rejects every call to the tool.
+
+When the model requests several calls in one step, they count against the remaining allowance in order. With one `search` call left, three parallel `search` calls run the first and reject the other two. Rejected calls don't count toward the budget. Calls that run and fail do.
+
+## Usage
+
+```python
+from typing import Annotated
+
+from haystack.components.agents import Agent
+from haystack.components.generators.chat import OpenAIResponsesChatGenerator
+from haystack.dataclasses import ChatMessage
+from haystack.hooks.budget import ToolBudgetHook
+from haystack.tools import tool
+
+
+@tool
+def search(query: Annotated[str, "The search query"]) -> str:
+    """Search the web."""
+    # Placeholder: would call a real search API
+    return f"Some facts about {query}."
+
+
+@tool
+def fetch_page(url: Annotated[str, "The URL to fetch"]) -> str:
+    """Fetch a web page."""
+    # Placeholder: would fetch the page
+    return f"Contents of {url}."
+
+
+agent = Agent(
+    chat_generator=OpenAIResponsesChatGenerator(model="gpt-6-luna"),
+    tools=[search, fetch_page],
+    hooks={"before_tool": [ToolBudgetHook(budgets={"search": 3, "*": 5})]},
+)
+
+result = agent.run(
+    messages=[
+        ChatMessage.from_user(
+            "Research capybaras: size, diet, social life, swimming and lifespan."
+        )
+    ]
+)
+
+print(result["tool_call_counts"]["search"] <= 3)
+# >> True
+```
+
+This example requires the `OPENAI_API_KEY` environment variable.
+
+## Tracing
+
+When the hook rejects calls, it adds these tags to its `haystack.agent.hook` span:
+
+- `haystack.agent.hook.tool_budget.rejected_count`: How many calls were rejected in this step.
+- `haystack.agent.hook.tool_budget.rejected_calls`: For each rejected call, the tool name, the tool call ID, the calls already counted against its budget, and the allowance.

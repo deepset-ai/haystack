@@ -1,0 +1,18 @@
+---
+features:
+  - |
+    Added ``ToolBudgetHook`` (experimental), a ``before_tool`` hook that caps how often each tool can be called in
+    one Agent run. A call over budget doesn't run. It gets an error tool result telling the model the budget is used
+    up, so the model can finish with the results it already has. Budgets are keyed by tool name, or by ``"*"`` to
+    give each tool without its own entry the same allowance.
+    Rejected calls are recorded as tags on the hook's tracing span.
+
+    .. code-block:: python
+
+        from haystack.hooks.budget import ToolBudgetHook
+
+        agent = Agent(
+            chat_generator=OpenAIResponsesChatGenerator(),
+            tools=[search, fetch_page],
+            hooks={"before_tool": [ToolBudgetHook(budgets={"search": 5, "*": 20})]},
+        )

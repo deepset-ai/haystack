@@ -6,8 +6,9 @@ import json
 import os
 from pathlib import Path
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import ANY, AsyncMock, MagicMock
 
+import httpx
 import pytest
 from openai import AsyncOpenAI, OpenAIError
 from pydantic import BaseModel
@@ -118,7 +119,7 @@ class TestInitialization:
         assert component.client is None
         assert component.async_client is None
         assert component.api_key == Secret.from_env_var("OPENAI_API_KEY")
-        assert component.model == "gpt-5-mini"
+        assert component.model == "gpt-5.6-terra"
         assert component.streaming_callback is None
         assert not component.generation_kwargs
         assert component.timeout is None
@@ -195,7 +196,7 @@ class TestSerDe:
             "type": "haystack.components.generators.chat.openai_responses.OpenAIResponsesChatGenerator",
             "init_parameters": {
                 "api_key": {"env_vars": ["OPENAI_API_KEY"], "strict": True, "type": "env_var"},
-                "model": "gpt-5-mini",
+                "model": "gpt-5.6-terra",
                 "organization": None,
                 "streaming_callback": None,
                 "api_base_url": None,
@@ -205,6 +206,7 @@ class TestSerDe:
                 "max_retries": None,
                 "timeout": None,
                 "http_client_kwargs": None,
+                "include_rate_limit_headers": False,
             },
         }
 
@@ -276,6 +278,7 @@ class TestSerDe:
                 ],
                 "tools_strict": True,
                 "http_client_kwargs": {"proxy": "http://example.com:8080", "verify": False},
+                "include_rate_limit_headers": False,
             },
         }
 
@@ -305,6 +308,7 @@ class TestSerDe:
                 ],
                 "tools_strict": True,
                 "http_client_kwargs": {"proxy": "http://example.com:8080", "verify": False},
+                "include_rate_limit_headers": False,
             },
         }
         component = OpenAIResponsesChatGenerator.from_dict(data)
@@ -738,24 +742,51 @@ class TestIntegration:
         # It serializes with empty content, so this also checks the API accepts that, not just the converter.
         chat_messages = [ChatMessage.from_user("What's the capital of France"), ChatMessage.from_assistant(text=None)]
         component = OpenAIResponsesChatGenerator(
-            model="gpt-4.1-nano", generation_kwargs={"include": ["message.output_text.logprobs"]}
+            model="gpt-5.6-luna",
+            generation_kwargs={"reasoning": {"effort": "none"}, "include": ["message.output_text.logprobs"]},
         )
         results = component.run(chat_messages)
         assert len(results["replies"]) == 1
         message: ChatMessage = results["replies"][0]
         assert message.text is not None
         assert "paris" in message.text.lower()
-        assert "gpt-4.1-nano" in message.meta["model"]
+        assert "gpt-5.6-luna" in message.meta["model"]
         assert message.meta["status"] == "completed"
         assert message.meta["usage"]["total_tokens"] > 0
         assert message.meta["id"] is not None
         assert message.meta["logprobs"] is not None
 
+    def test_live_run_with_web_search_annotations(self) -> None:
+        component = OpenAIResponsesChatGenerator(
+            model="gpt-6-luna",
+            tools=[{"type": "web_search", "search_context_size": "low", "external_web_access": False}],
+            # no reasoning, so max_output_tokens is spent on the answer
+            generation_kwargs={
+                "tool_choice": "required",
+                "max_tool_calls": 1,
+                "max_output_tokens": 128,
+                "reasoning": {"effort": "none"},
+            },
+        )
+        results = component.run(
+            messages="Search for the Python 3.13 release date. Reply with only the date and one citation."
+        )
+        component.close()
+
+        reply = results["replies"][0]
+        assert reply.text
+        assert reply.meta["status"] == "completed"
+        annotations = reply.meta["annotations"]
+        offsets = reply.meta["annotation_offsets"]
+        assert len(annotations) == len(offsets) > 0
+        assert annotations[0]["type"] == "url_citation"
+        assert annotations[0]["url"]
+
     def test_live_run_with_reasoning(self) -> None:
 
         chat_messages = [ChatMessage.from_user("Explain in 2 lines why is there a Moon?")]
         component = OpenAIResponsesChatGenerator(
-            model="gpt-5-nano", generation_kwargs={"reasoning": {"summary": "auto", "effort": "low"}}
+            model="gpt-6-luna", generation_kwargs={"reasoning": {"summary": "auto", "effort": "medium"}}
         )
         results = component.run(chat_messages)
         assert len(results["replies"]) == 1
@@ -763,7 +794,7 @@ class TestIntegration:
         assert message.reasoning is not None
         assert message.text is not None
         assert any(word in message.text.lower() for word in ["moon", "earth", "debris", "mars"])
-        assert "gpt-5-nano" in message.meta["model"]
+        assert "gpt-6-luna" in message.meta["model"]
         assert message.meta["status"] == "completed"
         assert message.meta["usage"]["output_tokens"] > 0
         assert "reasoning_tokens" in message.meta["usage"]["output_tokens_details"]
@@ -774,7 +805,7 @@ class TestIntegration:
             ChatMessage.from_user("The marketing summit takes place on October 12th at the Hilton Hotel downtown.")
         ]
         component = OpenAIResponsesChatGenerator(
-            model="gpt-5-nano", generation_kwargs={"text_format": calendar_event_model}
+            model="gpt-6-luna", generation_kwargs={"reasoning_effort": "none", "text_format": calendar_event_model}
         )
         results = component.run(chat_messages)
         assert len(results["replies"]) == 1
@@ -806,7 +837,9 @@ class TestIntegration:
             }
         }
         chat_messages = [ChatMessage.from_user("Jane 54 years old")]
-        component = OpenAIResponsesChatGenerator(model="gpt-5-nano", generation_kwargs={"text": json_schema})
+        component = OpenAIResponsesChatGenerator(
+            model="gpt-6-luna", generation_kwargs={"reasoning_effort": "none", "text": json_schema}
+        )
         results = component.run(chat_messages)
         assert len(results["replies"]) == 1
         message: ChatMessage = results["replies"][0]
@@ -842,9 +875,9 @@ class TestIntegration:
 
         callback = RecordingCallback()
         component = OpenAIResponsesChatGenerator(
-            model="gpt-4.1-nano",
+            model="gpt-5.6-luna",
             streaming_callback=callback,
-            generation_kwargs={"include": ["message.output_text.logprobs"]},
+            generation_kwargs={"reasoning": {"effort": "none"}, "include": ["message.output_text.logprobs"]},
         )
         results = component.run([ChatMessage.from_user("What's the capital of France?")])
 
@@ -858,7 +891,7 @@ class TestIntegration:
 
         # Metadata checks
         metadata = message.meta
-        assert "gpt-4.1-nano" in metadata["model"]
+        assert "gpt-5.6-luna" in metadata["model"]
         assert metadata["logprobs"] is not None
         # Usage information checks
         assert isinstance(metadata.get("usage"), dict), "meta.usage not a dict"
@@ -877,8 +910,8 @@ class TestIntegration:
         callback = RecordingCallback()
         chat_messages = [ChatMessage.from_user("Explain in 2 lines why is there a Moon?")]
         component = OpenAIResponsesChatGenerator(
-            model="gpt-5-nano",
-            generation_kwargs={"reasoning": {"summary": "auto", "effort": "low"}},
+            model="gpt-6-luna",
+            generation_kwargs={"reasoning": {"summary": "auto", "effort": "medium"}},
             streaming_callback=callback,
         )
         results = component.run(chat_messages)
@@ -887,7 +920,7 @@ class TestIntegration:
         assert message.reasoning is not None
         assert callback.reasoning == message.reasoning.reasoning_text
         assert any(word in callback.content.lower() for word in ["moon", "earth", "debris", "mars"])
-        assert "gpt-5-nano" in message.meta["model"]
+        assert "gpt-6-luna" in message.meta["model"]
         assert message.reasonings is not None
         assert message.meta["status"] == "completed"
         assert message.meta["usage"]["output_tokens"] > 0
@@ -898,7 +931,10 @@ class TestIntegration:
         chat_messages = [ChatMessage.from_user("What's the weather like in Paris and Berlin?")]
 
         component = OpenAIResponsesChatGenerator(
-            model="gpt-5-nano", tools=tools, streaming_callback=print_streaming_chunk
+            model="gpt-6-luna",
+            generation_kwargs={"reasoning_effort": "none"},
+            tools=tools,
+            streaming_callback=print_streaming_chunk,
         )
         results = component.run(chat_messages)
         assert len(results["replies"]) == 1
@@ -924,7 +960,9 @@ class TestIntegration:
 
         chat_messages = [ChatMessage.from_user("What's the weather like in Paris?")]
         toolset = Toolset(tools)
-        component = OpenAIResponsesChatGenerator(model="gpt-5-nano", tools=toolset)
+        component = OpenAIResponsesChatGenerator(
+            model="gpt-6-luna", generation_kwargs={"reasoning_effort": "none"}, tools=toolset
+        )
         results = component.run(chat_messages)
         assert len(results["replies"]) == 1
         message = results["replies"][0]
@@ -947,7 +985,7 @@ class TestIntegration:
 
         chat_messages = [ChatMessage.from_user(content_parts=["What does this image show? Max 5 words", image_content])]
 
-        generator = OpenAIResponsesChatGenerator(model="gpt-5-nano")
+        generator = OpenAIResponsesChatGenerator(model="gpt-6-luna", generation_kwargs={"reasoning_effort": "none"})
         results = generator.run(chat_messages)
 
         assert len(results["replies"]) == 1
@@ -972,7 +1010,9 @@ class TestIntegration:
             )
         ]
 
-        generator = OpenAIResponsesChatGenerator(model="gpt-4.1-nano")
+        generator = OpenAIResponsesChatGenerator(
+            model="gpt-5.6-luna", generation_kwargs={"reasoning": {"effort": "none"}}
+        )
         results = generator.run(chat_messages)
 
         assert len(results["replies"]) == 1
@@ -990,7 +1030,7 @@ class TestIntegration:
         """
         chat_messages = [ChatMessage.from_user("What was a positive news story from today?")]
         component = OpenAIResponsesChatGenerator(
-            model="gpt-5",
+            model="gpt-6.2-sol",
             tools=[
                 {"type": "web_search_preview"},
                 {
@@ -1016,11 +1056,14 @@ class TestIntegration:
     def test_live_run_with_tools_streaming_and_reasoning(self, tools: list[Tool]) -> None:
 
         chat_messages = [
-            ChatMessage.from_user("What's the weather like in Paris and Berlin? Make sure to use the provided tool.")
+            ChatMessage.from_user(
+                "Call the weather tool for the cities with codes 3^1234 mod 101 and 7^432 mod 101. "
+                "City codes: Rome 28, Paris 82, Madrid 29, Berlin 92."
+            )
         ]
 
         component = OpenAIResponsesChatGenerator(
-            model="gpt-5-nano",
+            model="gpt-6.2-sol",
             tools=tools,
             streaming_callback=print_streaming_chunk,
             generation_kwargs={"reasoning": {"summary": "auto", "effort": "low"}},
@@ -1064,7 +1107,7 @@ class TestIntegration:
         # Agent Setup
         agent = Agent(
             chat_generator=OpenAIResponsesChatGenerator(
-                model="gpt-5-nano",
+                model="gpt-6-luna",
                 tools_strict=True,
                 generation_kwargs={"reasoning": {"summary": "auto", "effort": "low"}},
             ),
@@ -1113,7 +1156,9 @@ class TestIntegration:
         )
 
         agent = Agent(
-            chat_generator=OpenAIResponsesChatGenerator(model="gpt-5-nano"),
+            chat_generator=OpenAIResponsesChatGenerator(
+                model="gpt-6-luna", generation_kwargs={"reasoning_effort": "none"}
+            ),
             system_prompt="You are an Agent that can retrieve images and describe them.",
             tools=[image_retriever_tool],
         )
@@ -1139,7 +1184,9 @@ class TestIntegration:
         )
 
         agent = Agent(
-            chat_generator=OpenAIResponsesChatGenerator(model="gpt-4.1-nano"),
+            chat_generator=OpenAIResponsesChatGenerator(
+                model="gpt-5.6-luna", generation_kwargs={"reasoning": {"effort": "none"}}
+            ),
             system_prompt="You are an Agent that can retrieve documents and answer questions about them.",
             tools=[document_retriever_tool],
         )
@@ -1222,15 +1269,118 @@ class TestOpenAIResponsesChatGeneratorAsync:
 
         chat_messages = [ChatMessage.from_user("What's the capital of France")]
         component = OpenAIResponsesChatGenerator(
-            model="gpt-4.1-nano", generation_kwargs={"include": ["message.output_text.logprobs"]}
+            model="gpt-5.6-luna",
+            generation_kwargs={"reasoning": {"effort": "none"}, "include": ["message.output_text.logprobs"]},
         )
         results = await component.run_async(chat_messages)
         assert len(results["replies"]) == 1
         message: ChatMessage = results["replies"][0]
         assert message.text is not None
         assert "paris" in message.text.lower()
-        assert "gpt-4.1-nano" in message.meta["model"]
+        assert "gpt-5.6-luna" in message.meta["model"]
         assert message.meta["status"] == "completed"
         assert message.meta["usage"]["total_tokens"] > 0
         assert message.meta["id"] is not None
         assert message.meta["logprobs"] is not None
+
+
+RESPONSE_PAYLOAD = {
+    "id": "resp_123",
+    "object": "response",
+    "created_at": 1786704941,
+    "status": "completed",
+    "model": "gpt-5-mini",
+    "output": [
+        {
+            "id": "msg_123",
+            "type": "message",
+            "status": "completed",
+            "role": "assistant",
+            "content": [{"type": "output_text", "text": "Paris", "annotations": []}],
+        }
+    ],
+    "usage": {
+        "input_tokens": 17,
+        "input_tokens_details": {"cached_tokens": 0},
+        "output_tokens": 10,
+        "output_tokens_details": {"reasoning_tokens": 0},
+        "total_tokens": 27,
+    },
+}
+
+RATE_LIMIT_HEADERS = {"x-ratelimit-remaining-requests": "4999", "x-ratelimit-remaining-tokens": "3999975"}
+
+SERIALIZED_RESPONSE_USAGE = {
+    "input_tokens": 17,
+    "input_tokens_details": {"cached_tokens": 0},
+    "output_tokens": 10,
+    "output_tokens_details": {"reasoning_tokens": 0},
+    "total_tokens": 27,
+}
+
+META_WITH_RATE_LIMIT_HEADERS = {
+    "id": "resp_123",
+    "created_at": 1786704941.0,
+    "model": "gpt-5-mini",
+    "object": "response",
+    "status": "completed",
+    "usage": SERIALIZED_RESPONSE_USAGE,
+    "finish_reason": "stop",
+    "rate_limit_headers": RATE_LIMIT_HEADERS,
+}
+
+
+class TestRateLimitHeaders:
+    @staticmethod
+    def _generator(response: httpx.Response, **kwargs: Any) -> OpenAIResponsesChatGenerator:
+        return OpenAIResponsesChatGenerator(
+            api_key=Secret.from_token("fake-api-key"),
+            http_client_kwargs={"transport": httpx.MockTransport(lambda _: response)},
+            **kwargs,
+        )
+
+    def test_not_included_by_default(self) -> None:
+        response = httpx.Response(200, json=RESPONSE_PAYLOAD, headers=RATE_LIMIT_HEADERS)
+        result = self._generator(response).run("What's the capital of France?")
+
+        assert result["replies"][0].text == "Paris"
+        assert "rate_limit_headers" not in result["replies"][0].meta
+
+    def test_included_in_meta(self) -> None:
+        response = httpx.Response(200, json=RESPONSE_PAYLOAD, headers=RATE_LIMIT_HEADERS)
+        result = self._generator(response, include_rate_limit_headers=True).run("What's the capital of France?")
+
+        assert result["replies"][0].text == "Paris"
+        assert result["replies"][0].meta == META_WITH_RATE_LIMIT_HEADERS
+
+    def test_included_in_meta_when_streaming(self) -> None:
+        events = [
+            {
+                "type": "response.output_text.delta",
+                "item_id": "msg_123",
+                "output_index": 0,
+                "content_index": 0,
+                "delta": "Paris",
+                "sequence_number": 0,
+            },
+            {"type": "response.completed", "response": RESPONSE_PAYLOAD, "sequence_number": 1},
+        ]
+        body = "".join(f"data: {json.dumps(event)}\n\n" for event in events).encode()
+        response = httpx.Response(
+            200, content=body, headers={"content-type": "text/event-stream", **RATE_LIMIT_HEADERS}
+        )
+        streamed: list[StreamingChunk] = []
+        generator = self._generator(response, include_rate_limit_headers=True, streaming_callback=streamed.append)
+        result = generator.run("What's the capital of France?")
+
+        assert all("rate_limit_headers" not in chunk.meta for chunk in streamed)
+        assert result["replies"][0].text == "Paris"
+        assert result["replies"][0].meta == {**META_WITH_RATE_LIMIT_HEADERS, "completion_start_time": ANY}
+
+    async def test_included_in_meta_run_async(self) -> None:
+        response = httpx.Response(200, json=RESPONSE_PAYLOAD, headers=RATE_LIMIT_HEADERS)
+        generator = self._generator(response, include_rate_limit_headers=True)
+        result = await generator.run_async("What's the capital of France?")
+
+        assert result["replies"][0].text == "Paris"
+        assert result["replies"][0].meta == META_WITH_RATE_LIMIT_HEADERS

@@ -2,15 +2,23 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-from datetime import datetime
+import json
+import logging
+from datetime import date, datetime
+from decimal import Decimal
 from enum import Enum
+from uuid import UUID
 
 import pydantic
 import pytest
 
 from haystack.core.errors import DeserializationError, SerializationError
 from haystack.dataclasses import ChatMessage, Document, GeneratedAnswer
-from haystack.utils.base_serialization import _deserialize_value_with_schema, _serialize_value_with_schema
+from haystack.utils.base_serialization import (
+    _deserialize_value_with_schema,
+    _serialize_value_with_schema,
+    _serialize_with_field_fallback,
+)
 
 
 class PlainObject:
@@ -23,6 +31,27 @@ class PlainObject:
 class CustomModel(pydantic.BaseModel):
     id: int
     name: str
+
+
+class ModelWithNonJsonFields(pydantic.BaseModel):
+    created_at: datetime
+    day: date
+    ident: UUID
+    amount: Decimal
+
+
+class _StrictDatetimeModel(pydantic.BaseModel):
+    model_config = pydantic.ConfigDict(strict=True)
+
+    happened_at: datetime
+
+
+class _JsonModel(pydantic.BaseModel):
+    value: pydantic.Json[list[int]]
+
+
+class _NestedJsonModel(pydantic.BaseModel):
+    value: _JsonModel
 
 
 class CustomEnum(Enum):
@@ -202,6 +231,7 @@ def test_serializing_and_deserializing_empty_structures(value, result):
                                     "score": None,
                                     "embedding": None,
                                     "sparse_embedding": None,
+                                    "multivector_embedding": None,
                                 }
                             ],
                             "meta": {"page": 1},
@@ -220,6 +250,7 @@ def test_serializing_and_deserializing_empty_structures(value, result):
                                     "score": None,
                                     "embedding": None,
                                     "sparse_embedding": None,
+                                    "multivector_embedding": None,
                                 }
                             ],
                             "meta": {"page": 1},
@@ -288,6 +319,47 @@ def test_serialize_and_deserialize_complex_types(value, result):
     assert _deserialize_value_with_schema(result) == value
 
 
+def test_serialize_pydantic_model_with_non_json_fields_is_json_safe():
+    model = ModelWithNonJsonFields(
+        created_at=datetime(2024, 1, 2, 3, 4, 5),
+        day=date(2024, 1, 2),
+        ident=UUID("12345678-1234-5678-1234-567812345678"),
+        amount=Decimal("1.50"),
+    )
+
+    serialized = _serialize_value_with_schema(model)
+
+    # `json.dumps` raises TypeError if a datetime, date, UUID or Decimal is left in the payload
+    restored = _deserialize_value_with_schema(json.loads(json.dumps(serialized)))
+    assert restored == model
+
+
+def test_serialize_and_deserialize_strict_pydantic_model_with_datetime_field():
+    # JSON-mode dump turns datetime into text. A strict model rejects that string unless validation is lax.
+    model = _StrictDatetimeModel(happened_at=datetime(2024, 1, 2, 3, 4, 5))
+    serialized = _serialize_value_with_schema(model)
+    restored = _deserialize_value_with_schema(json.loads(json.dumps(serialized)))
+
+    assert restored == model
+    assert type(restored) is _StrictDatetimeModel
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        _JsonModel.model_validate({"value": "[1,2]"}),
+        _NestedJsonModel(value=_JsonModel.model_validate({"value": "[1,2]"})),
+    ],
+    ids=["json-field", "nested-json-field"],
+)
+def test_serialize_and_deserialize_pydantic_models_with_json_fields(value):
+    serialized = _serialize_value_with_schema(value)
+    restored = _deserialize_value_with_schema(json.loads(json.dumps(serialized)))
+
+    assert restored == value
+    assert type(restored) is type(value)
+
+
 def test_serialize_and_deserialize_value_with_schema_with_various_types():
     data = {
         "numbers": 1,
@@ -346,6 +418,7 @@ def test_serialize_and_deserialize_value_with_schema_with_various_types():
                     "score": None,
                     "embedding": None,
                     "sparse_embedding": None,
+                    "multivector_embedding": None,
                 }
             ],
             "list_of_dicts": [{"numbers": [1, 2, 3]}],
@@ -362,6 +435,7 @@ def test_serialize_and_deserialize_value_with_schema_with_various_types():
                             "score": None,
                             "embedding": None,
                             "sparse_embedding": None,
+                            "multivector_embedding": None,
                         }
                     ],
                     "meta": {"page": 1},
@@ -451,6 +525,96 @@ class TestMixedTypeArrays:
                     "serialized_data": [1],
                 }
             )
+
+
+class TestNonStringKeys:
+    """Dicts with non-string keys keep their key types across a JSON round-trip.
+
+    JSON object keys must be strings, so without the `entries` encoding an int key would come
+    back as a string, and keys that stringify alike would collide. The JSON round-trip below is
+    essential: an in-memory serialize/deserialize keeps the keys by accident.
+    """
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            pytest.param({1: "a", 2: "b"}, id="int-keys"),
+            pytest.param({1.5: "x", 2.5: "y"}, id="float-keys"),
+            pytest.param({True: "yes", False: "no"}, id="bool-keys"),
+            pytest.param({None: "nothing"}, id="none-key"),
+            pytest.param({1: "a", "x": "b"}, id="mixed-string-and-int-keys"),
+            pytest.param({"outer": {1: "a"}}, id="nested-int-keys"),
+            pytest.param({(1, 2): "tuple-key"}, id="tuple-key"),
+            pytest.param({1: "int", "1": "str"}, id="stringified-collision-preserved"),
+        ],
+    )
+    def test_round_trip_through_json(self, value):
+        serialized = _serialize_value_with_schema(value)
+        through_json = json.loads(json.dumps(serialized))
+        deserialized = _deserialize_value_with_schema(through_json)
+        assert deserialized == value
+        assert [type(k) for k in deserialized] == [type(k) for k in value]
+
+    def test_string_keyed_dict_output_is_unchanged(self):
+        # Backward compatibility: dicts with only string keys keep the historical `properties`
+        # envelope, with no `entries` keyword — not even when a field is literally named "entries".
+        assert _serialize_value_with_schema({"a": 1, "entries": 2}) == {
+            "serialization_schema": {
+                "type": "object",
+                "properties": {"a": {"type": "integer"}, "entries": {"type": "integer"}},
+            },
+            "serialized_data": {"a": 1, "entries": 2},
+        }
+
+    def test_deserialize_entries_length_mismatch_raises(self):
+        with pytest.raises(DeserializationError, match="'entries' declares 2"):
+            _deserialize_value_with_schema(
+                {
+                    "serialization_schema": {
+                        "type": "object",
+                        "entries": [
+                            {"key": {"type": "integer"}, "value": {"type": "string"}},
+                            {"key": {"type": "integer"}, "value": {"type": "string"}},
+                        ],
+                    },
+                    "serialized_data": [{"key": 1, "value": "a"}],
+                }
+            )
+
+    def test_field_fallback_preserves_non_string_keys_through_json(self):
+        # A dict with non-string keys AND a value that cannot be serialized: the field-by-field
+        # fallback omits only the failing field and still keeps the key types of the surviving
+        # fields across a real JSON round-trip.
+        payload = {1: "a", 2: PlainObject("unserializable"), "keep": "me"}
+
+        serialized = _serialize_with_field_fallback(payload, description="the test payload")
+        deserialized = _deserialize_value_with_schema(json.loads(json.dumps(serialized)))
+
+        assert deserialized == {1: "a", "keep": "me"}
+        assert [type(k) for k in deserialized] == [int, str]
+
+    def test_field_fallback_omits_field_with_unserializable_key(self, caplog):
+        payload = {PlainObject("bad-key"): "dropped", 1: "a", "keep": "me"}
+
+        with caplog.at_level(logging.WARNING):
+            serialized = _serialize_with_field_fallback(payload, description="the test payload")
+        deserialized = _deserialize_value_with_schema(json.loads(json.dumps(serialized)))
+
+        assert deserialized == {1: "a", "keep": "me"}
+        assert [type(k) for k in deserialized] == [int, str]
+        assert any("field of the test payload. The field will be omitted" in msg for msg in caplog.messages)
+
+    def test_field_fallback_string_keyed_output_is_unchanged(self):
+        # Backward compatibility: the fallback path for dicts with only string keys (and a
+        # failing value) keeps producing the historical `properties` envelope.
+        serialized = _serialize_with_field_fallback(
+            {"a": 1, "bad": PlainObject("unserializable")}, description="the test payload"
+        )
+
+        assert serialized == {
+            "serialization_schema": {"type": "object", "properties": {"a": {"type": "integer"}}},
+            "serialized_data": {"a": 1},
+        }
 
 
 class TestErrorHandling:

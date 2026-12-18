@@ -58,6 +58,14 @@ class TestAgentResultToString:
         result = {"last_message": message, "exit_reason": "lookup"}
         assert agent_result_to_string(result=result) == json.dumps(message.to_dict())
 
+    def test_exit_reason_tool_keeps_non_ascii_readable(self):
+        origin = ToolCall(id="1", tool_name="lookup", arguments={"city": "東京"})
+        message = ChatMessage.from_tool(tool_result="東京の天気は晴れです。", origin=origin)
+        text = agent_result_to_string(result={"last_message": message, "exit_reason": "lookup"})
+        assert "東京の天気は晴れです。" in text
+        assert "\\u" not in text
+        assert json.loads(text) == message.to_dict()
+
     def test_exit_reason_max_agent_steps(self):
         message = ChatMessage.from_tool(tool_result="42", origin=ToolCall(id="1", tool_name="lookup", arguments={}))
         result = {"last_message": message, "exit_reason": "max_agent_steps"}
@@ -125,6 +133,26 @@ class TestAgentTool:
             "required": ["messages"],
         }
 
+    def test_init_with_messages_from_state(self):
+        sub_agent = Agent(
+            chat_generator=MockChatGenerator(responses=["done"]),
+            user_prompt="Answer: {{ question }}",
+            required_variables=["question"],
+        )
+
+        agent_tool = AgentTool(
+            agent=sub_agent,
+            name="research",
+            description="Research a question.",
+            inputs_from_state={"history": "messages"},
+        )
+
+        assert agent_tool.parameters == {
+            "type": "object",
+            "properties": {"question": {"type": "string"}},
+            "required": ["question"],
+        }
+
     def test_init_with_custom_parameters(self):
         sub_agent = Agent(chat_generator=MockChatGenerator(responses=["done"]))
         parameters = {"type": "object", "properties": {"messages": {"type": "array"}}, "required": ["messages"]}
@@ -141,6 +169,27 @@ class TestAgentTool:
 
         with pytest.raises(ValueError, match=r"requires the inputs \['topic'\]"):
             AgentTool(agent=sub_agent, name="research", description="Research a question.", parameters=parameters)
+
+    def test_custom_parameters_require_messages(self):
+        sub_agent = Agent(chat_generator=MockChatGenerator(response_fn=_echo_last_message))
+        parameters = {"type": "object", "properties": {}}
+
+        with pytest.raises(ValueError, match=r"requires the inputs \['messages'\]"):
+            AgentTool(agent=sub_agent, name="research", description="Research a question.", parameters=parameters)
+
+    def test_custom_parameters_allow_messages_from_state(self):
+        sub_agent = Agent(chat_generator=MockChatGenerator(response_fn=_echo_last_message))
+        parameters = {"type": "object", "properties": {}}
+
+        agent_tool = AgentTool(
+            agent=sub_agent,
+            name="research",
+            description="Research a question.",
+            parameters=parameters,
+            inputs_from_state={"history": "messages"},
+        )
+        result = agent_tool.invoke(messages=[ChatMessage.from_user("hello")])
+        assert result["last_message"].text == "hello"
 
     def test_to_dict(self):
         sub_agent = Agent(chat_generator=MockChatGenerator(response_fn=_echo_last_message))
@@ -171,6 +220,7 @@ class TestAgentTool:
                                 "model": "mock-model",
                                 "meta": {},
                                 "streaming_callback": None,
+                                "delay": 0.0,
                             },
                         },
                         "tools": [],
@@ -263,7 +313,7 @@ class TestAgentTool:
             return f"Order {order_id} shipped, tracking code ZX9-4471."
 
         order_lookup_agent = Agent(
-            chat_generator=OpenAIChatGenerator(model="gpt-4.1-nano"),
+            chat_generator=OpenAIChatGenerator(model="gpt-5.6-luna", generation_kwargs={"reasoning_effort": "none"}),
             tools=[order_status],
             system_prompt="Look up the order and report the tracking code exactly as the tool returned it.",
             max_agent_steps=3,
@@ -272,7 +322,7 @@ class TestAgentTool:
             agent=order_lookup_agent, name="order_lookup", description="Look up the status of an order by its ID."
         )
         coordinator = Agent(
-            chat_generator=OpenAIChatGenerator(model="gpt-4.1-mini"),
+            chat_generator=OpenAIChatGenerator(),
             tools=[order_lookup_agent_as_tool],
             system_prompt="Delegate every order question to the order_lookup tool, then answer the user.",
             max_agent_steps=5,

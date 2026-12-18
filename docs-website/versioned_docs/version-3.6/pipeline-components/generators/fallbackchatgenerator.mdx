@@ -1,0 +1,217 @@
+---
+title: "FallbackChatGenerator"
+id: fallbackchatgenerator
+slug: "/fallbackchatgenerator"
+description: "A ChatGenerator wrapper that tries multiple Chat Generators sequentially until one succeeds."
+hep_available: true
+---
+
+# FallbackChatGenerator
+
+A ChatGenerator wrapper that tries multiple Chat Generators sequentially until one succeeds.
+
+<div className="key-value-table">
+
+|  |  |
+| --- | --- |
+| **Most common position in a pipeline** | After a [ChatPromptBuilder](../builders/chatpromptbuilder.mdx) |
+| **Mandatory init variables** | `chat_generators`: A non-empty list of Chat Generator components to try in order |
+| **Mandatory run variables** | `messages`: A list of [`ChatMessage`](../../concepts/data-classes/chatmessage.mdx) objects representing the chat or a plain string |
+| **Output variables** | `replies`: Generated ChatMessage instances from the first successful generator  <br /> <br />`meta`: Execution metadata including successful generator details |
+| **API reference** | [Generators](/reference/generators-api) |
+| **GitHub link** | https://github.com/deepset-ai/haystack/blob/main/haystack/components/generators/chat/fallback.py |
+| **Package name** | `haystack-ai` |
+
+</div>
+
+## Overview
+
+`FallbackChatGenerator` is a wrapper component that tries multiple Chat Generators sequentially until one succeeds. If a Generator fails, the component tries the next one in the list. This handles provider outages, rate limits, and other transient failures. If all Generators fail, `FallbackChatGenerator` raises a `RuntimeError`.
+
+If a Generator raises an exception while generating a reply, the component tries the next Generator. This includes timeout errors, rate limit errors (429), authentication errors (401), context length errors (400), and server errors (5xx).
+
+The component returns execution metadata including which Generator succeeded, how many attempts were made, and which Generators failed. All parameters (`messages`, `generation_kwargs`, `tools`, `streaming_callback`) are forwarded to the underlying Generators. If a string is passed to `messages`, it is converted into a list containing a single `ChatMessage` with the `user` role before forwarding.
+
+### Setting timeouts and retries
+
+For predictable fallback timing, configure `timeout` and `max_retries` on each Chat Generator. Most Chat Generators expose these parameters. A Generator handles its own retries before `FallbackChatGenerator` moves on to the next one.
+
+For example, give the primary Generator a short timeout and disable retries so the backup can take over sooner. Give the backup a longer timeout and allow retries to increase the chance of getting a response.
+
+### Execution metadata
+
+The `meta` dictionary in the output contains useful information for monitoring:
+
+| Field | Meaning |
+| --- | --- |
+| `successful_chat_generator_index` | Zero-based position of the successful Generator in `chat_generators`. |
+| `successful_chat_generator_class` | Class name of the successful Generator. |
+| `total_attempts` | Number of Generators tried. Retries within a Generator count as part of the same attempt. |
+| `failed_chat_generators` | Class names of the Generators that failed before one succeeded, in attempt order. |
+
+You can use this metadata to:
+
+- Track which Generators are being used most frequently
+- Monitor failure rates for each Generator
+- Set up alerts when fallbacks occur
+- Adjust Generator ordering based on success rates
+
+### Additional fallback conditions
+
+If a content filter interrupts generation, a Chat Generator can return an empty or partial reply. If the model reaches its output token limit, the reply can end before the answer is complete.
+
+By default, `FallbackChatGenerator` accepts these replies. To give the next Generator a chance to produce a complete answer, enable either or both options when initializing `FallbackChatGenerator`:
+
+- `fallback_on_content_filter=True` tries the next Generator if any reply has `finish_reason="content_filter"`.
+- `fallback_on_incomplete_response=True` tries the next Generator if any reply has `finish_reason="length"`.
+
+## Usage
+
+### On its own
+
+To run this example, set the `OPENAI_API_KEY` environment variable to your OpenAI API key.
+
+Basic usage with fallback from a primary to a backup model:
+
+```python
+from haystack.components.generators.chat import (
+    FallbackChatGenerator,
+    OpenAIResponsesChatGenerator,
+)
+from haystack.dataclasses import ChatMessage
+
+# Create primary and backup generators
+primary = OpenAIResponsesChatGenerator(model="gpt-6-sol", timeout=30, max_retries=0)
+backup = OpenAIResponsesChatGenerator(model="gpt-6-luna", timeout=120, max_retries=5)
+
+# Wrap them in a FallbackChatGenerator
+generator = FallbackChatGenerator(chat_generators=[primary, backup])
+
+# Use it like any other Chat Generator
+messages = [ChatMessage.from_user("What's Natural Language Processing? Be brief.")]
+result = generator.run(messages=messages)
+
+print(result["replies"][0].text)
+print(
+    f"Successful generator index: {result['meta']['successful_chat_generator_index']}"
+)  # 0 for Sol, 1 for Luna
+print(f"Total attempts: {result['meta']['total_attempts']}")
+
+# Natural Language Processing (NLP) is a field of artificial intelligence that
+# focuses on the interaction between computers and humans through natural language...
+# Successful generator index: 0
+# Total attempts: 1
+```
+
+If all Generators fail, `FallbackChatGenerator` raises a `RuntimeError` with details about which Generators failed and the last error encountered:
+
+```python
+try:
+    result = generator.run(messages=[ChatMessage.from_user("Hello")])
+except RuntimeError as e:
+    print(e)
+    # >> All 2 chat generators failed. Last error: ... Failed chat generators: [OpenAIResponsesChatGenerator, OpenAIResponsesChatGenerator]
+```
+
+#### With multiple providers
+
+You can use Chat Generators from different providers in the same fallback list. To run this example, install `google-genai-haystack` and set `GOOGLE_API_KEY` in addition to `OPENAI_API_KEY`.
+
+```python
+from haystack.components.generators.chat import (
+    FallbackChatGenerator,
+    OpenAIResponsesChatGenerator,
+)
+from haystack.dataclasses import ChatMessage
+from haystack_integrations.components.generators.google_genai import (
+    GoogleGenAIChatGenerator,
+)
+
+# Create generators from different providers
+openai_gen = OpenAIResponsesChatGenerator(model="gpt-6-sol", timeout=30, max_retries=0)
+google_gen = GoogleGenAIChatGenerator(model="gemini-4-neon", timeout=120, max_retries=5)
+
+generator = FallbackChatGenerator(chat_generators=[openai_gen, google_gen])
+
+messages = [ChatMessage.from_user("Explain quantum computing briefly.")]
+result = generator.run(messages=messages)
+
+print(result["replies"][0].text)
+```
+
+#### With streaming
+
+To stream a reply, pass a [streaming callback](guides-to-generators/choosing-the-right-generator.mdx#streaming-support) to `FallbackChatGenerator.run()`.
+
+The callback receives chunks from each Generator as they are emitted. If a Generator streams a partial reply and then triggers a fallback, you may see that partial reply followed by output from the next Generator. The final `replies` output contains only the replies from the first successful Generator.
+
+```python
+from haystack.components.generators.chat import (
+    FallbackChatGenerator,
+    OpenAIResponsesChatGenerator,
+)
+from haystack.components.generators.utils import print_streaming_chunk
+from haystack.dataclasses import ChatMessage
+
+primary = OpenAIResponsesChatGenerator(model="gpt-6-sol")
+backup = OpenAIResponsesChatGenerator(model="gpt-6-luna")
+
+generator = FallbackChatGenerator(chat_generators=[primary, backup])
+
+messages = [ChatMessage.from_user("What's Natural Language Processing? Be brief.")]
+result = generator.run(
+    messages=messages,
+    streaming_callback=print_streaming_chunk,
+)
+
+print("\n", result["meta"])
+```
+
+### In a pipeline
+
+```python
+from haystack import Pipeline
+from haystack.components.builders import ChatPromptBuilder
+from haystack.components.generators.chat import (
+    FallbackChatGenerator,
+    OpenAIResponsesChatGenerator,
+)
+from haystack.dataclasses import ChatMessage
+
+# Create primary and backup generators with timeouts
+primary = OpenAIResponsesChatGenerator(model="gpt-6-sol", timeout=10, max_retries=0)
+backup = OpenAIResponsesChatGenerator(model="gpt-6-luna", timeout=30, max_retries=2)
+
+# Wrap in fallback
+fallback_generator = FallbackChatGenerator(chat_generators=[primary, backup])
+
+# Build pipeline
+prompt_builder = ChatPromptBuilder()
+
+pipe = Pipeline()
+pipe.add_component("prompt_builder", prompt_builder)
+pipe.add_component("llm", fallback_generator)
+pipe.connect("prompt_builder.prompt", "llm.messages")
+
+# Run pipeline
+messages = [
+    ChatMessage.from_system(
+        "You are a helpful assistant that provides concise answers.",
+    ),
+    ChatMessage.from_user("Tell me about {{location}}"),
+]
+
+result = pipe.run(
+    data={
+        "prompt_builder": {
+            "template": messages,
+            "template_variables": {"location": "Paris"},
+        },
+    },
+)
+
+print(result["llm"]["replies"][0].text)
+print(
+    f"Successful generator index: {result['llm']['meta']['successful_chat_generator_index']}"
+)
+```

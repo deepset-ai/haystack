@@ -21,6 +21,7 @@ from haystack.hooks.human_in_the_loop import (
     SimpleConsoleUI,
 )
 from haystack.hooks.human_in_the_loop.types import ConfirmationStrategy, ConfirmationUI
+from haystack.hooks.utils import _SYSTEM_REMINDER_META_KEY
 from haystack.tools import Tool, create_tool_from_function
 
 
@@ -80,7 +81,7 @@ class TestAgent:
                 "chat_generator": {
                     "type": "haystack.components.generators.chat.openai.OpenAIChatGenerator",
                     "init_parameters": {
-                        "model": "gpt-5-mini",
+                        "model": "gpt-5.6-terra",
                         "streaming_callback": None,
                         "api_base_url": None,
                         "organization": None,
@@ -91,6 +92,7 @@ class TestAgent:
                         "tools": None,
                         "tools_strict": False,
                         "http_client_kwargs": None,
+                        "include_rate_limit_headers": False,
                     },
                 },
                 "tools": [
@@ -143,8 +145,9 @@ class TestAgent:
                                             },
                                             "reject_template": "Tool execution for '{tool_name}' was rejected by "
                                             "the user.",
-                                            "modify_template": "The parameters for tool '{tool_name}' were updated "
-                                            "by the user to:\n{final_tool_params}",
+                                            "modify_template": "The user changed the arguments of '{tool_name}' "
+                                            "to {final_tool_params} and wants that result used. Don't call it again "
+                                            "with the original arguments.",
                                             "user_feedback_template": "With user feedback: {feedback}",
                                         },
                                     }
@@ -187,11 +190,13 @@ class TestAgent:
             }
         )
         agent = Agent(
-            chat_generator=OpenAIChatGenerator(model="gpt-4o-mini"),
+            chat_generator=OpenAIChatGenerator(model="gpt-6-luna"),
             tools=tools,
             hooks={"before_tool": [confirmation_hook]},
         )
-        result = agent.run([ChatMessage.from_user("What is 2+2?")])
+        result = agent.run(
+            [ChatMessage.from_user("Use the addition tool on 2 and 2 and tell me the result it returns.")]
+        )
 
         assert isinstance(result["last_message"], ChatMessage)
         assert result["last_message"].text is not None
@@ -218,11 +223,13 @@ class TestAgent:
             }
         )
         agent = Agent(
-            chat_generator=OpenAIChatGenerator(model="gpt-4o-mini"),
+            chat_generator=OpenAIChatGenerator(model="gpt-6-luna"),
             tools=tools,
             hooks={"before_tool": [confirmation_hook]},
         )
-        result = await agent.run_async([ChatMessage.from_user("What is 2+2?")])
+        result = await agent.run_async(
+            [ChatMessage.from_user("Use the addition tool on 2 and 2 and tell me the result it returns.")]
+        )
 
         assert isinstance(result["last_message"], ChatMessage)
         assert result["last_message"].text is not None
@@ -372,8 +379,16 @@ class TestMultipleConfirmationHooks:
                 origin=ToolCall("foo", {"x": 1}),
                 error=True,
             ),
-            ChatMessage.from_user("The parameters for tool 'bar' were updated by the user to:\n{'x': 99}"),
-            ChatMessage.from_user("The parameters for tool 'baz' were updated by the user to:\n{'x': 77}"),
+            ChatMessage.from_user(
+                "The user changed the arguments of 'bar' to {'x': 99} and wants that result used. "
+                "Don't call it again with the original arguments.",
+                meta={_SYSTEM_REMINDER_META_KEY: True},
+            ),
+            ChatMessage.from_user(
+                "The user changed the arguments of 'baz' to {'x': 77} and wants that result used. "
+                "Don't call it again with the original arguments.",
+                meta={_SYSTEM_REMINDER_META_KEY: True},
+            ),
             ChatMessage.from_assistant(tool_calls=[ToolCall("bar", {"x": 99}), ToolCall("baz", {"x": 77})]),
             ChatMessage.from_tool(tool_result='{"echoed": 99}', origin=ToolCall("bar", {"x": 99}), error=False),
             ChatMessage.from_tool(tool_result='{"echoed": 77}', origin=ToolCall("baz", {"x": 77}), error=False),

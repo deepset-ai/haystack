@@ -28,7 +28,8 @@ class TestQueryExpander:
         assert expander.n_expansions == 4
         assert expander.include_original_query is True
         assert isinstance(expander.chat_generator, OpenAIResponsesChatGenerator)
-        assert expander.chat_generator.model == "gpt-4.1-mini"
+        assert expander.chat_generator.model == "gpt-6-luna"
+        assert expander.chat_generator.generation_kwargs["reasoning"] == {"effort": "none"}
         assert expander.chat_generator.generation_kwargs["store"] is False
         assert expander._prompt_builder is not None
 
@@ -311,7 +312,7 @@ class TestQueryExpander:
 
     def test_to_dict(self, monkeypatch):
         monkeypatch.setenv("OPENAI_API_KEY", "test-key-12345")
-        generator = OpenAIChatGenerator(model="gpt-4.1-mini")
+        generator = OpenAIChatGenerator(model="gpt-6-luna")
         expander = QueryExpander(chat_generator=generator, n_expansions=2, include_original_query=False)
 
         serialized_query_expander = expander.to_dict()
@@ -322,7 +323,7 @@ class TestQueryExpander:
                 "chat_generator": {
                     "type": "haystack.components.generators.chat.openai.OpenAIChatGenerator",
                     "init_parameters": {
-                        "model": "gpt-4.1-mini",
+                        "model": "gpt-6-luna",
                         "streaming_callback": None,
                         "api_base_url": None,
                         "organization": None,
@@ -333,6 +334,7 @@ class TestQueryExpander:
                         "tools": None,
                         "tools_strict": False,
                         "http_client_kwargs": None,
+                        "include_rate_limit_headers": False,
                     },
                 },
                 "prompt_template": DEFAULT_PROMPT_TEMPLATE,
@@ -350,7 +352,7 @@ class TestQueryExpander:
                 "chat_generator": {
                     "type": "haystack.components.generators.chat.openai.OpenAIChatGenerator",
                     "init_parameters": {
-                        "model": "gpt-4.1-mini",
+                        "model": "gpt-6-luna",
                         "streaming_callback": None,
                         "api_base_url": None,
                         "organization": None,
@@ -375,7 +377,7 @@ class TestQueryExpander:
         assert expander.include_original_query is False
         assert expander.prompt_template == DEFAULT_PROMPT_TEMPLATE
         assert isinstance(expander.chat_generator, OpenAIChatGenerator)
-        assert expander.chat_generator.model == "gpt-4.1-mini"
+        assert expander.chat_generator.model == "gpt-6-luna"
 
 
 class FakeSyncOnlyChatGenerator:
@@ -467,8 +469,9 @@ class TestQueryExpanderIntegration:
     @pytest.fixture
     def chat_generator(self):
         return OpenAIChatGenerator(
-            model="gpt-4.1-nano",
+            model="gpt-5.6-luna",
             generation_kwargs={
+                "reasoning_effort": "none",
                 "temperature": 0.7,
                 "response_format": {
                     "type": "json_schema",

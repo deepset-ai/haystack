@@ -2,8 +2,9 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
+import numpy as np
 import pytest
 
 from haystack import Document
@@ -132,26 +133,26 @@ document_matches_filter_data = [
         id="> operator with smaller ISO 8601 datetime Document value",
     ),
     pytest.param(
-        {"field": "meta.date", "operator": ">", "value": datetime(2023, 1, 1, tzinfo=timezone.utc)},
+        {"field": "meta.date", "operator": ">", "value": datetime(2023, 1, 1, tzinfo=UTC)},
         Document(meta={"date": "2024-01-01T00:00:00+00:00"}),
         True,
         id="> operator with datetime filter value and ISO 8601 string Document value",
     ),
     pytest.param(
         {"field": "meta.date", "operator": ">", "value": "2023-01-01T00:00:00+00:00"},
-        Document(meta={"date": datetime(2024, 1, 1, tzinfo=timezone.utc)}),
+        Document(meta={"date": datetime(2024, 1, 1, tzinfo=UTC)}),
         True,
         id="> operator with ISO 8601 string filter value and datetime Document value",
     ),
     pytest.param(
-        {"field": "meta.date", "operator": ">", "value": datetime(2023, 1, 1, tzinfo=timezone.utc)},
+        {"field": "meta.date", "operator": ">", "value": datetime(2023, 1, 1, tzinfo=UTC)},
         Document(meta={"date": datetime(2024, 1, 1)}),
         True,
         id="> operator with aware datetime filter value and naive datetime Document value",
     ),
     pytest.param(
         {"field": "meta.date", "operator": ">", "value": datetime(2023, 1, 1)},
-        Document(meta={"date": datetime(2024, 1, 1, tzinfo=timezone.utc)}),
+        Document(meta={"date": datetime(2024, 1, 1, tzinfo=UTC)}),
         True,
         id="> operator with naive datetime filter value and aware datetime Document value",
     ),
@@ -223,6 +224,19 @@ document_matches_filter_data = [
         id=">= operator with equal datetime in different ISO 8601 format",
     ),
     pytest.param(
+        # Partial dates are resolved to the start of the period, not filled from the current date.
+        {"field": "meta.date", "operator": ">=", "value": "1969"},
+        Document(meta={"date": "1969-01-01"}),
+        True,
+        id=">= operator with partial year filter value matches start of the year",
+    ),
+    pytest.param(
+        {"field": "meta.date", "operator": ">=", "value": "1969-07"},
+        Document(meta={"date": "1969-07-01"}),
+        True,
+        id=">= operator with partial year-month filter value matches start of the month",
+    ),
+    pytest.param(
         {"field": "meta.date", "operator": ">=", "value": "1969-07-21T20:17:40+00:00"},
         Document(meta={"date": "1969-07-21T22:17:40+02:00"}),
         True,
@@ -276,6 +290,13 @@ document_matches_filter_data = [
         Document(meta={"date": "1969-07-21T20:17:40"}),
         False,
         id="< operator with equal ISO 8601 datetime Document value",
+    ),
+    pytest.param(
+        # Partial dates are resolved to the start of the period, not filled from the current date.
+        {"field": "meta.date", "operator": "<", "value": "1969"},
+        Document(meta={"date": "1969-12-31"}),
+        False,
+        id="< operator with partial year filter value excludes same year",
     ),
     pytest.param(
         {"field": "meta.date", "operator": "<", "value": "1969-07-21T20:17:40"},
@@ -542,13 +563,13 @@ document_matches_filter_data = [
         id="== operator with equal datetime in different ISO 8601 format",
     ),
     pytest.param(
-        {"field": "meta.date", "operator": "==", "value": datetime(2025, 2, 3, 12, 45, 46, tzinfo=timezone.utc)},
+        {"field": "meta.date", "operator": "==", "value": datetime(2025, 2, 3, 12, 45, 46, tzinfo=UTC)},
         Document(meta={"date": "2025-02-03T12:45:46Z"}),
         True,
         id="== operator with datetime filter value and ISO 8601 string Document value",
     ),
     pytest.param(
-        {"field": "meta.date", "operator": "==", "value": datetime(2025, 2, 3, 12, 45, 46, tzinfo=timezone.utc)},
+        {"field": "meta.date", "operator": "==", "value": datetime(2025, 2, 3, 12, 45, 46, tzinfo=UTC)},
         Document(meta={"date": datetime(2025, 2, 3, 12, 45, 46)}),
         True,
         id="== operator with aware datetime filter value and naive datetime Document value",
@@ -634,6 +655,46 @@ def test_document_matches_filter(filters, document, expected_result):
 
 
 @pytest.mark.parametrize(
+    "operator,document_value,filter_value,expected_result",
+    [
+        ("==", 0, False, False),
+        ("==", False, 0, False),
+        ("==", 1, True, False),
+        ("==", True, 1, False),
+        ("==", 0.0, False, False),
+        ("==", False, 0.0, False),
+        ("==", 1.0, True, False),
+        ("==", True, 1.0, False),
+        ("==", False, False, True),
+        ("==", True, True, True),
+        ("==", True, False, False),
+        ("==", 1, 1.0, True),
+        ("!=", False, 0, True),
+        ("in", 1, [True], False),
+        ("not in", True, [1.0], True),
+        ("in", True, [1, True], True),
+        ("==", np.True_, True, True),
+        ("==", True, np.True_, True),
+        ("==", np.False_, False, True),
+        ("==", np.True_, 1, False),
+        ("==", 1, np.True_, False),
+        ("in", np.True_, [True], True),
+        (">", True, 0, False),
+        (">=", 1, True, False),
+        ("<", False, 1, False),
+        ("<=", 0.0, False, False),
+        (">", np.True_, 0, False),
+        (">", True, False, True),
+    ],
+)
+def test_document_matches_filter_boolean_and_numeric_values(operator, document_value, filter_value, expected_result):
+    document = Document(meta={"stage": document_value})
+    filters = {"field": "meta.stage", "operator": operator, "value": filter_value}
+
+    assert document_matches_filter(filters, document) is expected_result
+
+
+@pytest.mark.parametrize(
     "operator,expected_result",
     [
         ("==", False),
@@ -651,8 +712,8 @@ def test_document_matches_filter(filters, document, expected_result):
     [
         ("2025-02-03T12:45:46", "2025-02-03T12:45:46+00:00"),
         ("2025-02-03T12:45:46+00:00", "2025-02-03T12:45:46"),
-        (datetime(2025, 2, 3, 12, 45, 46), datetime(2025, 2, 3, 12, 45, 46, tzinfo=timezone.utc)),
-        (datetime(2025, 2, 3, 12, 45, 46, tzinfo=timezone.utc), datetime(2025, 2, 3, 12, 45, 46)),
+        (datetime(2025, 2, 3, 12, 45, 46), datetime(2025, 2, 3, 12, 45, 46, tzinfo=UTC)),
+        (datetime(2025, 2, 3, 12, 45, 46, tzinfo=UTC), datetime(2025, 2, 3, 12, 45, 46)),
     ],
 )
 def test_document_matches_filter_strict_datetime_comparison(operator, expected_result, document_value, filter_value):
@@ -772,6 +833,15 @@ def test_document_matches_filter_raises_error(filters):
 def test_document_matches_filter_unknown_operator_error_message(filters, expected_message):
     with pytest.raises(FilterError, match=expected_message):
         document_matches_filter(filters, Document(meta={"page": 10}))
+
+
+@pytest.mark.parametrize("operator", [">", ">=", "<", "<="])
+@pytest.mark.parametrize("filter_value", [2025, 2025.0])
+def test_document_matches_filter_raises_filter_error_for_datetime_and_numeric_value(operator, filter_value):
+    filters = {"field": "meta.date", "operator": operator, "value": filter_value}
+
+    with pytest.raises(FilterError, match="Can't compare a datetime with a non-datetime value using operators"):
+        document_matches_filter(filters, Document(meta={"date": datetime(2025, 1, 1)}))
 
 
 def test_dotted_field_with_unknown_root_is_treated_as_missing():

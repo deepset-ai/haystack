@@ -41,12 +41,16 @@ class CSVDocumentSplitter:
 
         :param row_split_threshold: The minimum number of consecutive empty rows required to trigger a split.
         :param column_split_threshold: The minimum number of consecutive empty columns required to trigger a split.
-        :param read_csv_kwargs: Additional keyword arguments to pass to `pandas.read_csv`.
-            By default, the component with options:
+        :param read_csv_kwargs: Keyword arguments passed to `pandas.read_csv`.
+            These extend or override the following defaults:
             - `header=None`
             - `skip_blank_lines=False` to preserve blank lines
             - `dtype=object` to prevent type inference (e.g., converting numbers to floats).
+            - `keep_default_na=False` and `na_values=[""]` so that only empty fields count as missing values,
+              while literal strings such as `N/A`, `NA`, or `NULL` are kept as cell content.
             See https://pandas.pydata.org/docs/reference/api/pandas.read_csv.html for more information.
+            Customizing CSV parsing options may cause splitting errors or inaccurate position metadata.
+            Validate the split content and metadata on representative inputs when customizing these options.
         :param split_mode:
             If `threshold`, the component will split the document based on the number of
             consecutive empty rows or columns that exceed the `row_split_threshold` or `column_split_threshold`.
@@ -102,7 +106,14 @@ class CSVDocumentSplitter:
         if len(documents) == 0:
             return {"documents": documents}
 
-        resolved_read_csv_kwargs = {"header": None, "skip_blank_lines": False, "dtype": object, **self.read_csv_kwargs}
+        resolved_read_csv_kwargs = {
+            "header": None,
+            "skip_blank_lines": False,
+            "dtype": object,
+            "keep_default_na": False,
+            "na_values": [""],
+            **self.read_csv_kwargs,
+        }
 
         split_documents = []
         split_dfs = []

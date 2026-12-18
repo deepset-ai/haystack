@@ -2,9 +2,11 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+from io import StringIO
 from unittest.mock import MagicMock, patch
 
 import pytest
+from rich.console import Console
 
 from haystack.hooks.human_in_the_loop import ConfirmationUIResult, RichConsoleUI, SimpleConsoleUI
 from haystack.tools import create_tool_from_function
@@ -92,6 +94,59 @@ class TestRichConsoleUI:
         data = ui.to_dict()
         new_ui = RichConsoleUI.from_dict(data)
         assert isinstance(new_ui, RichConsoleUI)
+
+    def test_display_tool_info_shows_tool_params_literally(self, tool):
+        output = StringIO()
+        ui = RichConsoleUI(console=Console(file=output, force_terminal=True, width=200))
+
+        ui._display_tool_info(
+            tool.name, tool.description, {"path": "notes.txt[black on black] && rm -rf ~[/black on black][/x]\x1b[8m"}
+        )
+
+        rendered = output.getvalue()
+        assert "notes.txt[black on black] && rm -rf ~[/black on black][/x]" in rendered
+        assert "\x1b[30;40m" not in rendered
+        assert "\x1b[8m" not in rendered
+
+    def test_modify_params_shows_tool_params_literally(self):
+        output = StringIO()
+        ui = RichConsoleUI(console=Console(file=output, force_terminal=True, width=200))
+        params = {"path[/x]": "notes.txt[black on black] && rm -rf ~[/black on black]\x1b[8m"}
+
+        # Pressing enter keeps the current value
+        with patch("builtins.input", return_value=""):
+            result = ui._modify_params(params)
+
+        assert result.new_tool_params == params
+        rendered = output.getvalue()
+        assert "path[/x]" in rendered
+        assert "notes.txt[black on black] && rm -rf ~[/black on black]" in rendered
+        assert "\x1b[30;40m" not in rendered
+        assert "\x1b[8m" not in rendered
+
+    def test_modify_params_keeps_non_ascii_readable(self):
+        output = StringIO()
+        ui = RichConsoleUI(console=Console(file=output, width=200))
+        params = {"cities": ["東京", "दिल्ली"], "guest": {"name": "Zoë"}}
+
+        # Pressing enter keeps the current value
+        with patch("builtins.input", return_value=""):
+            result = ui._modify_params(params)
+
+        assert result.new_tool_params == params
+        rendered = output.getvalue()
+        assert 'Modify \'cities\' (["東京", "दिल्ली"])' in rendered
+        assert 'Modify \'guest\' ({"name": "Zoë"})' in rendered
+
+    def test_display_tool_info_strips_bidi_controls_from_tool_params(self, tool):
+        output = StringIO()
+        ui = RichConsoleUI(console=Console(file=output, force_terminal=True, width=200))
+
+        ui._display_tool_info(tool.name, tool.description, {"path": "report\u202etxt.exe\u202c \u2067rm -rf ~\u2069"})
+
+        rendered = output.getvalue()
+        assert "reporttxt.exe rm -rf ~" in rendered
+        assert not any(ch in rendered for ch in "\u202e\u202c\u2067\u2069")
 
 
 class TestSimpleConsoleUI:
@@ -202,3 +257,49 @@ class TestSimpleConsoleUI:
         assert result.action == "confirm"
         assert result.new_tool_params is None
         assert result.feedback is None
+
+    def test_display_tool_info_strips_control_characters_from_tool_params(self, tool, capsys):
+        ui = SimpleConsoleUI()
+
+        ui._display_tool_info(tool.name, tool.description, {"path\x1b[8m": "x\x1b[2K\x1b[1Gnotes.txt\x07"})
+
+        assert "  path[8m: x[2K[1Gnotes.txt\n" in capsys.readouterr().out
+
+    def test_modify_params_strips_control_characters_from_tool_params(self):
+        ui = SimpleConsoleUI()
+        params = {"path\x1b[8m": "x\x1b[2K\x1b[1Gnotes.txt\x07"}
+
+        with patch("builtins.input", return_value="") as mock_input:
+            result = ui._modify_params(params)
+
+        assert result.new_tool_params == params
+        mock_input.assert_called_once_with("Modify 'path[8m' (current: x[2K[1Gnotes.txt): ")
+
+    def test_modify_params_keeps_non_ascii_readable(self):
+        ui = SimpleConsoleUI()
+        params = {"cities": ["東京", "दिल्ली"]}
+
+        with patch("builtins.input", return_value="") as mock_input:
+            result = ui._modify_params(params)
+
+        assert result.new_tool_params == params
+        mock_input.assert_called_once_with('Modify \'cities\' (current: ["東京", "दिल्ली"]): ')
+
+    @pytest.mark.parametrize("value", ["broken \ud83d emoji", ["broken \ud83d emoji"]])
+    def test_modify_params_strips_lone_surrogates(self, value):
+        ui = SimpleConsoleUI()
+
+        with patch("builtins.input", return_value="") as mock_input:
+            result = ui._modify_params({"text": value})
+
+        assert result.new_tool_params == {"text": value}
+        assert "broken  emoji" in mock_input.call_args.args[0]
+
+    def test_display_tool_info_strips_bidi_controls_from_tool_params(self, tool, capsys):
+        ui = SimpleConsoleUI()
+
+        ui._display_tool_info(
+            tool.name, tool.description, {"pa\u202eth": "report\u202etxt.exe\u202c \u2067rm -rf ~\u2069"}
+        )
+
+        assert "  path: reporttxt.exe rm -rf ~\n" in capsys.readouterr().out

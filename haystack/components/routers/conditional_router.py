@@ -5,11 +5,10 @@
 import ast
 import contextlib
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any, TypedDict, get_args, get_origin
+from typing import Any, NotRequired, TypedDict, get_args, get_origin
 
 from jinja2 import Environment, TemplateSyntaxError
 from jinja2.nativetypes import NativeEnvironment
-from typing_extensions import NotRequired
 
 from haystack import component, default_from_dict, default_to_dict, logging
 from haystack.core.errors import DeserializationError
@@ -424,14 +423,19 @@ class ConditionalRouter:
             `output_passthrough` is `True` and the variable named in `output` is not found in kwargs.
         """
         for route in self.routes:
+            # Separate try so all condition errors, including ValueError, raise RouteConditionException.
             try:
                 t = self._env.from_string(route["condition"])
                 rendered = t.render(**kwargs)
                 if not self._unsafe:
                     rendered = ast.literal_eval(rendered)
-                if not rendered:
-                    continue
+            except Exception as e:
+                msg = f"Error evaluating condition for route '{route}': {e}"
+                raise RouteConditionException(msg) from e
+            if not rendered:
+                continue
 
+            try:
                 # Handle multiple outputs
                 outputs = route["output"] if isinstance(route["output"], list) else [route["output"]]
                 output_types = (

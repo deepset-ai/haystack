@@ -1,0 +1,17 @@
+---
+enhancements:
+  - |
+    ``MockChatGenerator``'s ``response_fn`` can now be a coroutine function (``async def``), which ``run_async``
+    awaits. This lets the mock simulate model latency without blocking the event loop, for example in load tests:
+
+    .. code:: python
+
+        import asyncio
+
+        from haystack.components.generators.chat import MockChatGenerator
+
+        async def slow_reply(messages):
+            await asyncio.sleep(5)
+            return "X"
+
+        generator = MockChatGenerator(response_fn=slow_reply)

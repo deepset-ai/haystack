@@ -386,6 +386,15 @@ earlier work
             ),
         ]
 
+    def test_keeps_non_ascii_tool_call_arguments_readable(self):
+        messages = [tool_call("c1", name="search", arguments={"city": "München", "query": "北京天气"})]
+        compactor = SummarizationCompactor(chat_generator=MockChatGenerator(), summary_instruction="Summarize.")
+        prompt = compactor._prompt(messages=messages, indices=[0])
+        assert '[assistant -> tool_call id=c1] search({"city": "München", "query": "北京天气"})' in (
+            prompt[1].text or ""
+        )
+        assert "\\u" not in (prompt[1].text or "")
+
 
 class TestFailureHandling:
     def test_keeps_partial_progress_when_a_summary_fails(self):
@@ -438,6 +447,25 @@ class TestFailureHandling:
     def test_raises_when_the_generator_returns_no_usable_text(self, generator_factory):
         compactor = SummarizationCompactor(generator_factory(), raise_on_failure=True)
         with pytest.raises(RuntimeError, match="no usable text"):
+            compactor.compact(messages=fresh_conversation_with_two_steps(), target_tokens=1, token_counter=COUNTER)
+
+    @pytest.mark.parametrize("finish_reason", ["length", "content_filter"])
+    def test_keeps_the_conversation_when_the_summary_is_incomplete(self, finish_reason):
+        generator = MockChatGenerator(
+            response_fn=lambda messages: ChatMessage.from_assistant("partial", meta={"finish_reason": finish_reason})
+        )
+        compacted = SummarizationCompactor(generator, approximate_summary_tokens=1).compact(
+            messages=fresh_conversation_with_two_steps(), target_tokens=1, token_counter=COUNTER
+        )
+        assert compacted is None
+
+    @pytest.mark.parametrize("finish_reason", ["length", "content_filter"])
+    def test_raises_when_the_summary_is_incomplete(self, finish_reason):
+        generator = MockChatGenerator(
+            response_fn=lambda messages: ChatMessage.from_assistant("partial", meta={"finish_reason": finish_reason})
+        )
+        compactor = SummarizationCompactor(generator, approximate_summary_tokens=1, raise_on_failure=True)
+        with pytest.raises(RuntimeError, match=f"incomplete conversation summary \\(finish reason: {finish_reason}\\)"):
             compactor.compact(messages=fresh_conversation_with_two_steps(), target_tokens=1, token_counter=COUNTER)
 
 
@@ -506,3 +534,13 @@ class TestSummarizationCompactorAsync:
         assert compacted == SummarizationCompactor(
             MockChatGenerator("async summary"), approximate_summary_tokens=1
         ).compact(messages=messages, target_tokens=1, token_counter=COUNTER)
+
+    @pytest.mark.asyncio
+    async def test_compact_async_keeps_the_conversation_when_the_summary_is_incomplete(self):
+        generator = MockChatGenerator(
+            response_fn=lambda messages: ChatMessage.from_assistant("partial", meta={"finish_reason": "length"})
+        )
+        compacted = await SummarizationCompactor(generator, approximate_summary_tokens=1).compact_async(
+            messages=fresh_conversation_with_two_steps(), target_tokens=1, token_counter=COUNTER
+        )
+        assert compacted is None

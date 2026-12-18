@@ -3,12 +3,14 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import os
+import re
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import pytest
 from openai import APIError, OpenAIError
 
 import haystack.components.embedders.azure_document_embedder as azure_document_embedder_module
+import haystack.components.embedders.openai_document_embedder as openai_document_embedder_module
 from haystack import Document
 from haystack.components.embedders import AzureOpenAIDocumentEmbedder
 from haystack.utils.auth import Secret
@@ -16,6 +18,32 @@ from haystack.utils.azure import default_azure_ad_token_provider
 
 
 class TestAzureOpenAIDocumentEmbedder:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("run_async", [False, True])
+    async def test_inherited_progress_bar_override(self, monkeypatch, mock_azure_clients, run_async):
+        embedder = AzureOpenAIDocumentEmbedder(azure_endpoint="https://example-resource.azure.openai.com/")
+        monkeypatch.setenv("HAYSTACK_PROGRESS_BARS", "false")
+        sync_cls, async_cls = mock_azure_clients
+        response = Mock(
+            data=[Mock(embedding=[0.1, 0.2, 0.3])],
+            model="text-embedding-3-small",
+            usage={"prompt_tokens": 1, "total_tokens": 1},
+        )
+        sync_cls.return_value.embeddings.create.return_value = response
+        async_cls.return_value.embeddings.create = AsyncMock(return_value=response)
+        progress = Mock(side_effect=lambda iterable, **kwargs: iterable)
+        monkeypatch.setattr(openai_document_embedder_module, "async_tqdm" if run_async else "tqdm", progress)
+
+        documents = [Document(content="test document")]
+        result = await embedder.run_async(documents=documents) if run_async else embedder.run(documents=documents)
+
+        assert result["documents"][0].embedding == [0.1, 0.2, 0.3]
+        if run_async:
+            progress.assert_not_called()
+        else:
+            assert progress.call_args.kwargs["disable"] is True
+        assert embedder.progress_bar is True
+
     def test_init_default(self, monkeypatch):
         monkeypatch.setenv("AZURE_OPENAI_API_KEY", "fake-api-key")
         embedder = AzureOpenAIDocumentEmbedder(azure_endpoint="https://example-resource.azure.openai.com/")
@@ -36,6 +64,24 @@ class TestAzureOpenAIDocumentEmbedder:
         assert embedder.http_client_kwargs is None
         assert embedder.client is None
         assert embedder.async_client is None
+
+    @pytest.mark.parametrize("batch_size", [0, -1, 0.5, 32.0, "32", None])
+    def test_init_invalid_batch_size(self, batch_size):
+        with pytest.raises(
+            ValueError, match=re.escape(f"batch_size must be a positive integer, but got {batch_size!r}")
+        ):
+            AzureOpenAIDocumentEmbedder(
+                azure_endpoint="https://example-resource.azure.openai.com/",
+                api_key=Secret.from_token("fake-api-key"),
+                batch_size=batch_size,
+            )
+
+    def test_from_dict_invalid_batch_size(self, monkeypatch):
+        monkeypatch.setenv("AZURE_OPENAI_API_KEY", "fake-api-key")
+        data = AzureOpenAIDocumentEmbedder(azure_endpoint="https://example-resource.azure.openai.com/").to_dict()
+        data["init_parameters"]["batch_size"] = 0
+        with pytest.raises(ValueError, match="batch_size must be a positive integer, but got 0"):
+            AzureOpenAIDocumentEmbedder.from_dict(data)
 
     def test_init_with_0_max_retries(self, monkeypatch):
         """Tests that the max_retries init param is set correctly if equal 0"""
@@ -223,7 +269,7 @@ class TestAzureOpenAIDocumentEmbedder:
         with patch.object(
             embedder.client.embeddings,
             "create",
-            side_effect=APIError(message="Mocked error", request=Mock(), body=None),
+            side_effect=APIError(message="Mocked error", request=Mock(headers={}), body=None),
         ):
             embedder._embed_batch(texts_to_embed=fake_texts_to_embed, batch_size=32)
 
@@ -243,7 +289,7 @@ class TestAzureOpenAIDocumentEmbedder:
         with patch.object(
             embedder.client.embeddings,
             "create",
-            side_effect=APIError(message="Mocked error", request=Mock(), body=None),
+            side_effect=APIError(message="Mocked error", request=Mock(headers={}), body=None),
         ):
             with pytest.raises(APIError, match="Mocked error"):
                 embedder._embed_batch(texts_to_embed=fake_texts_to_embed, batch_size=2)

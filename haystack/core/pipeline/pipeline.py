@@ -377,9 +377,15 @@ class Pipeline(PipelineBase):
             _validate_pipeline_snapshot_against_pipeline(pipeline_snapshot, self.graph)
 
             # Handle resuming the pipeline from a snapshot
-            component_visits = pipeline_snapshot.pipeline_state.component_visits
+            # Advancing or failing a resumed run must not consume the snapshot's saved run budget.
+            component_visits = pipeline_snapshot.pipeline_state.component_visits.copy()
             ordered_component_names = pipeline_snapshot.ordered_component_names
             data = _deserialize_value_with_schema(pipeline_snapshot.original_input_data)
+
+            # Resuming skips `validate_input`, which is where a list socket that was also given a value from `data`
+            # becomes lazy variadic. Apply the same change here so the snapshot's restored inputs are collected
+            # together with the outputs of their connected senders.
+            self._make_connected_list_sockets_auto_variadic(data)
 
             if pipeline_snapshot.pipeline_state.inputs_format == INTERNAL_INPUTS_FORMAT:
                 inputs = _deserialize_value_with_schema(pipeline_snapshot.pipeline_state.inputs)
@@ -432,9 +438,7 @@ class Pipeline(PipelineBase):
                 if priority == ComponentPriority.BLOCKED:
                     if self._is_pipeline_possibly_blocked(current_pipeline_outputs=pipeline_outputs):
                         # Pipeline is most likely blocked (most likely a configuration issue) so we raise a warning.
-                        self._find_components_blocking_pipeline(
-                            priority_queue=priority_queue, component_visits=component_visits, inputs=inputs
-                        )
+                        self._find_components_blocking_pipeline(component_visits=component_visits, inputs=inputs)
                     # We always exit the loop since we cannot run the next component.
                     break
 
@@ -522,6 +526,8 @@ class Pipeline(PipelineBase):
 
                 if component_pipeline_outputs or component_name in include_outputs_from:
                     pipeline_outputs[component_name] = component_pipeline_outputs
+                else:
+                    pipeline_outputs.pop(component_name, None)
                 if self._is_queue_stale(priority_queue):
                     priority_queue = self._fill_queue(ordered_component_names, inputs, component_visits)
 
@@ -732,6 +738,8 @@ class Pipeline(PipelineBase):
         )
         if pruned or component_name in include_outputs_from:
             pipeline_outputs[component_name] = pruned
+        else:
+            pipeline_outputs.pop(component_name, None)
 
         scheduled_components.remove(component_name)
         if pruned or component_name in include_outputs_from:
@@ -796,6 +804,8 @@ class Pipeline(PipelineBase):
             )
             if pruned or component_name in include_outputs_from:
                 pipeline_outputs[component_name] = pruned
+            else:
+                pipeline_outputs.pop(component_name, None)
 
             scheduled_components.remove(component_name)
             return pruned
@@ -978,9 +988,7 @@ class Pipeline(PipelineBase):
                     if priority == ComponentPriority.BLOCKED and not running_tasks:
                         if self._is_pipeline_possibly_blocked(current_pipeline_outputs=pipeline_outputs):
                             # Pipeline is most likely blocked (most likely a configuration issue) so we raise a warning.
-                            self._find_components_blocking_pipeline(
-                                priority_queue=priority_queue, component_visits=component_visits, inputs=inputs
-                            )
+                            self._find_components_blocking_pipeline(component_visits=component_visits, inputs=inputs)
                         # We always exit the loop since we cannot run the next component.
                         break
 
@@ -1032,7 +1040,7 @@ class Pipeline(PipelineBase):
                                 # alone), or DEFER (waiting for more inputs - we only schedule it once it becomes
                                 # READY).
                                 break
-                            priority_queue.pop()
+                            self._get_next_runnable_component(priority_queue, component_visits)
                             self._schedule_component(
                                 component_name=peek_name,
                                 inputs=inputs,
@@ -1335,13 +1343,9 @@ class Pipeline(PipelineBase):
             )
             comp_inputs["streaming_callback"] = make_forwarder(user_callback)
 
-        async def runner() -> dict[str, Any]:
-            try:
-                return await self.run_async(
-                    new_data, include_outputs_from=include_outputs_from, concurrency_limit=concurrency_limit
-                )
-            finally:
-                await queue.put(PipelineStreamHandle._END_OF_STREAM)
-
-        task = asyncio.create_task(runner())
+        task = asyncio.create_task(
+            self.run_async(new_data, include_outputs_from=include_outputs_from, concurrency_limit=concurrency_limit)
+        )
+        # A done callback, unlike a `finally` in the task, also fires when the task is cancelled before it starts.
+        task.add_done_callback(lambda _: queue.put_nowait(PipelineStreamHandle._END_OF_STREAM))
         return PipelineStreamHandle(queue=queue, task=task, cancel_on_abandon=cancel_on_abandon)

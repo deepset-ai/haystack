@@ -1,0 +1,7 @@
+---
+fixes:
+  - |
+    ``InMemoryDocumentStore.count_unique_metadata_by_filter`` now treats mixed ``int``, ``float``,
+    and ``bool`` metadata values as distinct, matching ``get_metadata_field_unique_values``.
+    Previously, values that compare equal in Python (for example ``1``, ``1.0``, and ``True``)
+    were collapsed into a single unique count.

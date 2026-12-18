@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    Fix ``InMemoryDocumentStore`` BM25 retrieval raising ``ZeroDivisionError`` with ``BM25Okapi``
+    after deleting or overwriting all documents with text content while documents with empty
+    content remain.

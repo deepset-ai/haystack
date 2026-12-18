@@ -5,6 +5,7 @@
 import re
 from collections.abc import Generator
 from copy import deepcopy
+from dataclasses import replace
 from functools import partial, reduce
 from itertools import chain
 from typing import Literal
@@ -63,6 +64,7 @@ class DocumentCleaner:
             which is supported by `TextFileToDocument` and `AzureOCRDocumentConverter`.
         :param remove_substrings: List of substrings to remove from the text.
         :param remove_regex: Regex to match and replace substrings by "".
+            Pages where the regex matches are also stripped of leading and trailing whitespace.
         :param keep_id: If `True`, keeps the IDs of the original documents.
         :param unicode_normalization: Unicode normalization form to apply to the text.
             Note: This will run before any other steps.
@@ -164,15 +166,7 @@ class DocumentCleaner:
                     )
                     continue
 
-            clean_doc = Document(
-                id=doc.id if self.keep_id else "",
-                content=text,
-                blob=doc.blob,
-                meta=deepcopy(doc.meta),
-                score=doc.score,
-                embedding=doc.embedding,
-                sparse_embedding=doc.sparse_embedding,
-            )
+            clean_doc = replace(doc, id=doc.id if self.keep_id else "", content=text, meta=deepcopy(doc.meta))
             cleaned_docs.append(clean_doc)
 
         return {"documents": cleaned_docs}
@@ -222,8 +216,14 @@ class DocumentCleaner:
         :returns: The text without extra whitespaces.
         """
         texts = text.split("\f")
-        cleaned_text = [re.sub(r"\s\s+", " ", text).strip() for text in texts]
+        cleaned_text = [re.sub(r"\s\s+", self._collapse_whitespace_run, text).strip() for text in texts]
         return "\f".join(cleaned_text)
+
+    @staticmethod
+    def _collapse_whitespace_run(match: re.Match[str]) -> str:
+        # A CRLF line ending is one line break, like "\n", so it is kept instead of being collapsed into a space
+        run = match.group()
+        return run if run == "\r\n" else " "
 
     def _remove_regex(self, text: str, regex: str) -> str:
         """
@@ -231,11 +231,15 @@ class DocumentCleaner:
 
         :param text: Text to clean.
         :param regex: Regex to match and replace substrings by "".
-        :returns: The text without the substrings that match the regex.
+        :returns: The text without the substrings that match the regex. Pages with at least one match are also
+            stripped of leading and trailing whitespace; other pages are left unchanged.
         """
-        texts = text.split("\f")
-        cleaned_text = [re.sub(regex, "", text).strip() for text in texts]
-        return "\f".join(cleaned_text)
+        pages = text.split("\f")
+        cleaned_pages = []
+        for page in pages:
+            cleaned_page, n_matches = re.subn(regex, "", page)
+            cleaned_pages.append(cleaned_page.strip() if n_matches > 0 else cleaned_page)
+        return "\f".join(cleaned_pages)
 
     def _replace_regexes(self, text: str, replace_regexes: dict[str, str]) -> str:
         """
@@ -368,5 +372,8 @@ class DocumentCleaner:
         seqs_ngrams = map(partial(self._allngram, min_ngram=min_ngram, max_ngram=max_ngram), sequences)
         intersection = reduce(set.intersection, seqs_ngrams)
 
-        longest = max(intersection, key=len, default="")
+        # Set order depends on hash randomization, so break ties by position to keep the result stable across runs.
+        # Every common ngram is a substring of the first sequence, so find() always finds it.
+        first_sequence = sequences[0]
+        longest = max(intersection, key=lambda ngram: (len(ngram), -first_sequence.find(ngram)), default="")
         return longest if longest.strip() else ""

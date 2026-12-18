@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    ``DocumentSplitter`` now keeps trailing whitespace, such as a final newline, in the last chunk
+    when it uses sentence boundaries. This applies to ``split_by="sentence"`` and to ``split_by="word"``
+    with ``respect_sentence_boundary=True``.

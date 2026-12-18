@@ -23,6 +23,11 @@ from openai.types.chat.chat_completion_chunk import Choice as ChunkChoice
 from pydantic import BaseModel
 
 from haystack import component, default_from_dict, default_to_dict, logging
+from haystack.components.generators.chat._rate_limit_headers import (
+    _attach_rate_limit_headers,
+    _build_http_client,
+    _reset_rate_limit_headers,
+)
 from haystack.components.generators.utils import (
     _convert_streaming_chunks_to_chat_message,
     _normalize_messages,
@@ -49,9 +54,13 @@ from haystack.tools import (
     serialize_tools_or_toolset,
 )
 from haystack.utils import Secret, deserialize_callable, serialize_callable
-from haystack.utils.http_client import init_http_client
+from haystack.utils.misc import _warn_if_using_openai_env_vars
 
 logger = logging.getLogger(__name__)
+
+# These models reason by default, but Chat Completions accepts function tools for them only with
+# `reasoning_effort="none"` and returns HTTP 400 otherwise.
+_NO_REASONING_TOOL_CALL_MODEL_PREFIXES = ("gpt-5.6", "gpt-6-sol", "gpt-6-luna", "gpt-6.1-terra")
 
 
 @component
@@ -90,7 +99,7 @@ class OpenAIChatGenerator:
             that focuses on enabling computers to understand, interpret, and generate human language in
             a way that is meaningful and useful.")],
          _name=None,
-         _meta={'model': 'gpt-5-mini', 'index': 0, 'finish_reason': 'stop',
+         _meta={'model': 'gpt-5.6-terra', 'index': 0, 'finish_reason': 'stop',
          'usage': {'prompt_tokens': 15, 'completion_tokens': 36, 'total_tokens': 51}})
         ]
     }
@@ -98,22 +107,22 @@ class OpenAIChatGenerator:
     """
 
     SUPPORTED_MODELS: ClassVar[list[str]] = [
-        "gpt-5-mini",
-        "gpt-5-nano",
-        "gpt-5",
-        "gpt-5.1",
+        "gpt-6.1-sol",
+        "gpt-6.1-terra",
+        "gpt-6-astra",
+        "gpt-6-sol",
+        "gpt-6-luna",
+        "gpt-5.6-sol",
+        "gpt-5.6-terra",
+        "gpt-5.6-luna",
+        "gpt-5.4",
         "gpt-5.2",
         "gpt-5.2-pro",
-        "gpt-5.4",
-        "gpt-5-pro",
+        "gpt-5.1",
         "gpt-4.1",
         "gpt-4.1-mini",
-        "gpt-4.1-nano",
         "gpt-4o",
         "gpt-4o-mini",
-        "gpt-4-turbo",
-        "gpt-4",
-        "gpt-3.5-turbo",
     ]
     """A non-exhaustive list of chat models supported by this component.
     See https://developers.openai.com/api/docs/models for the full list and snapshot IDs."""
@@ -121,7 +130,7 @@ class OpenAIChatGenerator:
     def __init__(
         self,
         api_key: Secret = Secret.from_env_var("OPENAI_API_KEY"),
-        model: str = "gpt-5-mini",
+        model: str = "gpt-5.6-terra",
         streaming_callback: StreamingCallbackT | None = None,
         api_base_url: str | None = None,
         organization: str | None = None,
@@ -131,13 +140,11 @@ class OpenAIChatGenerator:
         tools: ToolsType | None = None,
         tools_strict: bool = False,
         http_client_kwargs: dict[str, Any] | None = None,
+        *,
+        include_rate_limit_headers: bool = False,
     ) -> None:
         """
-        Creates an instance of OpenAIChatGenerator. Unless specified otherwise in `model`, uses OpenAI's gpt-5-mini
-
-        Before initializing the component, you can set the 'OPENAI_TIMEOUT' and 'OPENAI_MAX_RETRIES'
-        environment variables to override the `timeout` and `max_retries` parameters respectively
-        in the OpenAI client.
+        Creates an instance of OpenAIChatGenerator. Unless specified otherwise in `model`, uses OpenAI's gpt-5.6-terra.
 
         :param api_key: The OpenAI API key.
             You can set it with an environment variable `OPENAI_API_KEY`, or pass with this parameter
@@ -153,8 +160,15 @@ class OpenAIChatGenerator:
             the OpenAI endpoint. See OpenAI [documentation](https://platform.openai.com/docs/api-reference/chat) for
             more details.
             Some of the supported parameters:
+            - `stream_options`: Options for streaming responses. Defaults to `{"include_usage": True}`
+                when streaming. Set `{"include_usage": False}` to disable requesting token usage.
             - `max_completion_tokens`: An upper bound for the number of tokens that can be generated for a completion,
                 including visible output tokens and reasoning tokens.
+            - `reasoning_effort`: How much effort a reasoning model spends on reasoning, for example `"none"`,
+                `"low"`, or `"high"`. Over Chat Completions, gpt-5.6, gpt-6-sol, gpt-6-luna, and gpt-6.1-terra models
+                accept tools only with `"none"`, so when you pass tools to these models without setting
+                `reasoning_effort`, the component sends `"none"`. To combine reasoning with tools, use
+                `OpenAIResponsesChatGenerator`.
             - `temperature`: What sampling temperature to use. Higher values mean the model will take more risks.
                 Try 0.9 for more creative applications and 0 (argmax sampling) for ones with a well-defined answer.
             - `top_p`: An alternative to sampling with temperature, called nucleus sampling, where the model
@@ -182,9 +196,11 @@ class OpenAIChatGenerator:
         :param timeout:
             Timeout for OpenAI client calls. If not set, it defaults to either the
             `OPENAI_TIMEOUT` environment variable, or 30 seconds.
+            Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
         :param max_retries:
             Maximum number of retries to contact OpenAI after an internal error.
             If not set, it defaults to either the `OPENAI_MAX_RETRIES` environment variable, or set to 5.
+            Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
         :param tools:
             A list of Tool and/or Toolset objects, or a single Toolset for which the model can prepare calls.
         :param tools_strict:
@@ -193,6 +209,11 @@ class OpenAIChatGenerator:
         :param http_client_kwargs:
             A dictionary of keyword arguments to configure a custom `httpx.Client`or `httpx.AsyncClient`.
             For more information, see the [HTTPX documentation](https://www.python-httpx.org/api/#client).
+        :param include_rate_limit_headers:
+            If `True`, the `x-ratelimit-*` headers of the HTTP response are added to the `meta` of each reply
+            under the `rate_limit_headers` key, for example `{"x-ratelimit-remaining-requests": "499", ...}`.
+            The values are passed through as returned by the API. Headers are only added for successful requests
+            and, when streaming, only to the final reply (not to intermediate streaming chunks). Disabled by default.
 
         """
         self.api_key = api_key
@@ -206,6 +227,7 @@ class OpenAIChatGenerator:
         self.tools = tools  # Store tools as-is, whether it's a list or a Toolset
         self.tools_strict = tools_strict
         self.http_client_kwargs = http_client_kwargs
+        self.include_rate_limit_headers = include_rate_limit_headers
         # Check for duplicate tool names
         _check_duplicate_tool_names(flatten_tools_or_toolsets(self.tools))
 
@@ -217,6 +239,7 @@ class OpenAIChatGenerator:
         max_retries = (
             self.max_retries if self.max_retries is not None else int(os.environ.get("OPENAI_MAX_RETRIES", "5"))
         )
+        _warn_if_using_openai_env_vars(timeout=self.timeout, max_retries=self.max_retries)
         return {
             "api_key": self.api_key.resolve_value(),
             "organization": self.organization,
@@ -232,7 +255,9 @@ class OpenAIChatGenerator:
         if self.client is None:
             # openai>=3 annotates http_client as httpx2, but legacy httpx clients are supported at runtime.
             # https://github.com/openai/openai-python/blob/main/httpx2.md
-            http_client = init_http_client(self.http_client_kwargs, async_client=False)
+            http_client = _build_http_client(
+                self.http_client_kwargs, async_client=False, include_rate_limit_headers=self.include_rate_limit_headers
+            )
             self.client = OpenAI(
                 http_client=http_client,  # type: ignore[arg-type]
                 **self._client_kwargs(),
@@ -245,7 +270,9 @@ class OpenAIChatGenerator:
         if self.async_client is None:
             # openai>=3 annotates http_client as httpx2, but legacy httpx clients are supported at runtime.
             # https://github.com/openai/openai-python/blob/main/httpx2.md
-            http_client = init_http_client(self.http_client_kwargs, async_client=True)
+            http_client = _build_http_client(
+                self.http_client_kwargs, async_client=True, include_rate_limit_headers=self.include_rate_limit_headers
+            )
             self.async_client = AsyncOpenAI(
                 http_client=http_client,  # type: ignore[arg-type]
                 **self._client_kwargs(),
@@ -310,6 +337,7 @@ class OpenAIChatGenerator:
             tools=serialize_tools_or_toolset(self.tools),
             tools_strict=self.tools_strict,
             http_client_kwargs=self.http_client_kwargs,
+            include_rate_limit_headers=self.include_rate_limit_headers,
         )
 
     @classmethod
@@ -385,6 +413,7 @@ class OpenAIChatGenerator:
         )
         openai_endpoint = api_args.pop("openai_endpoint")
         assert self.client is not None  # mypy: client is built by warm_up above
+        _reset_rate_limit_headers()
         openai_endpoint_method = getattr(self.client.chat.completions, openai_endpoint)
         chat_completion = openai_endpoint_method(**api_args)
 
@@ -392,20 +421,18 @@ class OpenAIChatGenerator:
             completions = self._handle_stream_response(
                 # we cannot check isinstance(chat_completion, Stream) because some observability tools wrap Stream
                 # and return a different type. See https://github.com/deepset-ai/haystack/issues/9014.
-                chat_completion,  # type: ignore
+                chat_completion,
                 streaming_callback,
             )
 
         else:
             assert isinstance(chat_completion, ChatCompletion), "Unexpected response type for non-streaming request."
             completions = [
-                _convert_chat_completion_to_chat_message(chat_completion, choice) for choice in chat_completion.choices
+                self._convert_chat_completion_to_chat_message(completion=chat_completion, choice=choice)
+                for choice in chat_completion.choices
             ]
 
-        # before returning, do post-processing of the completions
-        for message in completions:
-            _check_finish_reason(message.meta)
-
+        self._finalize_replies(completions)
         return {"replies": completions}
 
     @component.output_types(replies=list[ChatMessage])
@@ -469,6 +496,7 @@ class OpenAIChatGenerator:
 
         openai_endpoint = api_args.pop("openai_endpoint")
         assert self.async_client is not None  # mypy: async_client is built by warm_up_async above
+        _reset_rate_limit_headers()
         openai_endpoint_method = getattr(self.async_client.chat.completions, openai_endpoint)
         chat_completion = await openai_endpoint_method(**api_args)
 
@@ -476,21 +504,35 @@ class OpenAIChatGenerator:
             completions = await self._handle_async_stream_response(
                 # we cannot check isinstance(chat_completion, AsyncStream) because some observability tools wrap
                 # AsyncStream and return a different type. See https://github.com/deepset-ai/haystack/issues/9014.
-                chat_completion,  # type: ignore
+                chat_completion,
                 streaming_callback,
             )
 
         else:
             assert isinstance(chat_completion, ChatCompletion), "Unexpected response type for non-streaming request."
             completions = [
-                _convert_chat_completion_to_chat_message(chat_completion, choice) for choice in chat_completion.choices
+                self._convert_chat_completion_to_chat_message(completion=chat_completion, choice=choice)
+                for choice in chat_completion.choices
             ]
 
-        # before returning, do post-processing of the completions
+        self._finalize_replies(completions)
+        return {"replies": completions}
+
+    def _finalize_replies(self, completions: list[ChatMessage]) -> None:
         for message in completions:
             _check_finish_reason(message.meta)
+        _attach_rate_limit_headers(completions, enabled=self.include_rate_limit_headers)
 
-        return {"replies": completions}
+    def _convert_chat_completion_to_chat_message(
+        self, completion: ChatCompletion | ParsedChatCompletion, choice: Choice
+    ) -> ChatMessage:
+        """
+        Convert a non-streaming completion choice to a ChatMessage.
+
+        Subclasses can override this method to include additional response fields, such as reasoning, in the
+        ChatMessage.
+        """
+        return _convert_chat_completion_to_chat_message(completion=completion, choice=choice)
 
     def _prepare_api_call(  # noqa: PLR0913
         self,
@@ -505,14 +547,16 @@ class OpenAIChatGenerator:
         generation_kwargs = {**self.generation_kwargs, **(generation_kwargs or {})}
 
         is_streaming = streaming_callback is not None
-        num_responses = generation_kwargs.pop("n", 1)
+        if is_streaming:
+            generation_kwargs.setdefault("stream_options", {"include_usage": True})
+        num_responses = generation_kwargs.pop("n", None)
 
-        if is_streaming and num_responses > 1:
-            raise ValueError("Cannot stream multiple responses, please set n=1.")
+        if is_streaming and num_responses is not None and num_responses > 1:
+            raise ValueError("Cannot stream multiple responses, please omit n or set n=1.")
         response_format = generation_kwargs.pop("response_format", None)
 
         # adapt ChatMessage(s) to the format expected by the OpenAI API
-        openai_formatted_messages = [message.to_openai_dict_format() for message in messages]
+        openai_formatted_messages = [self._convert_message_to_api_format(message=message) for message in messages]
 
         resolved_tools = tools if tools is not None else self.tools
         flattened_tools = flatten_tools_or_toolsets(resolved_tools)
@@ -529,14 +573,20 @@ class OpenAIChatGenerator:
                     function_spec["parameters"] = _make_schema_strict(function_spec["parameters"])
                 tool_definitions.append({"type": "function", "function": function_spec})
             openai_tools = {"tools": tool_definitions}
+            if self.model.startswith(_NO_REASONING_TOOL_CALL_MODEL_PREFIXES):
+                generation_kwargs.setdefault("reasoning_effort", "none")
 
         base_args = {
             "model": self.model,
             "messages": openai_formatted_messages,
-            "n": num_responses,
             **openai_tools,
-            **generation_kwargs,
+            **self._adapt_generation_kwargs(generation_kwargs=generation_kwargs),
         }
+
+        # The Chat Completions API defaults to a single completion. We send `n` only when explicitly provided,
+        # as newer OpenAI models reject this parameter.
+        if num_responses is not None:
+            base_args["n"] = num_responses
 
         if response_format and not is_streaming:
             # for structured outputs without streaming, we use openai's parse endpoint
@@ -555,17 +605,33 @@ class OpenAIChatGenerator:
             final_args["response_format"] = response_format
         return final_args
 
+    def _convert_message_to_api_format(self, message: ChatMessage) -> dict[str, Any]:
+        """Convert a ChatMessage to the provider-specific message format."""
+        return message.to_openai_dict_format()
+
+    def _adapt_generation_kwargs(self, generation_kwargs: dict[str, Any]) -> dict[str, Any]:
+        """
+        Customize how generation kwargs are passed to the API.
+
+        Subclasses can, for example, override this method to wrap parameters in `extra_body` or add `extra_headers`.
+
+        This method receives the merged initialization and runtime generation kwargs, excluding `n` and
+        `response_format`, which are handled by `_prepare_api_call`. Subclasses that also need to customize how these
+        parameters or other parts of the request are handled can override `_prepare_api_call` instead.
+        """
+        return generation_kwargs
+
     def _handle_stream_response(self, chat_completion: Stream, callback: SyncStreamingCallbackT) -> list[ChatMessage]:
         component_info = ComponentInfo.from_component(self)
         chunks: list[StreamingChunk] = []
         for chunk in chat_completion:
             assert len(chunk.choices) <= 1, "Streaming responses should have at most one choice."
-            chunk_delta = _convert_chat_completion_chunk_to_streaming_chunk(
+            chunk_delta = self._convert_chat_completion_chunk_to_streaming_chunk(
                 chunk=chunk, previous_chunks=chunks, component_info=component_info
             )
             chunks.append(chunk_delta)
             callback(chunk_delta)
-        return [_convert_streaming_chunks_to_chat_message(chunks=chunks)]
+        return [self._convert_streaming_chunks_to_chat_message(chunks=chunks)]
 
     async def _handle_async_stream_response(
         self, chat_completion: AsyncStream, callback: StreamingCallbackT
@@ -575,7 +641,7 @@ class OpenAIChatGenerator:
         try:
             async for chunk in chat_completion:
                 assert len(chunk.choices) <= 1, "Streaming responses should have at most one choice."
-                chunk_delta = _convert_chat_completion_chunk_to_streaming_chunk(
+                chunk_delta = self._convert_chat_completion_chunk_to_streaming_chunk(
                     chunk=chunk, previous_chunks=chunks, component_info=component_info
                 )
                 chunks.append(chunk_delta)
@@ -588,7 +654,31 @@ class OpenAIChatGenerator:
             # https://docs.python.org/3/library/asyncio-task.html#shielding-from-cancellation
             raise  # Re-raise to propagate cancellation
 
-        return [_convert_streaming_chunks_to_chat_message(chunks=chunks)]
+        return [self._convert_streaming_chunks_to_chat_message(chunks=chunks)]
+
+    def _convert_chat_completion_chunk_to_streaming_chunk(
+        self,
+        chunk: ChatCompletionChunk,
+        previous_chunks: list[StreamingChunk],
+        component_info: ComponentInfo | None = None,
+    ) -> StreamingChunk:
+        """
+        Convert an API response chunk to a StreamingChunk.
+
+        Subclasses can override this method to extract additional content, such as reasoning.
+        """
+        return _convert_chat_completion_chunk_to_streaming_chunk(
+            chunk=chunk, previous_chunks=previous_chunks, component_info=component_info
+        )
+
+    def _convert_streaming_chunks_to_chat_message(self, chunks: list[StreamingChunk]) -> ChatMessage:
+        """
+        Combine streaming chunks into the final ChatMessage.
+
+        Subclasses can override this method to preserve additional fields, such as reasoning details, when combining
+        chunks into the final message.
+        """
+        return _convert_streaming_chunks_to_chat_message(chunks=chunks)
 
 
 def _make_schema_strict(schema: dict[str, Any]) -> dict[str, Any]:
@@ -673,14 +763,18 @@ def _convert_chat_completion_to_chat_message(
                 )
 
     logprobs = _serialize_object(choice.logprobs) if choice.logprobs else None
+    # A refusal arrives with finish_reason "stop", so report it as "content_filter" like other providers' refusals
+    finish_reason = "content_filter" if message.refusal and choice.finish_reason == "stop" else choice.finish_reason
     meta = {
         "model": completion.model,
         "index": choice.index,
-        "finish_reason": choice.finish_reason,
+        "finish_reason": finish_reason,
         "usage": _serialize_object(completion.usage),
     }
     if logprobs:
         meta["logprobs"] = logprobs
+    if message.refusal:
+        meta["refusal"] = message.refusal
 
     return ChatMessage.from_assistant(text=text, tool_calls=tool_calls, meta=meta)
 
@@ -782,9 +876,17 @@ def _convert_chat_completion_chunk_to_streaming_chunk(
     if logprobs:
         meta["logprobs"] = logprobs
 
+    if choice.delta and choice.delta.refusal:
+        meta["refusal"] = choice.delta.refusal
+
     content = ""
     if choice.delta and choice.delta.content:
         content = choice.delta.content
+
+    finish_reason = finish_reason_mapping.get(choice.finish_reason) if choice.finish_reason else None
+    # A refusal streamed in earlier chunks ends with finish_reason "stop", so report it as "content_filter"
+    if finish_reason == "stop" and any(c.meta.get("refusal") for c in previous_chunks):
+        finish_reason = "content_filter"
 
     return StreamingChunk(
         content=content,
@@ -793,6 +895,6 @@ def _convert_chat_completion_chunk_to_streaming_chunk(
         # The first chunk is always a start message chunk that only contains role information, so if we reach here
         # and previous_chunks is length 1 then this is the start of text content.
         start=len(previous_chunks) == 1,
-        finish_reason=finish_reason_mapping.get(choice.finish_reason) if choice.finish_reason else None,
+        finish_reason=finish_reason,
         meta=meta,
     )

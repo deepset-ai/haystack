@@ -39,9 +39,12 @@ You need to install the `markdown-it-py` and `mdit_plain` packages to use the `M
 pip install markdown-it-py mdit_plain
 ```
 
+Create a local Markdown file named `my_file.md` before running the standalone or pipeline example.
+
 ### On its own
 
 ```python
+from pathlib import Path
 from haystack.components.converters import MarkdownToDocument
 
 converter = MarkdownToDocument()
@@ -98,7 +101,7 @@ pipeline.connect("converter", "cleaner")
 pipeline.connect("cleaner", "splitter")
 pipeline.connect("splitter", "writer")
 
-pipeline.run({"converter": {"sources": file_names}})
+pipeline.run({"converter": {"sources": ["my_file.md"]}})
 ```
 
 ## Additional References
