@@ -94,7 +94,7 @@
 | haystack/components/preprocessors/\_\_init\_\_.py                          |        5 |        0 |    100% |           |
 | haystack/components/preprocessors/\_page\_numbers.py                       |        9 |        1 |     89% |        29 |
 | haystack/components/preprocessors/csv\_document\_cleaner.py                |       65 |        0 |    100% |           |
-| haystack/components/preprocessors/csv\_document\_splitter.py               |      108 |        4 |     96% |130, 133, 144-148 |
+| haystack/components/preprocessors/csv\_document\_splitter.py               |      108 |        3 |     97% |142, 153-157 |
 | haystack/components/preprocessors/document\_cleaner.py                     |      134 |        1 |     99% |       109 |
 | haystack/components/preprocessors/document\_preprocessor.py                |       51 |        2 |     96% |  189, 229 |
 | haystack/components/preprocessors/document\_splitter.py                    |      291 |        1 |     99% |       217 |
@@ -206,7 +206,7 @@
 | haystack/hooks/human\_in\_the\_loop/strategies.py                          |      189 |        5 |     97% |340, 388, 432, 501, 694 |
 | haystack/hooks/human\_in\_the\_loop/types/\_\_init\_\_.py                  |        2 |        0 |    100% |           |
 | haystack/hooks/human\_in\_the\_loop/types/protocol.py                      |       25 |        0 |    100% |           |
-| haystack/hooks/human\_in\_the\_loop/user\_interfaces.py                    |      107 |        1 |     99% |        90 |
+| haystack/hooks/human\_in\_the\_loop/user\_interfaces.py                    |      107 |        1 |     99% |        95 |
 | haystack/hooks/invocation.py                                               |       42 |        0 |    100% |           |
 | haystack/hooks/prompt\_injection/\_\_init\_\_.py                           |        5 |        0 |    100% |           |
 | haystack/hooks/prompt\_injection/hooks.py                                  |      139 |        4 |     97% |43, 235-236, 340 |
@@ -286,7 +286,7 @@
 | haystack/utils/type\_serialization.py                                      |      144 |        6 |     96% |106, 108, 260-261, 269, 285 |
 | haystack/utils/url\_validation.py                                          |        4 |        0 |    100% |           |
 | haystack/version.py                                                        |        5 |        2 |     60% |      9-10 |
-| **TOTAL**                                                                  | **19587** |  **587** | **97%** |           |
+| **TOTAL**                                                                  | **19587** |  **586** | **97%** |           |
 
 
 ## Setup coverage badge
