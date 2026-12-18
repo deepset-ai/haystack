@@ -200,7 +200,9 @@ class TestPPTXToDocument:
             ("plain", "First slide. Go to next slide\fSecond slide. Example (https://example.com)"),
         ],
     )
-    def test_next_slide_link_keeps_visible_text(self, link_format: Literal["none", "markdown", "plain"], expected: str):
+    def test_next_slide_link_keeps_visible_text(
+        self, link_format: Literal["none", "markdown", "plain"], expected: str
+    ) -> None:
         # A run linking to the next slide has no URL, so its visible text is kept unlinked
         # and the presentation is converted instead of being skipped.
         converter = PPTXToDocument(link_format=link_format)
