@@ -1,7 +1,6 @@
 # Chat models: from a LangChain model to a Haystack ChatGenerator
 
-Use this in step 3, when you build the model of the agent, and for the model check after the stop of step 2.
-Checked against Haystack 3.6 and LangChain 1.5.
+Use this in step 4, when you build the model of the agent, and for the model check after the stop of step 2.
 
 ## Contents
 
@@ -11,7 +10,7 @@ Checked against Haystack 3.6 and LangChain 1.5.
 
 ## The table
 
-The old code names its model as a class, such as `ChatOpenAI(model="gpt-5.4-mini")`, or as a string
+The old code names its model as a class, such as `ChatOpenAI(model="<model ID>")`, or as a string
 `"<prefix>:<model ID>"` that goes to `init_chat_model(...)` or to `create_agent(model=...)`.
 
 The ChatGenerators of the first two rows come from `haystack.components.generators.chat` and need no extra package.
@@ -54,7 +53,7 @@ Not in the table:
 
 ```python
 # before
-model = ChatOpenAI(model="gpt-5.4-mini", temperature=0, timeout=30, max_retries=2, api_key=os.environ["TEAM_KEY"])
+model = ChatOpenAI(model=MODEL_NAME, temperature=0, timeout=30, max_retries=2, api_key=os.environ["TEAM_KEY"])
 ```
 
 ```python
@@ -63,7 +62,7 @@ from haystack.components.generators.chat import OpenAIChatGenerator
 from haystack.utils import Secret
 
 chat_generator = OpenAIChatGenerator(
-    model="gpt-5.4-mini",
+    model=MODEL_NAME,
     generation_kwargs={"temperature": 0},
     timeout=30,
     max_retries=2,
@@ -103,7 +102,7 @@ only if the user said yes to it. It makes one small paid call per model.
 # a throwaway script, with the model class, the model ID and the parameters of the old code
 from langchain_openai import ChatOpenAI
 
-model = ChatOpenAI(model="gpt-3.5-turbo", temperature=0, timeout=60, max_retries=0)
+model = ChatOpenAI(model=MODEL_NAME, temperature=0, timeout=60, max_retries=0)
 print(model.invoke("Reply with OK.").content)
 ```
 

@@ -1,7 +1,7 @@
 # Hand-written graphs: from a `StateGraph` to Haystack
 
 Use this when the old code builds its graph with `StateGraph(...)`. The part "A fixed order of model calls becomes
-a `Pipeline`" is also for old chains that become a `Pipeline`. Checked against Haystack 3.6 and LangGraph 1.3.
+a `Pipeline`" is also for old chains that become a `Pipeline`.
 
 ## Contents
 
@@ -11,7 +11,7 @@ a `Pipeline`" is also for old chains that become a `Pipeline`. Checked against H
   - The rules: nodes, conditions, loops, structured output, the state, the entry point
   - Example: a ticket triage with a loop
   - Running the pipeline: run data, the result, prompt variables, `ConditionalRouter`, the run limit, errors
-  - Checking it in step 5: without a model, and the old tests
+  - Checking it in step 6: without a model, and the old tests
 
 ## Read the graph first
 
@@ -206,13 +206,16 @@ def triage(ticket: str) -> dict[str, Any]:
   old code raised that first error itself. If a caller or a test catches it, catch `PipelineRuntimeError` in the
   entry point and raise its cause: `raise error.__cause__ from None`. If not, name the new error class in the
   report.
-### Checking it in step 5
+### Checking it in step 6
 
-- **Try it without a model:** build the pipeline with a `MockChatGenerator` in place of every ChatGenerator, and run
-  every path from the start to the end, and every way a loop can end. A function that takes the generators as
-  arguments makes this easy. One `response_fn` that all of them share gives the replies in the order of the
-  calls. Run the old code on the same scripted replies, with the `ScriptedModel` and the stand-in for
-  `with_structured_output` from "Trying the old agent without a model" in `concept-mapping.md`, and compare the
-  role and the text of every message of every model call, and the final result.
+- **Try it without a model:** build the pipeline with `recorder.generator()` of `scripts/record_haystack.py` in
+  place of every ChatGenerator, and run every path from the start to the end, and every way a loop can end. A
+  function that takes the generators as arguments makes this easy. The generators of one recorder share the
+  replies in the order of the calls. A pipeline has no exit reason and no last message: end every run with
+  `recorder.finish(answer)`, with what the caller reads from the result.
+- **Compare it with the old code:** the old code ran on the same scenarios in step 3, with `recorder.model()` of
+  `scripts/record_langchain.py` in the place of every model, see `behavior-check.md`. For a node with
+  `with_structured_output`, see "Trying the old agent without a model" in `concept-mapping.md`.
+  `compare_runs.py` then compares every message of every model call, and the final result.
 - **The old tests** of nodes and of functions that pick the next node have nothing to run against. Write them again
   for the new components.
