@@ -105,7 +105,7 @@ class TopPSampler:
         # Include the first document that brings the cumulative probability to or past top_p.
         # searchsorted also selects the first document when top_p is 0 and all documents when it is 1.
         top_p_tensor = torch.tensor(top_p, dtype=cumulative_probs.dtype, device=cumulative_probs.device)
-        selected_count = torch.searchsorted(cumulative_probs, top_p_tensor, right=False).item() + 1
+        selected_count = int(torch.searchsorted(cumulative_probs, top_p_tensor, right=False).item()) + 1
         selected_docs = sorted_documents[:selected_count]
 
         if self.min_top_k and len(selected_docs) < self.min_top_k:
