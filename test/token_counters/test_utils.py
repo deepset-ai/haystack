@@ -52,6 +52,14 @@ class TestRenderMessage:
             "[assistant] <no content>"
         )
 
+    def test_renders_non_ascii_tool_call_arguments_verbatim(self):
+        # The rendered text is what the counters measure, so tool-call arguments must appear as the
+        # characters the model receives, not as escaped "\uXXXX" sequences (which would inflate the count).
+        message = ChatMessage.from_assistant(tool_calls=[ToolCall(tool_name="search", arguments={"query": "北京"})])
+        rendered = _render_message(message)
+        assert rendered == '[assistant -> tool_call] search({"query": "北京"})'
+        assert "\\u" not in rendered
+
 
 class TestToolResultText:
     @pytest.mark.parametrize(
@@ -121,3 +129,15 @@ class TestRenderedTools:
         assert "search" in rendered
         assert "Search the web for a query." in rendered
         assert "the search query" in rendered
+
+    def test_renders_non_ascii_schema_verbatim(self):
+        # Non-ASCII tool schemas must render as real characters, not escaped sequences, so the counters
+        # measure what the provider is actually sent.
+        @tool
+        def buscar(consulta: Annotated[str, "la consulta de búsqueda"]) -> str:
+            """Buscar en la web."""
+            return ""
+
+        rendered = _rendered_tools([buscar])
+        assert "búsqueda" in rendered
+        assert "\\u" not in rendered

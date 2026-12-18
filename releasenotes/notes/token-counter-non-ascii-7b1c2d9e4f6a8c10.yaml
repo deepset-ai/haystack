@@ -1,0 +1,9 @@
+---
+fixes:
+  - |
+    Fixed token counters (``ApproximateTokenCounter`` and ``TiktokenCounter``) over-counting messages
+    whose tool calls or tool schemas contain non-ASCII text. The rendered text that the counters measure
+    serialized tool-call arguments and tool specs with ``json.dumps(..., ensure_ascii=True)``, turning a
+    character such as ``中`` into ``\uXXXX`` and inflating the estimate for non-English content. The
+    arguments and schemas are now serialized with ``ensure_ascii=False`` so the measured text matches what
+    the model actually receives.
