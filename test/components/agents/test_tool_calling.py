@@ -1198,6 +1198,29 @@ class TestScheduleToolCalls:
         tools = [_make_retrieval_tool(), _make_retrieval_tool()]
         assert _schedule_tool_calls(calls, tools) == [[0], [1]]
 
+    def test_reader_of_a_cycle_waits_for_the_whole_cycle(self):
+        # The reader is listed first and only reads "present". The two check-ins read and write it, so they form a
+        # cycle. The reader isn't part of that cycle and must not be picked to break it: it runs last.
+        calls = [
+            ToolCall(tool_name="reader_tool", arguments={}),
+            ToolCall(tool_name="retrieval_tool", arguments={}),
+            ToolCall(tool_name="retrieval_tool", arguments={}),
+        ]
+        tools = [_reader_tool("documents"), _make_retrieval_tool(), _make_retrieval_tool()]
+        assert _schedule_tool_calls(calls, tools) == [[1], [2], [0]]
+
+    def test_independent_call_does_not_change_how_the_cycle_is_broken(self):
+        # Reader (0) waits on the cycle (1, 2); a writer of an unrelated key (3) is independent of everything, so it
+        # is ready straight away and runs before the cycle is broken.
+        calls = [
+            ToolCall(tool_name="reader_tool", arguments={}),
+            ToolCall(tool_name="retrieval_tool", arguments={}),
+            ToolCall(tool_name="retrieval_tool", arguments={}),
+            ToolCall(tool_name="writer_tool", arguments={}),
+        ]
+        tools = [_reader_tool("documents"), _make_retrieval_tool(), _make_retrieval_tool(), _writer_tool("other")]
+        assert _schedule_tool_calls(calls, tools) == [[3], [1], [2], [0]]
+
     @pytest.mark.parametrize("state_annotation", [State, Annotated[State, "Live agent state"]])
     def test_state_param_tool_is_a_barrier(self, state_annotation: Any) -> None:
         # A State-typed tool reads/writes every key, so it serializes everything around it even when the other
@@ -1234,6 +1257,23 @@ class TestStateDependencyScheduling:
         )
         _run_tool(messages=[message], state=state, tools=[retrieval_tool])
         assert [doc.content for doc in state.get("documents")] == ["doc-0", "doc-1"]
+
+    def test_reader_requested_before_a_read_write_cycle_sees_its_result(self):
+        """A reader listed before two read-write calls of the same key must run after both of them."""
+        seen: list[Any] = []
+        reader_tool = _reader_tool("documents", seen=seen)
+        retrieval_tool = _make_retrieval_tool()
+        state = State(schema={"documents": {"type": list[Document]}})
+        message = ChatMessage.from_assistant(
+            tool_calls=[
+                ToolCall(id="1", tool_name="reader_tool", arguments={}),
+                ToolCall(id="2", tool_name="retrieval_tool", arguments={}),
+                ToolCall(id="3", tool_name="retrieval_tool", arguments={}),
+            ]
+        )
+        _run_tool(messages=[message], state=state, tools=[reader_tool, retrieval_tool])
+        assert [doc.content for doc in state.get("documents")] == ["doc-0", "doc-1"]
+        assert [doc.content for doc in seen[0]] == ["doc-0", "doc-1"]
 
     def test_reader_requested_before_writer_still_sees_write(self):
         """A reader listed before a writer of the same key must still run after the writer (forced read-after-write)."""
