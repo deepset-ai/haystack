@@ -71,6 +71,16 @@ class TestIsCompactionNote:
 
 
 class TestSlidingWindowCompactor:
+    def test_preserves_custom_task_metadata_when_dropping_earlier_turns(self):
+        meta = {"_haystack_structured_output_retries": {"used": 1}, "context_compaction": False}
+        task = ChatMessage.from_user("Current question", meta=meta)
+        messages = [ChatMessage.from_user("Old question"), ChatMessage.from_assistant("details " * 100), task]
+        compacted = SlidingWindowCompactor(omission_note=None).compact(
+            messages=messages, target_tokens=1, token_counter=COUNTER
+        )
+        assert compacted == [task]
+        assert task.meta == meta
+
     def test_replaces_all_historical_turns(self):
         messages = [
             # System
