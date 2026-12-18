@@ -354,7 +354,7 @@ class TestRunTool:
 
     @pytest.mark.parametrize("tool_names", [["non_existent_tool"], ["non_existent_tool", "weather_tool"]])
     def test_run_streams_tool_not_found_results(self, weather_tool, tool_names):
-        streaming_chunks = []
+        streaming_chunks: list[StreamingChunk] = []
         tool_calls = [ToolCall(tool_name=name, arguments={"location": "Berlin"}) for name in tool_names]
         message = ChatMessage.from_assistant(tool_calls=tool_calls)
 
