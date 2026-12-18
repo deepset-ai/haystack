@@ -27,6 +27,7 @@ import contextvars
 import fnmatch
 import importlib
 import os
+import warnings
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -40,6 +41,12 @@ from haystack.core.errors import DeserializationError
 # that are commonly referenced in serialized type annotations (e.g. `typing.List[str]`,
 # `collections.deque`). Importing these modules has no meaningful side effects on its own.
 DEFAULT_ALLOWED_MODULES: tuple[str, ...] = ("haystack", "haystack_integrations", "builtins", "typing", "collections")
+# Still allowed by default until Haystack 3.8, but a module that matches only these patterns triggers a
+# `FutureWarning`. `haystack-experimental` is archived, so applications that use it should allowlist it themselves.
+_DEPRECATED_DEFAULT_ALLOWED_MODULES: tuple[str, ...] = ("haystack_experimental",)
+# Deprecated patterns that already warned in this process. A single load checks the same modules many times, and
+# Python's own "once per location" dedup resets whenever any code changes the warning filters, so we warn only once.
+_warned_deprecated_patterns: set[str] = set()
 DESERIALIZATION_ALLOWLIST_ENV_VAR = "HAYSTACK_DESERIALIZATION_ALLOWLIST"
 
 # Process-wide "off switch": when set to a truthy value, deserialization behaves as if every load
@@ -374,7 +381,26 @@ def _is_module_allowed(module_name: str) -> bool:
     patterns.extend(_extra_allowed_modules)
     patterns.extend(_patterns_from_env())
     patterns.extend(ctx.extra_allowed)
-    return any(_module_matches(module_name, p) for p in patterns)
+    if any(_module_matches(module_name, p) for p in patterns):
+        return True
+    for pattern in _DEPRECATED_DEFAULT_ALLOWED_MODULES:
+        if not _module_matches(module_name, pattern):
+            continue
+        if pattern not in _warned_deprecated_patterns:
+            warnings.warn(
+                "Deserializing classes or callables from `haystack_experimental` without allowing the module "
+                "explicitly is deprecated. `haystack-experimental` is archived, and starting with Haystack 3.8, "
+                "`haystack_experimental` will no longer be on the default deserialization allowlist. To keep loading "
+                "this data, pass `allowed_modules=['haystack_experimental']` to `Pipeline.load`, call "
+                "`haystack.core.serialization.allow_deserialization_module('haystack_experimental')`, or set the "
+                f"{DESERIALIZATION_ALLOWLIST_ENV_VAR} environment variable to `haystack_experimental`.",
+                FutureWarning,
+                stacklevel=2,
+            )
+            # Recorded only after `warn` returns, so a filter that turns the warning into an error fails every load.
+            _warned_deprecated_patterns.add(pattern)
+        return True
+    return False
 
 
 def _check_module_allowed(module_name: str) -> None:

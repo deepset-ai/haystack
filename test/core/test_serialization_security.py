@@ -10,6 +10,7 @@ import operator
 import os
 import subprocess
 import types
+import warnings
 from collections.abc import Callable
 from unittest import mock
 
@@ -57,6 +58,7 @@ def _reset_allowlist_state(monkeypatch):
     # here on purpose: if the attribute is ever renamed, this must fail loudly rather than silently
     # become a no-op and leak one test's mode into the next.
     monkeypatch.setattr(ss, "_unsafe_env_snapshot", None)
+    monkeypatch.setattr(ss, "_warned_deprecated_patterns", set())
     snapshot = list(_extra_allowed_modules)
     _extra_allowed_modules.clear()
     token = _current_context.set(_DeserializationContext())
@@ -123,9 +125,28 @@ class TestAllowlistDefaults:
     def test_haystack_integrations_allowed(self):
         assert _is_module_allowed("haystack_integrations.components.retrievers")
 
-    def test_haystack_experimental_not_allowed(self):
-        # `haystack-experimental` is archived, so an application that still uses it allowlists it itself.
-        assert not _is_module_allowed("haystack_experimental")
+    def test_haystack_experimental_allowed_with_deprecation_warning(self):
+        with pytest.warns(FutureWarning, match="starting with Haystack 3.8"):
+            assert _is_module_allowed("haystack_experimental.components.writers")
+
+    def test_haystack_experimental_deprecation_warning_is_emitted_once(self):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            assert _is_module_allowed("haystack_experimental.components.writers")
+            assert _is_module_allowed("haystack_experimental.chat_message_stores.in_memory")
+        assert len([w for w in caught if issubclass(w.category, FutureWarning)]) == 1
+
+    def test_haystack_experimental_deprecation_warning_as_error_fails_every_check(self):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", FutureWarning)
+            for _ in range(2):
+                with pytest.raises(FutureWarning, match="starting with Haystack 3.8"):
+                    _is_module_allowed("haystack_experimental.components.writers")
+
+    def test_explicitly_allowed_haystack_experimental_does_not_warn(self):
+        with _deserialization_context(allowed_modules=["haystack_experimental"]), warnings.catch_warnings():
+            warnings.simplefilter("error")
+            assert _is_module_allowed("haystack_experimental.components.writers")
 
     def test_typing_allowed(self):
         assert _is_module_allowed("typing")
