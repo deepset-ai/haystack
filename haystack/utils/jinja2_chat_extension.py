@@ -25,6 +25,7 @@ from haystack.dataclasses.chat_message import (
     _deserialize_content_part,
     _serialize_content_part,
 )
+from haystack.utils.jinja2_sandbox import template_callable
 
 logger = logging.getLogger(__name__)
 
@@ -220,6 +221,7 @@ class ChatMessageExtension(Extension):
             body,
         ).set_lineno(lineno)
 
+    @template_callable
     def _build_chat_message_json(self, role: str, name: str | None, meta: dict, caller: Callable[[], str]) -> str:
         """
         Build a ChatMessage object from template content and serialize it to a JSON string.
@@ -248,6 +250,7 @@ class ChatMessageExtension(Extension):
 
         return json.dumps(chat_message.to_dict()) + "\n"
 
+    @template_callable
     def _build_inserted_messages_json(
         self,
         messages: list[ChatMessage] | ChatMessage,
