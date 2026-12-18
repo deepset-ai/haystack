@@ -156,7 +156,7 @@
 | haystack/core/pipeline/pipeline.py                                         |      332 |       11 |     97% |174, 181, 432, 575, 610, 974-978, 982, 1016, 1092 |
 | haystack/core/pipeline/utils.py                                            |       74 |        1 |     99% |       215 |
 | haystack/core/serialization.py                                             |      129 |        6 |     95% |76, 100, 247, 334, 350-351 |
-| haystack/core/serialization\_security.py                                   |      135 |        0 |    100% |           |
+| haystack/core/serialization\_security.py                                   |      147 |        0 |    100% |           |
 | haystack/core/super\_component/\_\_init\_\_.py                             |        2 |        0 |    100% |           |
 | haystack/core/super\_component/super\_component.py                         |      195 |        7 |     96% |67, 199, 212, 250, 304, 346, 599 |
 | haystack/core/super\_component/utils.py                                    |       95 |        4 |     96% |77, 112, 124, 181 |
@@ -286,7 +286,7 @@
 | haystack/utils/type\_serialization.py                                      |      144 |        6 |     96% |106, 108, 260-261, 269, 285 |
 | haystack/utils/url\_validation.py                                          |        4 |        0 |    100% |           |
 | haystack/version.py                                                        |        5 |        2 |     60% |      9-10 |
-| **TOTAL**                                                                  | **19575** |  **587** | **97%** |           |
+| **TOTAL**                                                                  | **19587** |  **587** | **97%** |           |
 
 
 ## Setup coverage badge
