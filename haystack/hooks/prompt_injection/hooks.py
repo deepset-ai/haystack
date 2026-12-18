@@ -63,6 +63,7 @@ class PromptInjectionHook:
     first LLM call, and at `after_tool`, to catch indirect prompt injection in tool results (web pages, emails,
     retrieved documents) before the model reads them:
 
+    <!-- test-ignore -->
     ```python
     from haystack.components.agents import Agent
     from haystack.components.generators.chat import OpenAIChatGenerator
