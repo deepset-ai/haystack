@@ -38,7 +38,7 @@
 | haystack/components/converters/multi\_file\_converter.py                   |       50 |        0 |    100% |           |
 | haystack/components/converters/output\_adapter.py                          |       71 |        1 |     99% |       133 |
 | haystack/components/converters/pdfminer.py                                 |      105 |        0 |    100% |           |
-| haystack/components/converters/pptx.py                                     |      107 |        3 |     97% |121-122, 140 |
+| haystack/components/converters/pptx.py                                     |      114 |        3 |     97% |121-122, 140 |
 | haystack/components/converters/pypdf.py                                    |      103 |        6 |     94% |192, 209-211, 267-271 |
 | haystack/components/converters/txt.py                                      |       34 |        3 |     91% |     88-92 |
 | haystack/components/converters/utils.py                                    |       37 |        0 |    100% |           |
@@ -103,7 +103,7 @@
 | haystack/components/preprocessors/markdown\_header\_splitter.py            |      184 |        6 |     97% |297-298, 313-314, 378, 446 |
 | haystack/components/preprocessors/python\_code\_splitter.py                |      322 |       14 |     96% |153, 170, 198, 205, 303, 331-333, 445-447, 449, 562, 642 |
 | haystack/components/preprocessors/recursive\_splitter.py                   |      283 |        2 |     99% |  309, 497 |
-| haystack/components/preprocessors/sentence\_tokenizer.py                   |       97 |        2 |     98% |   100-101 |
+| haystack/components/preprocessors/sentence\_tokenizer.py                   |      100 |        2 |     98% |   100-101 |
 | haystack/components/preprocessors/text\_cleaner.py                         |       31 |        0 |    100% |           |
 | haystack/components/query/\_\_init\_\_.py                                  |        5 |        0 |    100% |           |
 | haystack/components/query/query\_expander.py                               |      142 |       10 |     93% |300-301, 307, 317-322, 329-335, 346-354 |
@@ -160,7 +160,7 @@
 | haystack/core/super\_component/\_\_init\_\_.py                             |        2 |        0 |    100% |           |
 | haystack/core/super\_component/super\_component.py                         |      195 |        7 |     96% |67, 199, 212, 250, 304, 346, 599 |
 | haystack/core/super\_component/utils.py                                    |       95 |        4 |     96% |77, 112, 124, 181 |
-| haystack/core/type\_utils.py                                               |      189 |        6 |     97% |94, 96, 101, 176, 236, 331 |
+| haystack/core/type\_utils.py                                               |      190 |        6 |     97% |97, 99, 104, 180, 240, 335 |
 | haystack/dataclasses/\_\_init\_\_.py                                       |        5 |        0 |    100% |           |
 | haystack/dataclasses/answer.py                                             |       57 |        0 |    100% |           |
 | haystack/dataclasses/breakpoints.py                                        |       39 |        0 |    100% |           |
@@ -286,7 +286,7 @@
 | haystack/utils/type\_serialization.py                                      |      144 |        6 |     96% |106, 108, 260-261, 269, 285 |
 | haystack/utils/url\_validation.py                                          |        4 |        0 |    100% |           |
 | haystack/version.py                                                        |        5 |        2 |     60% |      9-10 |
-| **TOTAL**                                                                  | **19587** |  **584** | **97%** |           |
+| **TOTAL**                                                                  | **19598** |  **584** | **97%** |           |
 
 
 ## Setup coverage badge
