@@ -1,0 +1,8 @@
+---
+fixes:
+  - |
+    Fix resuming a pipeline from a snapshot in a different ``Pipeline`` instance
+    dropping one of the values of a list input that receives both a connection
+    and a value from the run's input data. The socket is now promoted to lazy
+    variadic on resume, as it is on a normal run, so the restored input and the
+    connected sender's output are both passed to the component.

@@ -123,16 +123,10 @@ class OpenAIResponsesChatGenerator:
         "gpt-5.2",
         "gpt-5.2-pro",
         "gpt-5.1",
-        "gpt-5",
-        "gpt-5-pro",
-        "gpt-5-mini",
-        "gpt-5-nano",
         "gpt-4.1",
         "gpt-4.1-mini",
         "gpt-4o",
         "gpt-4o-mini",
-        "o3",
-        "o3-pro",
     ]
     """A non-exhaustive list of chat models supported by this component.
     See https://platform.openai.com/docs/models for the full list and snapshot IDs."""
@@ -467,10 +461,7 @@ class OpenAIResponsesChatGenerator:
         responses = openai_endpoint_method(**api_args)
 
         if streaming_callback is not None:
-            response_output = self._handle_stream_response(
-                responses,  # type: ignore
-                streaming_callback,
-            )
+            response_output = self._handle_stream_response(responses, streaming_callback)
         else:
             assert isinstance(responses, Response), "Unexpected response type for non-streaming request."
             response_output = [_convert_response_to_chat_message(responses)]
@@ -546,10 +537,7 @@ class OpenAIResponsesChatGenerator:
         responses = await openai_endpoint_method(**api_args)
 
         if streaming_callback is not None:
-            response_output = await self._handle_async_stream_response(
-                responses,  # type: ignore
-                streaming_callback,
-            )
+            response_output = await self._handle_async_stream_response(responses, streaming_callback)
 
         else:
             assert isinstance(responses, Response), "Unexpected response type for non-streaming request."

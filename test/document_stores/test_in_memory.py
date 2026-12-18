@@ -542,6 +542,20 @@ class TestMemoryDocumentStore(
         assert list(document_store_loaded.storage.values()) == docs
         assert document_store_loaded.to_dict() == in_memory_doc_store.to_dict()
 
+    def test_save_to_disk_keeps_previous_snapshot_when_serialization_fails(
+        self, in_memory_doc_store: InMemoryDocumentStore, tmp_dir: str
+    ) -> None:
+        path = Path(tmp_dir) / "store.json"
+        in_memory_doc_store.write_documents([Document(content="saved")])
+        in_memory_doc_store.save_to_disk(str(path))
+        before = path.read_bytes()
+
+        in_memory_doc_store.write_documents([Document(content="unserializable", meta={"value": object()})])
+        with pytest.raises(TypeError, match="is not JSON serializable"):
+            in_memory_doc_store.save_to_disk(str(path))
+
+        assert path.read_bytes() == before
+
     def test_save_to_disk_and_load_from_disk_with_blob_and_sparse_embedding(
         self, in_memory_doc_store: InMemoryDocumentStore, tmp_dir: str
     ) -> None:

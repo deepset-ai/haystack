@@ -216,8 +216,14 @@ class DocumentCleaner:
         :returns: The text without extra whitespaces.
         """
         texts = text.split("\f")
-        cleaned_text = [re.sub(r"\s\s+", " ", text).strip() for text in texts]
+        cleaned_text = [re.sub(r"\s\s+", self._collapse_whitespace_run, text).strip() for text in texts]
         return "\f".join(cleaned_text)
+
+    @staticmethod
+    def _collapse_whitespace_run(match: re.Match[str]) -> str:
+        # A CRLF line ending is one line break, like "\n", so it is kept instead of being collapsed into a space
+        run = match.group()
+        return run if run == "\r\n" else " "
 
     def _remove_regex(self, text: str, regex: str) -> str:
         """

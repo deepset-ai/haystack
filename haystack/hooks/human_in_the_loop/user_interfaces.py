@@ -20,15 +20,30 @@ with LazyImport(message="Run 'pip install rich'") as rich_import:
 
 _ui_lock = Lock()
 
+# Bidi embedding, override and isolate characters (U+202A-U+202E, U+2066-U+2069) reorder the text around them,
+# so a value can be displayed differently from what the tool receives.
+_BIDI_FORMATTING_CLASSES = frozenset({"LRE", "RLE", "LRO", "RLO", "PDF", "LRI", "RLI", "FSI", "PDI"})
+
 
 def _strip_control_characters(value: Any) -> str:
     """
-    Convert a value to a string and remove terminal control characters, keeping newlines and tabs.
+    Convert a value to a string and remove terminal and bidi control characters, keeping newlines and tabs.
+
+    Lone surrogates, such as half of an emoji, are removed as well because they can't be printed.
 
     :param value: The value to convert.
-    :returns: The string form of `value` without control characters such as ANSI escape codes.
+    :returns: The string form of `value` without control characters such as ANSI escape codes or
+        right-to-left overrides.
     """
-    return "".join(ch for ch in str(value) if ch in "\n\t" or unicodedata.category(ch) != "Cc")
+    return "".join(
+        ch
+        for ch in str(value)
+        if ch in "\n\t"
+        or (
+            unicodedata.category(ch) not in {"Cc", "Cs"}
+            and unicodedata.bidirectional(ch) not in _BIDI_FORMATTING_CLASSES
+        )
+    )
 
 
 class RichConsoleUI(ConfirmationUI):
@@ -109,9 +124,17 @@ class RichConsoleUI(ConfirmationUI):
         new_params: dict[str, Any] = {}
         for k, v in tool_params.items():
             # We don't JSON dump strings to avoid users needing to input extra quotes
-            default_val = json.dumps(v) if not isinstance(v, str) else v
+            default_val = json.dumps(v, ensure_ascii=False) if not isinstance(v, str) else v
+            # Show the key and current value as plain text, same as _display_tool_info
+            key = escape(_strip_control_characters(k))
+            shown = escape(_strip_control_characters(default_val))
             while True:
-                new_val = Prompt.ask(f"Modify '{k}'", default=default_val, console=self.console)
+                new_val = Prompt.ask(
+                    f"Modify '{key}' [prompt.default]({shown})[/prompt.default]",
+                    default=default_val,
+                    show_default=False,
+                    console=self.console,
+                )
                 try:
                     if isinstance(v, str):
                         # Always treat input as string
@@ -212,9 +235,12 @@ class SimpleConsoleUI(ConfirmationUI):
 
         for k, v in tool_params.items():
             # We don't JSON dump strings to avoid users needing to input extra quotes
-            default_val = json.dumps(v) if not isinstance(v, str) else v
+            default_val = json.dumps(v, ensure_ascii=False) if not isinstance(v, str) else v
+            # Show the key and current value as plain text, same as _display_tool_info
+            key = _strip_control_characters(k)
+            shown = _strip_control_characters(default_val)
             while True:
-                new_val = input(f"Modify '{k}' (current: {default_val}): ").strip() or default_val
+                new_val = input(f"Modify '{key}' (current: {shown}): ").strip() or default_val
                 try:
                     if isinstance(v, str):
                         # Always treat input as string

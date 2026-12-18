@@ -382,6 +382,11 @@ class Pipeline(PipelineBase):
             ordered_component_names = pipeline_snapshot.ordered_component_names
             data = _deserialize_value_with_schema(pipeline_snapshot.original_input_data)
 
+            # Resuming skips `validate_input`, which is where a list socket that was also given a value from `data`
+            # becomes lazy variadic. Apply the same change here so the snapshot's restored inputs are collected
+            # together with the outputs of their connected senders.
+            self._make_connected_list_sockets_auto_variadic(data)
+
             if pipeline_snapshot.pipeline_state.inputs_format == INTERNAL_INPUTS_FORMAT:
                 inputs = _deserialize_value_with_schema(pipeline_snapshot.pipeline_state.inputs)
             else:
@@ -521,6 +526,8 @@ class Pipeline(PipelineBase):
 
                 if component_pipeline_outputs or component_name in include_outputs_from:
                     pipeline_outputs[component_name] = component_pipeline_outputs
+                else:
+                    pipeline_outputs.pop(component_name, None)
                 if self._is_queue_stale(priority_queue):
                     priority_queue = self._fill_queue(ordered_component_names, inputs, component_visits)
 
@@ -731,6 +738,8 @@ class Pipeline(PipelineBase):
         )
         if pruned or component_name in include_outputs_from:
             pipeline_outputs[component_name] = pruned
+        else:
+            pipeline_outputs.pop(component_name, None)
 
         scheduled_components.remove(component_name)
         if pruned or component_name in include_outputs_from:
@@ -795,6 +804,8 @@ class Pipeline(PipelineBase):
             )
             if pruned or component_name in include_outputs_from:
                 pipeline_outputs[component_name] = pruned
+            else:
+                pipeline_outputs.pop(component_name, None)
 
             scheduled_components.remove(component_name)
             return pruned

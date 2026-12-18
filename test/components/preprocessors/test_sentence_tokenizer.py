@@ -122,6 +122,28 @@ def test_quote_spans_regex():
     matches5 = list(QUOTE_SPANS_RE.finditer(text5))
     assert len(matches5) == 0
 
+    # apostrophes in contractions and possessives are not quote marks
+    text6 = "I don't know. She said it's fine. The dogs' bowls are empty."
+    matches6 = list(QUOTE_SPANS_RE.finditer(text6))
+    assert len(matches6) == 0
+
+    # word characters include digits and accented letters
+    text7 = "In the 90's the café's menu was short. It wasn't."
+    matches7 = list(QUOTE_SPANS_RE.finditer(text7))
+    assert len(matches7) == 0
+
+    # an apostrophe inside a word does not close a quote
+    text8 = "She said 'Don't go. Stay here.' Then left."
+    matches8 = list(QUOTE_SPANS_RE.finditer(text8))
+    assert len(matches8) == 1
+    assert matches8[0].group() == "'Don't go. Stay here.'"
+
+    # a closing quote does not open a new span that would close on a later contraction
+    text9 = "'I like the dogs' bowls. They're big.' She left. It's late."
+    matches9 = list(QUOTE_SPANS_RE.finditer(text9))
+    assert len(matches9) == 1
+    assert matches9[0].group() == "'I like the dogs'"
+
 
 @pytest.mark.parametrize(
     "text",
@@ -158,6 +180,42 @@ def test_split_sentences_trailing_whitespace(keep_white_spaces: bool, expected_l
     assert sentences[-1] == {"sentence": expected_last, "start": 5, "end": 5 + len(expected_last)}
 
 
+@pytest.mark.parametrize("use_split_rules", [True, False])
+@pytest.mark.parametrize(
+    "text, expected_second_start",
+    [
+        ('Return JSON.\n"""\n\nNext sentence.', 18),
+        ("Return JSON.\n)\n\nNext sentence.", 16),
+        ('He said "Two. " Three.', 16),
+        ('Page one.\n"""\fPage two.', 14),
+        ('Return JSON.\r\n"""\r\n\r\nNext sentence.', 21),
+    ],
+)
+def test_split_sentences_preserves_inter_sentence_whitespace_gaps(
+    text: str, expected_second_start: int, use_split_rules: bool
+) -> None:
+    splitter = SentenceSplitter(language="en", use_split_rules=use_split_rules, keep_white_spaces=True)
+
+    sentences = splitter.split_sentences(text)
+
+    assert sentences == [
+        {"sentence": text[:expected_second_start], "start": 0, "end": expected_second_start},
+        {"sentence": text[expected_second_start:], "start": expected_second_start, "end": len(text)},
+    ]
+
+
+def test_split_sentences_keep_white_spaces_false_does_not_fill_gaps() -> None:
+    text = 'Return JSON.\n"""\n\nNext sentence.'
+    splitter = SentenceSplitter(language="en", keep_white_spaces=False)
+
+    sentences = splitter.split_sentences(text)
+
+    assert sentences == [
+        {"sentence": 'Return JSON.\n"""', "start": 0, "end": 16},
+        {"sentence": "Next sentence.", "start": 18, "end": 32},
+    ]
+
+
 def test_split_sentences_keeps_a_cited_question_joined() -> None:
     # a quoted question is not a sentence boundary, the split rules must keep joining it
     text = 'She asked "Are you sure?" Then she left.'
@@ -189,6 +247,21 @@ def test_split_sentences_keeps_a_quote_with_trailing_punctuation_joined(text: st
     sentences = splitter.split_sentences(text)
 
     assert [sentence["sentence"] for sentence in sentences] == [text]
+
+
+def test_split_sentences_splits_across_contractions() -> None:
+    # contractions and possessives must not be treated as quote spans that join sentences
+    text = "I don't know. She said it's fine. We left early. It's late now. They didn't come."
+    splitter = SentenceSplitter(language="en")
+    sentences = splitter.split_sentences(text)
+
+    assert [sentence["sentence"].rstrip() for sentence in sentences] == [
+        "I don't know.",
+        "She said it's fine.",
+        "We left early.",
+        "It's late now.",
+        "They didn't come.",
+    ]
 
 
 @pytest.mark.parametrize("language", ["hi", "ml"])

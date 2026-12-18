@@ -114,7 +114,7 @@ These guardrails are specific to the Agent.
 
 ### Stopping a run from a hook
 
-A hook can stop the run by setting the `stop_run` state key. The Agent reads it before each LLM call and returns its value as the `exit_reason`. Use it for checks that no ready-made hook covers. This hook stops the run once the Agent has called the `search` tool five times:
+A hook can stop the run by setting the `stop_run` state key. The Agent reads it before each LLM call and after the `after_tool` hooks, and returns its value as the `exit_reason`, even when the run would have ended in the same step anyway. Use it for checks that no ready-made hook covers. This hook stops the run once the Agent has called the `search` tool five times:
 
 ```python
 from haystack.components.agents.state import State
