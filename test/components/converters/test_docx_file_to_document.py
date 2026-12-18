@@ -719,6 +719,17 @@ class TestDOCXToDocument:
 
         assert "CELL A,CELL B" in output["documents"][0].content
 
+    def test_run_skips_a_block_content_control_that_shows_its_placeholder(self):
+        """An empty template field holds only its prompt, which is not part of the document."""
+        docx_bytes = _docx_with_block(
+            "<w:sdt {ns}><w:sdtPr><w:showingPlcHdr/></w:sdtPr><w:sdtContent>{content}</w:sdtContent></w:sdt>",
+            "<w:p><w:r><w:t>Click or tap here to enter text.</w:t></w:r></w:p>",
+        )
+
+        output = DOCXToDocument().run(sources=[ByteStream(data=docx_bytes)])
+
+        assert output["documents"][0].content == "BEFORE\nAFTER"
+
     @pytest.mark.parametrize("table_format", ["markdown", "csv"])
     @pytest.mark.parametrize(
         ("link_format", "expected_link"),

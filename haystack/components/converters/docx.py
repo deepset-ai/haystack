@@ -288,12 +288,16 @@ class DOCXToDocument:
         """
         Lists the block-level children of an element, replacing each content control with the elements it holds.
 
+        A content control that still shows its placeholder prompt is skipped, like an inline one.
+
         :param parent: The element to list the children of, such as the document body.
         :returns: List of child elements in reading order, with nested content controls expanded.
         """
         elements = []
         for element in parent:
             if element.tag == _CONTENT_CONTROL_TAG:
+                if self._shows_placeholder(element):
+                    continue
                 content = element.find(_CONTENT_CONTROL_CONTENT_TAG)
                 if content is not None:
                     elements.extend(self._block_elements(content))
