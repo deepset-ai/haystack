@@ -648,6 +648,21 @@ class TestRunComponentInIsolation:
         assert pp._consume_component_inputs("second", second, state["inputs"]) == {"value": 6}
 
     @pytest.mark.asyncio
+    async def test_drops_stale_output_when_all_outputs_are_consumed(self):
+        pp = Pipeline()
+        pp.add_component("first", _Doubler())
+        pp.add_component("second", _Doubler())
+        pp.connect("first.value", "second.value")
+        state = _build_isolation_state(pp, {"first": {"value": 3}})
+        # Simulates an unconnected output left by an earlier loop iteration
+        state["pipeline_outputs"]["first"] = {"stale": 99}
+
+        results = [out async for out in pp._run_component_in_isolation(component_name="first", **state)]
+
+        assert results == []
+        assert "first" not in state["pipeline_outputs"]
+
+    @pytest.mark.asyncio
     async def test_include_outputs_from_yields_even_when_consumed(self):
         pp = Pipeline()
         pp.add_component("first", _Doubler())
@@ -661,19 +676,6 @@ class TestRunComponentInIsolation:
         # Even though `first`'s output is consumed by `second`, include_outputs_from forces it to be surfaced.
         assert results == [{"first": {"value": 6}}]
         assert state["pipeline_outputs"] == {"first": {"value": 6}}
-
-    async def test_clears_stale_pipeline_outputs_when_all_outputs_are_consumed(self):
-        pp = Pipeline()
-        pp.add_component("first", _Doubler())
-        pp.add_component("second", _Doubler())
-        pp.connect("first.value", "second.value")
-        state = _build_isolation_state(pp, {"first": {"value": 3}})
-        state["pipeline_outputs"]["first"] = {"stale": 99}
-
-        results = [out async for out in pp._run_component_in_isolation(component_name="first", **state)]
-
-        assert results == []
-        assert "first" not in state["pipeline_outputs"]
 
 
 class TestInFlightTaskCleanupOnError:
