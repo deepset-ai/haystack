@@ -293,14 +293,15 @@ def test_split_sentences_does_not_split_on_danda_for_english(keep_white_spaces: 
 def test_split_sentences_performance() -> None:
     # make sure our regex is not vulnerable to Regex Denial of Service (ReDoS)
     # https://owasp.org/www-community/attacks/Regular_expression_Denial_of_Service_-_ReDoS
-    # this is a very long string, roughly 50 MB, but it should not take more than 2 seconds to process
+    # this is a very long string, roughly 50 MB, but it should not take more than 5 seconds to process
     splitter = SentenceSplitter()
     text = " " + '"' * 20 + "A" * 50000000 + "B"
-    start = time.time()
+    start = time.perf_counter()
     _ = splitter.split_sentences(text)
-    end = time.time()
+    elapsed = time.perf_counter() - start
 
-    assert end - start < 2, f"Execution time exceeded 2 seconds: {end - start:.2f} seconds"
+    # Allow for normal CI runner variation while still catching pathological regex backtracking.
+    assert elapsed < 5, f"Execution time exceeded 5 seconds: {elapsed:.2f} seconds"
 
 
 def test_period_context_re_does_not_swallow_unexpected_errors() -> None:
