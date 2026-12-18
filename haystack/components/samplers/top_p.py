@@ -72,7 +72,7 @@ class TopPSampler:
         Filters documents using top-p sampling based on their scores.
 
         Includes the highest-scoring documents up to and including the one that brings the cumulative probability to
-        or past ``top_p``. At least one document is returned when any documents have scores.
+        or past `top_p`.
 
         :param documents: List of Document objects to be filtered.
         :param top_p: If specified, a float to override the cumulative probability threshold set during initialization.
@@ -98,12 +98,15 @@ class TopPSampler:
         )
         sorted_documents, sorted_scores = [list(t) for t in zip(*sorted_docs_with_scores, strict=True)]
 
+        if top_p == 1.0:
+            # Return everything directly: tiny probabilities can get lost in rounding and their documents dropped
+            return {"documents": sorted_documents}
+
         tensor_scores = torch.tensor(sorted_scores, dtype=torch.float32)
         probs = torch.nn.functional.softmax(tensor_scores, dim=-1)
         cumulative_probs = torch.cumsum(probs, dim=-1)
 
-        # Include the first document that brings the cumulative probability to or past top_p.
-        # searchsorted also selects the first document when top_p is 0 and all documents when it is 1.
+        # Find the index of the first cumulative probability that reaches top_p, and include that document
         top_p_tensor = torch.tensor(top_p, dtype=cumulative_probs.dtype, device=cumulative_probs.device)
         selected_count = int(torch.searchsorted(cumulative_probs, top_p_tensor, right=False).item()) + 1
         selected_docs = sorted_documents[:selected_count]

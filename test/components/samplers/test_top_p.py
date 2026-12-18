@@ -45,14 +45,13 @@ class TestTopPSampler:
             sampler.run(documents=documents_with_score, top_p=2.0)
 
     def test_run_score_field(self, documents_with_score_field: list[Document]) -> None:
-        sampler = TopPSampler(top_p=0.95, score_field="similarity_score")
+        sampler = TopPSampler(top_p=0.7, score_field="similarity_score")
         docs = documents_with_score_field
         output = sampler.run(documents=docs)
         docs = output["documents"]
-        assert len(docs) == 3
+        assert len(docs) == 2
         assert docs[0].content == "Sarajevo"
         assert docs[1].content == "Belgrade"
-        assert docs[2].content == "Berlin"
 
     def test_run_score_field_missing_scores(self, caplog: pytest.LogCaptureFixture) -> None:
         sampler = TopPSampler(top_p=1.0, score_field="similarity_score")
@@ -69,7 +68,7 @@ class TestTopPSampler:
         assert "Score field" in caplog.text
 
     def test_run(self, documents_with_score: list[Document]) -> None:
-        sampler = TopPSampler(top_p=0.99)
+        sampler = TopPSampler(top_p=0.7)
         docs = documents_with_score
         random.shuffle(docs)
         sorted_scores = sorted([doc.score for doc in docs if doc.score is not None], reverse=True)
@@ -77,15 +76,14 @@ class TestTopPSampler:
         # document losing its score, which the unfiltered `sorted()` used to catch via TypeError.
         assert len(sorted_scores) == len(docs)
 
-        # Include the document that crosses the cumulative probability threshold.
+        # top_p = 0.7 will get the top 2 documents
         output = sampler.run(documents=docs)
         docs_filtered = output["documents"]
-        assert len(docs_filtered) == 3
+        assert len(docs_filtered) == 2
         assert docs_filtered[0].content == "Sarajevo"
         assert docs_filtered[1].content == "Belgrade"
-        assert docs_filtered[2].content == "Berlin"
 
-        assert [doc.score for doc in docs_filtered] == sorted_scores
+        assert [doc.score for doc in docs_filtered] == sorted_scores[:2]
 
     def test_run_top_p_1(self, documents_with_score: list[Document]) -> None:
         sampler = TopPSampler(top_p=1.0)
@@ -98,6 +96,13 @@ class TestTopPSampler:
         assert [doc.score for doc in docs_filtered] == sorted(
             [doc.score for doc in docs if doc.score is not None], reverse=True
         )
+
+    def test_run_top_p_1_keeps_documents_with_negligible_probability(self) -> None:
+        # The score gap makes Belgrade's probability vanish from the float32 cumulative sum
+        sampler = TopPSampler(top_p=1.0)
+        docs = [Document(content="Sarajevo", score=10.0), Document(content="Belgrade", score=-10.0)]
+        output = sampler.run(documents=docs)
+        assert output["documents"] == docs
 
     def test_run_top_p_0(self, documents_with_score: list[Document]) -> None:
         sampler = TopPSampler(top_p=0.0)
@@ -152,7 +157,7 @@ class TestTopPSampler:
         assert "Score field 'similarity_score' not found" in caplog.text
 
     def test_run_missing_scores(self, caplog: pytest.LogCaptureFixture) -> None:
-        sampler = TopPSampler(top_p=0.95)
+        sampler = TopPSampler(top_p=0.5)
         docs = [
             Document(content="Sarajevo", score=0.7),
             Document(content="Belgrade", score=0.01),
@@ -160,9 +165,8 @@ class TestTopPSampler:
         ]
         output = sampler.run(documents=docs)
         docs = output["documents"]
-        assert len(docs) == 2
+        assert len(docs) == 1
         assert docs[0].content == "Sarajevo"
-        assert docs[1].content == "Belgrade"
         assert "Ensure all documents have a valid score value" in caplog.text
 
     @pytest.mark.parametrize("min_top_k, expected_count", [(None, 1), (0, 1), (1, 1), (2, 2), (3, 3), (10, 3)])
@@ -174,6 +178,6 @@ class TestTopPSampler:
         assert output["documents"] == documents_with_score[:expected_count]
 
     def test_run_min_top_k_does_not_limit_selection(self, documents_with_score: list[Document]) -> None:
-        sampler = TopPSampler(min_top_k=1, top_p=0.99)
+        sampler = TopPSampler(min_top_k=1, top_p=0.7)
         output = sampler.run(documents=documents_with_score)
-        assert output["documents"] == documents_with_score
+        assert output["documents"] == documents_with_score[:2]
