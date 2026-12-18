@@ -109,7 +109,7 @@ class TestRouter:
         """
 
         routes: list[Route] = [
-            {  # type: ignore[typeddict-unknown-key]
+            {  # type: ignore[typeddict-item]
                 "condition": "{{streams|length < 2}}",
                 "output": "{{query}}",
                 "output_type": str,
