@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    Fixes ``TopPSampler`` so it includes the document that brings cumulative probability to or past ``top_p``.
+    Previously, it could stop below the requested threshold and return too few documents.

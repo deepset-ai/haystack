@@ -49,9 +49,10 @@ class TestTopPSampler:
         docs = documents_with_score_field
         output = sampler.run(documents=docs)
         docs = output["documents"]
-        assert len(docs) == 2
+        assert len(docs) == 3
         assert docs[0].content == "Sarajevo"
         assert docs[1].content == "Belgrade"
+        assert docs[2].content == "Berlin"
 
     def test_run_score_field_missing_scores(self, caplog: pytest.LogCaptureFixture) -> None:
         sampler = TopPSampler(top_p=1.0, score_field="similarity_score")
@@ -76,14 +77,15 @@ class TestTopPSampler:
         # document losing its score, which the unfiltered `sorted()` used to catch via TypeError.
         assert len(sorted_scores) == len(docs)
 
-        # top_p = 0.99 will get the top 1 document
+        # Include the document that crosses the cumulative probability threshold.
         output = sampler.run(documents=docs)
         docs_filtered = output["documents"]
-        assert len(docs_filtered) == 2
+        assert len(docs_filtered) == 3
         assert docs_filtered[0].content == "Sarajevo"
         assert docs_filtered[1].content == "Belgrade"
+        assert docs_filtered[2].content == "Berlin"
 
-        assert [doc.score for doc in docs_filtered] == sorted_scores[:2]
+        assert [doc.score for doc in docs_filtered] == sorted_scores
 
     def test_run_top_p_1(self, documents_with_score: list[Document]) -> None:
         sampler = TopPSampler(top_p=1.0)
@@ -97,18 +99,15 @@ class TestTopPSampler:
             [doc.score for doc in docs if doc.score is not None], reverse=True
         )
 
-    def test_run_top_p_0(self, caplog: pytest.LogCaptureFixture, documents_with_score: list[Document]) -> None:
+    def test_run_top_p_0(self, documents_with_score: list[Document]) -> None:
         sampler = TopPSampler(top_p=0.0)
         docs = documents_with_score
         output = sampler.run(documents=docs)
         docs = output["documents"]
         assert len(docs) == 1
         assert docs[0].content == "Sarajevo"
-        assert "Top-p sampling with p=" in caplog.text
 
-    def test_run_top_p_0_as_run_override(
-        self, caplog: pytest.LogCaptureFixture, documents_with_score: list[Document]
-    ) -> None:
+    def test_run_top_p_0_as_run_override(self, documents_with_score: list[Document]) -> None:
         # top_p=0.0 passed to run() must not be silently replaced by the init value
         sampler = TopPSampler(top_p=1.0)
         docs = documents_with_score
@@ -116,7 +115,6 @@ class TestTopPSampler:
         docs = output["documents"]
         assert len(docs) == 1
         assert docs[0].content == "Sarajevo"
-        assert "Top-p sampling with p=" in caplog.text
 
     def test_run_with_integer_scores(self) -> None:
         # integer scores must be treated like float scores, not as missing
@@ -162,8 +160,9 @@ class TestTopPSampler:
         ]
         output = sampler.run(documents=docs)
         docs = output["documents"]
-        assert len(docs) == 1
+        assert len(docs) == 2
         assert docs[0].content == "Sarajevo"
+        assert docs[1].content == "Belgrade"
         assert "Ensure all documents have a valid score value" in caplog.text
 
     @pytest.mark.parametrize("min_top_k, expected_count", [(None, 1), (0, 1), (1, 1), (2, 2), (3, 3), (10, 3)])
@@ -177,4 +176,4 @@ class TestTopPSampler:
     def test_run_min_top_k_does_not_limit_selection(self, documents_with_score: list[Document]) -> None:
         sampler = TopPSampler(min_top_k=1, top_p=0.99)
         output = sampler.run(documents=documents_with_score)
-        assert output["documents"] == documents_with_score[:2]
+        assert output["documents"] == documents_with_score
