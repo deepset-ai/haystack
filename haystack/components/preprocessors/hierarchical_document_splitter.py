@@ -110,7 +110,13 @@ class HierarchicalDocumentSplitter:
 
     @staticmethod
     def _add_meta_data(document: Document) -> Document:
-        new_meta = {**document.meta, "__block_size": 0, "__parent_id": None, "__children_ids": [], "__level": 0}
+        new_meta: dict[str, Any] = {
+            **document.meta,
+            "__block_size": 0,
+            "__parent_id": None,
+            "__children_ids": [],
+            "__level": 0,
+        }
         return replace(document, meta=new_meta)
 
     def build_hierarchy_from_doc(self, document: Document) -> list[Document]:
