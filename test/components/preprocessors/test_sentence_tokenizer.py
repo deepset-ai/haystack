@@ -180,6 +180,42 @@ def test_split_sentences_trailing_whitespace(keep_white_spaces: bool, expected_l
     assert sentences[-1] == {"sentence": expected_last, "start": 5, "end": 5 + len(expected_last)}
 
 
+@pytest.mark.parametrize("use_split_rules", [True, False])
+@pytest.mark.parametrize(
+    "text, expected_second_start",
+    [
+        ('Return JSON.\n"""\n\nNext sentence.', 18),
+        ("Return JSON.\n)\n\nNext sentence.", 16),
+        ('He said "Two. " Three.', 16),
+        ('Page one.\n"""\fPage two.', 14),
+        ('Return JSON.\r\n"""\r\n\r\nNext sentence.', 21),
+    ],
+)
+def test_split_sentences_preserves_inter_sentence_whitespace_gaps(
+    text: str, expected_second_start: int, use_split_rules: bool
+) -> None:
+    splitter = SentenceSplitter(language="en", use_split_rules=use_split_rules, keep_white_spaces=True)
+
+    sentences = splitter.split_sentences(text)
+
+    assert sentences == [
+        {"sentence": text[:expected_second_start], "start": 0, "end": expected_second_start},
+        {"sentence": text[expected_second_start:], "start": expected_second_start, "end": len(text)},
+    ]
+
+
+def test_split_sentences_keep_white_spaces_false_does_not_fill_gaps() -> None:
+    text = 'Return JSON.\n"""\n\nNext sentence.'
+    splitter = SentenceSplitter(language="en", keep_white_spaces=False)
+
+    sentences = splitter.split_sentences(text)
+
+    assert sentences == [
+        {"sentence": 'Return JSON.\n"""', "start": 0, "end": 16},
+        {"sentence": "Next sentence.", "start": 18, "end": 32},
+    ]
+
+
 def test_split_sentences_keeps_a_cited_question_joined() -> None:
     # a quoted question is not a sentence boundary, the split rules must keep joining it
     text = 'She asked "Are you sure?" Then she left.'
