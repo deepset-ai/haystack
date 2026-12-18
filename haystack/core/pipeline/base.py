@@ -16,6 +16,7 @@ import networkx
 
 from haystack import logging, tracing
 from haystack.core.component import Component, InputSocket, OutputSocket, component
+from haystack.core.component.types import _InputOmitted
 from haystack.core.errors import (
     DeserializationError,
     PipelineComponentsBlockedError,
@@ -888,7 +889,7 @@ class PipelineBase:  # noqa: PLW1641
                 # optional.
                 is_mandatory = socket.is_mandatory and not socket.senders
                 sockets_description[socket.name] = {"type": socket.type, "is_mandatory": is_mandatory}
-                if not socket.is_mandatory:
+                if not socket.is_mandatory and socket.default_value is not _InputOmitted:
                     sockets_description[socket.name]["default_value"] = socket.default_value
 
             if sockets_description:

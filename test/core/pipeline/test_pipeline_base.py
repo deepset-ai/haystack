@@ -13,7 +13,7 @@ from pandas import DataFrame
 
 from haystack import Document
 from haystack.core.component import component
-from haystack.core.component.types import GreedyVariadic, InputSocket, OutputSocket, Variadic, _empty
+from haystack.core.component.types import GreedyVariadic, InputSocket, OutputSocket, Variadic, _empty, _InputOmitted
 from haystack.core.errors import (
     DeserializationError,
     PipelineConnectError,
@@ -696,6 +696,28 @@ class TestPipelineBase:
             "c": {"x": {"type": int, "is_mandatory": False}, "y": {"type": int, "is_mandatory": False}},
         }
 
+    def test_describe_input_omits_input_omitted_sentinel_default(self):
+        @component
+        class OmittedDefaultComponent:
+            def __init__(self):
+                component.set_input_type(self, "required", str)
+                component.set_input_type(self, "optional_omitted", str, _InputOmitted)
+                component.set_input_type(self, "optional_none", str | None, None)
+
+            @component.output_types(out=str)
+            def run(self, **kwargs):
+                return {"out": kwargs.get("required", "")}
+
+        p = PipelineBase()
+        p.add_component("comp", OmittedDefaultComponent())
+        assert p.inputs() == {
+            "comp": {
+                "required": {"type": str, "is_mandatory": True},
+                "optional_omitted": {"type": str, "is_mandatory": False},
+                "optional_none": {"type": str | None, "is_mandatory": False, "default_value": None},
+            }
+        }
+
     def test_describe_output_multiple_possible(self):
         """
         This pipeline has two outputs: {"b": {"output_b": {"type": str}}, "a": {"output_a": {"type": str}}}
@@ -922,8 +944,13 @@ class TestPipelineBase:
                 },
                 {"optional_1": 1, "optional_2": 2},
             ),
+            (
+                {},
+                {"optional_omitted": InputSocket("optional_omitted", Any, default_value=_InputOmitted)},
+                {"optional_omitted": _InputOmitted},
+            ),
         ],
-        ids=["no-defaults", "only-default", "mixed-default", "variadic-default", "multiple_defaults"],
+        ids=["no-defaults", "only-default", "mixed-default", "variadic-default", "multiple_defaults", "input-omitted"],
     )
     def test__add_missing_defaults(self, component_inputs, sockets, expected_inputs):
         filled_inputs = PipelineBase._add_missing_input_defaults(component_inputs, sockets)

@@ -28,7 +28,7 @@ from haystack.components.preprocessors import DocumentCleaner, DocumentSplitter
 from haystack.components.retrievers.in_memory import InMemoryBM25Retriever
 from haystack.components.routers import ConditionalRouter, FileTypeRouter
 from haystack.components.routers.conditional_router import Route
-from haystack.core.component.types import Variadic
+from haystack.core.component.types import Variadic, _InputOmitted
 from haystack.dataclasses import ByteStream, ChatMessage, ChatRole, GeneratedAnswer, TextContent
 from haystack.document_stores.in_memory import InMemoryDocumentStore
 from haystack.document_stores.types import DuplicatePolicy
@@ -1024,7 +1024,7 @@ def pipeline_that_has_a_component_with_only_default_inputs_as_first_to_run_and_r
                         "Question: What is the capital of Italy?",
                     },
                     ("prompt_builder", 1): {
-                        "previous_replies": "",
+                        "previous_replies": _InputOmitted,
                         "query": "What is the capital of Italy?",
                         "template": None,
                         "template_variables": None,
@@ -1417,7 +1417,7 @@ Let the user know why the question cannot be answered""",
                         "Let the user know why the question cannot be answered"
                     },
                     ("fallback_prompt", 1): {
-                        "columns": "",
+                        "columns": _InputOmitted,
                         "question": "This is a question with no_answer",
                         "template": None,
                         "template_variables": None,
@@ -1539,14 +1539,14 @@ Correct the output and try again. Just return the corrected output without any e
                     ("output_validator", 1): {"replies": ["This is a valid reply"]},
                     ("output_validator", 2): {"replies": ["This is a valid reply"]},
                     ("prompt_builder", 1): {
-                        "comment": "",
-                        "error_message": "",
-                        "invalid_replies": "",
+                        "comment": _InputOmitted,
+                        "error_message": _InputOmitted,
+                        "invalid_replies": _InputOmitted,
                         "template": None,
                         "template_variables": {"comment": "I loved the quality of the meal but the courier was rude"},
                     },
                     ("prompt_builder", 2): {
-                        "comment": "",
+                        "comment": _InputOmitted,
                         "error_message": "this is an error message",
                         "invalid_replies": ["This is an invalid reply"],
                         "template": None,
@@ -2628,7 +2628,7 @@ def that_has_a_loop_in_the_middle():
                     ("llm", 1): {"prompt": "Random template"},
                     ("llm", 2): {"prompt": ""},
                     ("prompt_builder", 1): {
-                        "invalid_replies": "",
+                        "invalid_replies": _InputOmitted,
                         "question": "What is the answer?",
                         "template": "Random template",
                         "template_variables": None,
@@ -3183,7 +3183,7 @@ Provide additional feedback on why it fails.
                         "    "
                     },
                     ("code_prompt", 1): {
-                        "feedback": "",
+                        "feedback": _InputOmitted,
                         "task": "Generate code to generate christmas ascii-art",
                         "template": None,
                         "template_variables": None,
@@ -3326,7 +3326,7 @@ Provide additional feedback on why it fails.
                         "    "
                     },
                     ("code_prompt", 1): {
-                        "feedback": "",
+                        "feedback": _InputOmitted,
                         "task": "Generate code to generate christmas ascii-art",
                         "template": None,
                         "template_variables": None,
@@ -3755,7 +3755,12 @@ Provide additional feedback on why it fails.
                         "This is the edited file content.\n"
                         "This is the edited file content."
                     },
-                    ("code_prompt", 1): {"feedback": "", "task": task, "template": None, "template_variables": None},
+                    ("code_prompt", 1): {
+                        "feedback": _InputOmitted,
+                        "task": task,
+                        "template": None,
+                        "template_variables": None,
+                    },
                     ("feedback_llm", 1): {
                         "prompt": "\n"
                         "\n"
