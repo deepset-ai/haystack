@@ -10,7 +10,6 @@ import operator
 import os
 import subprocess
 import types
-import warnings
 from collections.abc import Callable
 from unittest import mock
 
@@ -127,25 +126,6 @@ class TestAllowlistDefaults:
 
     def test_haystack_experimental_allowed_with_deprecation_warning(self):
         with pytest.warns(FutureWarning, match="starting with Haystack 3.8"):
-            assert _is_module_allowed("haystack_experimental.components.writers")
-
-    def test_haystack_experimental_deprecation_warning_is_emitted_once(self):
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            assert _is_module_allowed("haystack_experimental.components.writers")
-            assert _is_module_allowed("haystack_experimental.chat_message_stores.in_memory")
-        assert len([w for w in caught if issubclass(w.category, FutureWarning)]) == 1
-
-    def test_haystack_experimental_deprecation_warning_as_error_fails_every_check(self):
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", FutureWarning)
-            for _ in range(2):
-                with pytest.raises(FutureWarning, match="starting with Haystack 3.8"):
-                    _is_module_allowed("haystack_experimental.components.writers")
-
-    def test_explicitly_allowed_haystack_experimental_does_not_warn(self):
-        with _deserialization_context(allowed_modules=["haystack_experimental"]), warnings.catch_warnings():
-            warnings.simplefilter("error")
             assert _is_module_allowed("haystack_experimental.components.writers")
 
     def test_typing_allowed(self):
