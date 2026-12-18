@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import collections
 import functools
 import io
 import json
@@ -16,6 +17,9 @@ from unittest import mock
 import pytest
 
 from haystack import component as component_module
+from haystack.components.agents import Agent, State
+from haystack.components.generators.chat import MockChatGenerator
+from haystack.components.generators.utils import print_streaming_chunk
 from haystack.core import serialization_security as ss
 from haystack.core.errors import DeserializationError
 from haystack.core.pipeline import Pipeline
@@ -27,6 +31,7 @@ from haystack.core.serialization import (
 )
 from haystack.core.serialization_security import (
     _DENIED_BUILTIN_NAMES,
+    _DESERIALIZABLE_CALLABLES,
     DESERIALIZATION_ALLOWLIST_ENV_VAR,
     UNSAFE_DESERIALIZATION_ENV_VAR,
     _check_module_allowed,
@@ -38,8 +43,10 @@ from haystack.core.serialization_security import (
     _is_unsafe_deserialization,
     _module_matches,
 )
+from haystack.hooks import FunctionHook
 from haystack.marshal import YamlMarshaller
-from haystack.utils import deserialize_callable, type_serialization
+from haystack.tools import Tool
+from haystack.utils import deserialize_callable, serialize_callable, type_serialization
 from haystack.utils.type_serialization import deserialize_type
 
 
@@ -421,12 +428,11 @@ class TestDeniedBuiltins:
         with pytest.raises(DeserializationError, match="blocked because it can be used|internal attribute"):
             deserialize_callable(f"builtins.{name}")
 
-    def test_harmless_builtin_callable_still_resolves(self):
-        # `serialize_callable(print)` emits "builtins.print"; harmless builtins must keep
-        # round-tripping (only the denied set is blocked).
+    def test_listed_builtin_callable_still_resolves(self):
+        # `serialize_callable(print)` emits "builtins.print"; the builtins Haystack lists must keep
+        # round-tripping. No other builtin resolves, see `TestDefaultPackageCallablesAreAClosedList`.
         assert deserialize_callable("builtins.print") is print
-        assert deserialize_callable("builtins.len") is len
-        assert deserialize_callable("builtins.sorted") is sorted
+        assert deserialize_callable("builtins.str") is str
 
     def test_alias_to_dangerous_builtin_rejected(self):
         # `io.open is builtins.open`, so the identity-based check catches it once `io` is allowed.
@@ -894,8 +900,9 @@ class TestObjectInternalsTraversal:
 
     def test_legitimate_attribute_walks_still_resolve(self):
         # `Class.method` and nested traversal through non-dunder attributes must keep working.
-        assert callable(deserialize_callable("collections.OrderedDict.fromkeys"))
-        assert callable(deserialize_callable("collections.Counter.most_common"))
+        with _deserialization_context(allowed_modules=["collections"]):
+            assert callable(deserialize_callable("collections.ChainMap.fromkeys"))
+            assert callable(deserialize_callable("collections.Counter.most_common"))
 
     def test_pipeline_loads_rejects_globals_rewrite_vector(self):
         # End-to-end: rewriting `_extra_allowed_modules` via `__globals__.update` in default safe
@@ -970,10 +977,8 @@ class TestModuleAttributeWalkBypass:
             deserialize_callable(handle)
 
     def test_legitimate_haystack_callable_still_resolves(self):
-        from haystack.utils.callable_serialization import serialize_callable
-
-        handle = "haystack.utils.callable_serialization.serialize_callable"
-        assert deserialize_callable(handle) is serialize_callable
+        handle = "haystack.components.generators.utils.print_streaming_chunk"
+        assert deserialize_callable(handle) is print_streaming_chunk
 
     def test_pipeline_loads_rejects_gadget_yaml(self):
         # End-to-end through the public default-safe API: an attacker-supplied pipeline naming the
@@ -991,6 +996,96 @@ class TestModuleAttributeWalkBypass:
         )
         with pytest.raises(DeserializationError):
             Pipeline.loads(gadget_yaml)
+
+
+def _shipped_by_an_integration(state: State) -> None:
+    """Stands in for a function that a default-allowlisted package ships."""
+
+
+_shipped_by_an_integration.__module__ = "haystack_integrations.sample"
+
+
+class TestDefaultPackageCallablesAreAClosedList:
+    """
+    The default allowlist admits whole packages so their components and types can be deserialized. A
+    serialized `Agent` calls whatever callable it is given (`Tool.function`, `State` handlers, hook
+    functions) with arguments chosen by the same data and passes one call's result to the next, so any
+    function or class in those packages is a gadget once it resolves: `typing.ForwardRef(code)` followed
+    by `typing._eval_type(ref, None, None)` evaluates `code`. A denylist cannot keep up with that, so from
+    the default-allowlisted packages only the callables Haystack serializes itself resolve.
+    """
+
+    UNLISTED_HANDLES = [
+        "typing._eval_type",  # evaluates the string held by a `ForwardRef`
+        "haystack.logging.typing._eval_type",  # the same function through a re-export
+        "typing.get_type_hints",
+        "typing.ForwardRef",  # a class used as a function builds an object from chosen arguments
+        "collections.UserList",
+        "builtins.len",
+        "haystack.dataclasses.file_content.FileContent",
+        "haystack.dataclasses.byte_stream.ByteStream.to_file",  # writes a file
+        "haystack.hooks.tool_result_offloading.stores.FileSystemToolResultStore",
+        "haystack.hooks.tool_result_offloading.utils._offload_content_block",  # writes a file
+    ]
+
+    @pytest.mark.parametrize("handle", UNLISTED_HANDLES)
+    def test_unlisted_callable_rejected(self, handle):
+        with pytest.raises(DeserializationError, match="can only name the few callables Haystack serializes itself"):
+            deserialize_callable(handle)
+
+    def test_unsafe_mode_bypasses_the_block(self):
+        with _deserialization_context(unsafe=True):
+            assert deserialize_callable("collections.UserList") is collections.UserList
+
+    @pytest.mark.parametrize("handle", sorted(f"{module}.{name}" for module, name in _DESERIALIZABLE_CALLABLES))
+    def test_listed_callable_round_trips(self, handle):
+        # Also catches a listed name that went stale because its function was moved or renamed.
+        assert serialize_callable(deserialize_callable(handle)) == handle
+
+    def test_callable_that_only_reports_a_listed_name_rejected(self, monkeypatch):
+        # `functools.wraps` copies the module and name of a listed callable onto another function.
+        impostor = functools.wraps(print_streaming_chunk)(lambda chunk: None)
+        monkeypatch.setattr("haystack.utils.misc.impostor", impostor, raising=False)
+        with pytest.raises(DeserializationError, match="can only name the few callables Haystack serializes itself"):
+            deserialize_callable("haystack.utils.misc.impostor")
+
+    def test_callable_from_application_allowlisted_module_resolves(self):
+        # Allowlisting a module vouches for its callables, also for a module that is on the default allowlist.
+        with _deserialization_context(allowed_modules=["collections"]):
+            assert deserialize_callable("collections.UserList") is collections.UserList
+
+    @pytest.mark.parametrize(
+        "declared",
+        [
+            Tool(
+                name="shipped",
+                description="A shipped tool.",
+                parameters={"type": "object", "properties": {}},
+                function=_shipped_by_an_integration,
+            ),
+            FunctionHook(function=_shipped_by_an_integration),
+        ],
+        ids=["tool", "hook"],
+    )
+    def test_function_behind_tool_or_hook_object_resolves(self, monkeypatch, declared):
+        # A module-level `@tool` / `@hook` object is what its function's import path resolves to.
+        monkeypatch.setattr("haystack.utils.misc.shipped", declared, raising=False)
+        assert deserialize_callable("haystack.utils.misc.shipped") is _shipped_by_an_integration
+
+        monkeypatch.setattr("haystack.utils.misc.shipped", _shipped_by_an_integration)
+        with pytest.raises(DeserializationError, match="can only name the few callables Haystack serializes itself"):
+            deserialize_callable("haystack.utils.misc.shipped")
+
+    def test_pipeline_loads_rejects_agent_tool_naming_unlisted_callable(self):
+        # End-to-end through the public default-safe API. The handle is swapped into an otherwise valid
+        # pipeline, as an attacker editing the YAML would do.
+        tool = Tool(name="ev", description="x", parameters={"type": "object", "properties": {}}, function=print)
+        pipeline = Pipeline()
+        pipeline.add_component("agent", Agent(chat_generator=MockChatGenerator(responses="done"), tools=[tool]))
+        hostile_yaml = pipeline.dumps().replace("builtins.print", "typing._eval_type")
+
+        with pytest.raises(DeserializationError, match="Refusing to deserialize 'typing._eval_type' as a callable"):
+            Pipeline.loads(hostile_yaml)
 
 
 class TestPrivateBackingModuleCompatibility:

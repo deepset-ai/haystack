@@ -99,6 +99,12 @@ Loading a pipeline instantiates the classes referenced in the serialized data. T
 
 By default, the allowlist contains `haystack`, `haystack_integrations`, `haystack_experimental`, `builtins`, `typing`, and `collections`. Dangerous builtins such as `eval`, `exec`, `compile`, `__import__`, `open`, and `getattr` are blocked even though `builtins` is allowlisted.
 
+Callables follow a stricter rule than classes. A serialized pipeline can name functions, for example as a `Tool` function, a streaming callback, or a `State` handler, and an `Agent` calls them with arguments that the serialized data controls. From the packages on the default allowlist, a pipeline can therefore only name the few callables that Haystack serializes itself, such as `print_streaming_chunk`, and the functions in these packages that are decorated with `@tool` or `@hook`. To use another callable, define it in a module of your own and add that module to the allowlist, as described in [Allowing Custom Modules](#allowing-custom-modules).
+
+:::caution[The allowlist is not a sandbox]
+The allowlist limits which code a serialized pipeline can name. It does not limit what the named components do when the pipeline runs: they read and write files, send requests to the URLs they are configured with, and read the environment variables their secrets point to. Treat a pipeline from an untrusted source as untrusted code, as described in the [security policy](https://github.com/deepset-ai/haystack/blob/main/SECURITY.md), and run it in an isolated environment without access to your credentials.
+:::
+
 ### Allowing Custom Modules
 
 Pipelines that reference custom components or callables in other packages fail to load until you add the modules to the allowlist. You can extend it in three ways:
@@ -121,6 +127,14 @@ export HAYSTACK_DESERIALIZATION_ALLOWLIST="mypkg.*,otherpkg.*"
 ```
 
 Patterns are matched as prefixes by default (`"mypkg"` matches `mypkg` and any of its submodules), or as `fnmatch` globs if they contain `*`, `?`, or `[` somewhere other than a trailing `.*`. A trailing `.*` is treated as a prefix match, so `"mypkg"` and `"mypkg.*"` behave identically.
+
+Adding a module to the allowlist trusts its classes and every callable in it. To use a function from one of the default-allowlisted packages that a pipeline cannot name, such as the builtin `len` as an output handler, wrap it in a function in your own module:
+
+```python
+# mypkg/handlers.py
+def count(items: list) -> int:
+    return len(items)
+```
 
 If the source of the serialized data is fully trusted, you can bypass the allowlist entirely with `unsafe=True`:
 

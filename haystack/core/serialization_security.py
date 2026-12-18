@@ -12,6 +12,11 @@ Three ways to extend the allowlist:
 - Process-wide programmatic API: :func:`allow_deserialization_module`
 - Environment variable: `HAYSTACK_DESERIALIZATION_ALLOWLIST="mypkg.*,otherpkg.*"`
 
+Callables are held to a stricter rule than classes. From the packages on the default allowlist, serialized
+data can only name the few callables Haystack serializes itself (see `_DESERIALIZABLE_CALLABLES`) and the
+functions behind `@tool` / `@hook` objects. Allowlisting a module in one of the three ways above vouches for
+every callable in it.
+
 The two-mode loading API (`unsafe=True`) bypasses the allowlist entirely. For deployments that only
 ever load fully trusted pipelines and cannot pass `unsafe=True` at every call site, the process-wide
 environment variable `HAYSTACK_UNSAFE_DESERIALIZATION=1` is equivalent to `unsafe=True` on every load:
@@ -27,6 +32,7 @@ import contextvars
 import fnmatch
 import importlib
 import os
+import sys
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -57,15 +63,17 @@ UNSAFE_DESERIALIZATION_ENV_VAR = "HAYSTACK_UNSAFE_DESERIALIZATION"
 
 # `builtins` is on the default allowlist because deserialization legitimately needs builtin *types*
 # (e.g. `builtins.str`, used in serialized type annotations and as nested `{"type": ...}` class
-# references) and harmless builtin callables that Haystack's own serializer emits (e.g.
+# references) and the few builtin callables listed in `_DESERIALIZABLE_CALLABLES` (e.g.
 # `serialize_callable(print)` -> `"builtins.print"`). The module-granular allowlist is too coarse
 # to separate those from dangerous members, so the two builtin-resolving contexts are gated
 # differently:
 #   - Type / class contexts (`deserialize_type`, `import_class_by_name`) require the resolved
 #     builtin to be a `type` (see :func:`_check_builtin_is_type`). That lets every builtin type
 #     through while rejecting every builtin *function*, with no denylist to maintain.
-#   - The callable context (`deserialize_callable`) genuinely returns functions, so it instead
-#     rejects the dangerous builtin *callables* named below (see :func:`_check_not_denied_builtin`).
+#   - The callable context (`deserialize_callable`) resolves only the listed builtins (see
+#     :func:`_check_callable_deserializable`). It also rejects the dangerous builtin *callables* named
+#     below (see :func:`_check_not_denied_builtin`), which still decides the outcome when an application
+#     allowlists a module that aliases one of them (`io.open is builtins.open`).
 _DENIED_BUILTIN_NAMES: frozenset[str] = frozenset(
     {
         "eval",  # arbitrary code execution
@@ -100,6 +108,31 @@ _DENIED_CALLABLE_OBJECTS: frozenset = frozenset({importlib.import_module, import
 # module, so an import here would be circular).
 _DENIED_CALLABLE_QUALNAMES: frozenset[tuple[str, str]] = frozenset(
     {("haystack.utils.type_serialization", "thread_safe_import")}
+)
+
+# The default allowlist admits whole packages so their components and types can be deserialized. For
+# callables that is too coarse, and a denylist cannot make up for it. A serialized `Agent` calls whatever
+# callable it is given (`Tool.function`, `State` handlers, hook functions) with arguments the same data
+# chooses, and passes one call's result to the next, so every function and class in those packages would
+# have to be audited as something untrusted data can invoke, again with each release: `typing._eval_type`
+# evaluates a string, and a class used as a function builds an object from chosen arguments. So from the
+# default-allowlisted packages only the callables listed here resolve, as (`__module__`, `__qualname__`)
+# pairs. These are the callables Haystack serializes itself: the defaults of its components and tools, and
+# the ones its examples pass. The list is closed on purpose. An application that wants serialized data to
+# name another callable defines it in a module of its own and allowlists that module.
+_DESERIALIZABLE_CALLABLES: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("builtins", "print"),
+        ("builtins", "str"),
+        ("haystack.components.agents.state.state_utils", "merge_lists"),
+        ("haystack.components.agents.state.state_utils", "replace_values"),
+        ("haystack.components.generators.utils", "print_streaming_chunk"),
+        ("haystack.tools.agent_tool", "agent_result_to_string"),
+        ("haystack.utils.azure", "default_azure_ad_token_provider"),
+        # Helpers for testing callable serialization.
+        ("haystack.testing.callable_serialization.random_callable", "callable_to_deserialize"),
+        ("haystack.testing.sample_components.accumulate", "_default_function"),
+    }
 )
 
 logger = logging.getLogger(__name__)
@@ -335,8 +368,8 @@ def allow_deserialization_module(pattern: str) -> None:
     """
     Add a module pattern to the process-wide deserialization allowlist.
 
-    Once added, classes from modules matching the pattern can be deserialized from YAML / dict
-    representations until the process exits.
+    Once added, classes and callables from modules matching the pattern can be deserialized from YAML /
+    dict representations until the process exits.
 
     A pattern matches a module name if:
     - The pattern contains `*`, `?` or `[` — :mod:`fnmatch` semantics are used.
@@ -371,17 +404,19 @@ def _patterns_from_env() -> list[str]:
     return [p.strip() for p in raw.split(",") if p.strip()]
 
 
+def _is_module_allowed_by_application(module_name: str) -> bool:
+    """Return whether `module_name` matches a pattern the application added to the allowlist itself."""
+    patterns = [*_extra_allowed_modules, *_patterns_from_env(), *_get_context().extra_allowed]
+    return any(_module_matches(module_name, p) for p in patterns)
+
+
 def _is_module_allowed(module_name: str) -> bool:
     """Return whether `module_name` is on the active deserialization allowlist."""
-    ctx = _get_context()
     if _is_unsafe_deserialization():
         return True
-    patterns: list[str] = []
-    patterns.extend(DEFAULT_ALLOWED_MODULES)
-    patterns.extend(_extra_allowed_modules)
-    patterns.extend(_patterns_from_env())
-    patterns.extend(ctx.extra_allowed)
-    return any(_module_matches(module_name, p) for p in patterns)
+    return any(_module_matches(module_name, p) for p in DEFAULT_ALLOWED_MODULES) or _is_module_allowed_by_application(
+        module_name
+    )
 
 
 def _check_module_allowed(module_name: str) -> None:
@@ -521,6 +556,60 @@ def _check_not_denied_callable(resolved: object, handle: str) -> None:
             f"to code execution. If you trust the source of this data, load it with unsafe=True to "
             f"bypass deserialization safety checks."
         )
+
+
+def _is_listed_callable(resolved: object) -> bool:
+    """
+    Return whether `resolved` is one of the callables in :data:`_DESERIALIZABLE_CALLABLES`.
+
+    The list names its callables, because this module cannot import the modules that define them (they
+    import this one). The match is still by identity: the listed name must lead to `resolved` itself, so
+    an object that only reports a listed name (a `functools.wraps` wrapper, for example) does not pass.
+    """
+    ident = (getattr(resolved, "__module__", None), getattr(resolved, "__qualname__", None))
+    if ident not in _DESERIALIZABLE_CALLABLES:
+        return False
+    return getattr(sys.modules.get(ident[0]), ident[1], None) is resolved
+
+
+def _check_callable_deserializable(resolved: object, handle: str, declared_module: str) -> None:
+    """
+    Reject `resolved` unless the application vouched for its module or Haystack lists it as deserializable.
+
+    Used by the callable-resolution path (`deserialize_callable`) after the module and denylist checks. A
+    callable passes when its real module matches a pattern the application added to the allowlist, or when
+    it is listed in :data:`_DESERIALIZABLE_CALLABLES`. Every other callable of the default-allowlisted
+    packages is refused, as is a callable that reports no module at all. Bypassed in `unsafe=True` mode,
+    which disables all safety checks.
+
+    :param resolved:
+        The callable resolved from the serialized handle.
+    :param handle:
+        The original serialized handle, used only for the error message.
+    :param declared_module:
+        The allowlisted module the callable was resolved from. Used to accept the private implementation
+        module that backs a module the application allowlisted, as in
+        :func:`_check_resolved_module_allowed`.
+    :raises DeserializationError:
+        If the callable is neither vouched for by the application nor listed.
+    """
+    if _is_unsafe_deserialization() or _is_listed_callable(resolved):
+        return
+    module_name = getattr(resolved, "__module__", None)
+    if isinstance(module_name, str) and module_name:
+        if _is_module_allowed_by_application(module_name):
+            return
+        if module_name.lstrip("_") == declared_module and _is_module_allowed_by_application(declared_module):
+            return
+    raise DeserializationError(
+        f"Refusing to deserialize '{handle}' as a callable: from the modules on the default allowlist, "
+        f"serialized data can only name the few callables Haystack serializes itself, such as "
+        f"'print_streaming_chunk', and functions decorated with '@tool' or '@hook'. To use another callable, "
+        f"wrap it in a function in a module of your own and add that module to the allowlist, for example "
+        f"with Pipeline.load(..., allowed_modules=['mypkg']); allowlisting a module trusts every callable in "
+        f"it. If you trust the source of this data, load it with unsafe=True to bypass deserialization "
+        f"safety checks."
+    )
 
 
 def _check_builtin_is_type(resolved: object, handle: str) -> None:

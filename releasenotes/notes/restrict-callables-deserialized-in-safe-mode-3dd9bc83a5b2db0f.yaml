@@ -1,0 +1,48 @@
+---
+upgrade:
+  - |
+    In safe mode (the default), ``Pipeline.load``, ``Pipeline.loads`` and ``Pipeline.from_dict`` no longer resolve
+    every callable of the packages on the default allowlist, such as ``haystack``, ``haystack_integrations`` and
+    ``builtins``. From these packages, serialized data can only name the few callables that Haystack serializes
+    itself, such as ``print_streaming_chunk``,
+    ``builtins.print``, ``builtins.str`` and the default ``State`` handlers, and the functions in these packages
+    that are decorated with ``@tool`` or ``@hook``. A pipeline that names another callable from these packages, for
+    example ``builtins.len`` as an ``outputs_to_string`` handler, now fails to load with a
+    ``DeserializationError``. Callables from modules you added to the allowlist yourself, for example with
+    ``allowed_modules``, are not affected. This includes your own ``@tool`` and ``@hook`` functions, which need
+    their module on the allowlist as before.
+
+    To keep loading such a pipeline, wrap the callable in a function in a module of your own, name that function
+    in the pipeline, and add the module to the allowlist:
+
+    .. code:: python
+
+        # mypkg/handlers.py
+        def count(items: list) -> int:
+            return len(items)
+
+    .. code:: python
+
+        pipeline = Pipeline.load(open("pipeline.yaml"), allowed_modules=["mypkg"])
+
+    Three integrations wrote a function of their own into serialized pipelines: ``transformers-haystack``
+    (``TransformersChatGenerator``), ``github-haystack`` (``GitHubRepoViewerTool``) and ``agent-pack-haystack``
+    (its ready-made agents). Upgrade them to their latest version together with Haystack. An agent that was
+    serialized with an older ``agent-pack-haystack`` must be created and serialized again, or loaded with
+    ``allowed_modules=["haystack_integrations.agent_pack"]``.
+  - |
+    ``ToolResultOffloadHook`` and ``ToolResultOffloadCompactor`` now store an offloaded image or file under the
+    extension of its ``filename`` or ``mime_type`` only if it is a common document, data or media extension, such
+    as ``.pdf``, ``.csv`` or ``.png``. Other content is stored as ``.bin``; before, any extension was used. The
+    stored bytes and the pointer text, which still names the original file, are unchanged.
+security:
+  - |
+    Prevent a pipeline loaded in safe mode from calling arbitrary functions and classes of the default-allowlisted
+    packages. A serialized ``Agent`` could name any of them as a ``Tool`` function and, with a chat generator
+    that returns fixed tool calls, call them with chosen arguments and pass one call's result to the next. This
+    allowed arbitrary code execution when the pipeline ran, for example through ``typing.ForwardRef`` and
+    ``typing._eval_type``.
+  - |
+    Prevent a tool result from choosing the file extension that ``ToolResultOffloadHook`` and
+    ``ToolResultOffloadCompactor`` store it under. With a store whose root is a ``site-packages`` directory, a
+    file named ``x.pth`` was written as a ``.pth`` file, which Python runs at startup.

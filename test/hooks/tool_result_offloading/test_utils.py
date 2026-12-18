@@ -130,6 +130,17 @@ class TestOffloadedMessage:
                 FileContent(base64_data="aGk=", mime_type="application/pdf", filename="notes.md"), ".md", id="filename"
             ),
             pytest.param(FileContent(base64_data="aGk=", mime_type=None, filename=None), ".bin", id="fallback"),
+            # Python runs every `.pth` file in `site-packages` at startup, so a tool must not be able to pick it.
+            pytest.param(
+                FileContent(base64_data="aGk=", mime_type="text/plain", filename="x.pth"),
+                ".txt",
+                id="filename_extension_not_storable",
+            ),
+            pytest.param(
+                FileContent(base64_data="aGk=", mime_type="text/x-python", filename="x.PTH"),
+                ".bin",
+                id="no_storable_extension",
+            ),
         ],
     )
     def test_binary_block_extension(self, tmp_path, block, expected_extension):
