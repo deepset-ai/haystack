@@ -1,0 +1,4 @@
+---
+fixes:
+  - |
+    ``AgentTool`` no longer escapes non-ASCII text in its result when the wrapped Agent stops without a text reply.

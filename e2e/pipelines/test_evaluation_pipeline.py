@@ -61,7 +61,7 @@ def rag_pipeline(document_store: InMemoryDocumentStore, top_k: int):
     rag.add_component("embedder", OpenAITextEmbedder(model=EMBEDDINGS_MODEL))
     rag.add_component("retriever", InMemoryEmbeddingRetriever(document_store, top_k=top_k))
     rag.add_component("prompt_builder", ChatPromptBuilder(template=template))
-    rag.add_component("generator", OpenAIChatGenerator(model="gpt-4o-mini"))
+    rag.add_component("generator", OpenAIChatGenerator(model="gpt-6-luna"))
     rag.add_component("answer_builder", AnswerBuilder())
     rag.connect("embedder", "retriever.query_embedding")
     rag.connect("retriever", "prompt_builder.documents")

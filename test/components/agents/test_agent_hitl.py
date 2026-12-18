@@ -190,11 +190,13 @@ class TestAgent:
             }
         )
         agent = Agent(
-            chat_generator=OpenAIChatGenerator(model="gpt-4o-mini"),
+            chat_generator=OpenAIChatGenerator(model="gpt-6-luna"),
             tools=tools,
             hooks={"before_tool": [confirmation_hook]},
         )
-        result = agent.run([ChatMessage.from_user("What is 2+2?")])
+        result = agent.run(
+            [ChatMessage.from_user("Use the addition tool on 2 and 2 and tell me the result it returns.")]
+        )
 
         assert isinstance(result["last_message"], ChatMessage)
         assert result["last_message"].text is not None
@@ -221,11 +223,13 @@ class TestAgent:
             }
         )
         agent = Agent(
-            chat_generator=OpenAIChatGenerator(model="gpt-4o-mini"),
+            chat_generator=OpenAIChatGenerator(model="gpt-6-luna"),
             tools=tools,
             hooks={"before_tool": [confirmation_hook]},
         )
-        result = await agent.run_async([ChatMessage.from_user("What is 2+2?")])
+        result = await agent.run_async(
+            [ChatMessage.from_user("Use the addition tool on 2 and 2 and tell me the result it returns.")]
+        )
 
         assert isinstance(result["last_message"], ChatMessage)
         assert result["last_message"].text is not None

@@ -1,0 +1,7 @@
+---
+fixes:
+  - |
+    ``DocumentCleaner`` with ``remove_extra_whitespaces=True`` (the default) now keeps single line breaks written
+    with CRLF line endings (``"\r\n"``), as it already did for LF line breaks. Previously, every CRLF line break was
+    treated as extra whitespace and replaced with a space, so text with Windows line endings was joined into a single
+    line, while the same text with LF line endings kept its lines. Cleaning of LF text is unchanged.

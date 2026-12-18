@@ -758,9 +758,15 @@ class TestIntegration:
 
     def test_live_run_with_web_search_annotations(self) -> None:
         component = OpenAIResponsesChatGenerator(
-            model="gpt-4.1-mini",
+            model="gpt-6-luna",
             tools=[{"type": "web_search", "search_context_size": "low", "external_web_access": False}],
-            generation_kwargs={"tool_choice": "required", "max_tool_calls": 1, "max_output_tokens": 128},
+            # no reasoning, so max_output_tokens is spent on the answer
+            generation_kwargs={
+                "tool_choice": "required",
+                "max_tool_calls": 1,
+                "max_output_tokens": 128,
+                "reasoning": {"effort": "none"},
+            },
         )
         results = component.run(
             messages="Search for the Python 3.13 release date. Reply with only the date and one citation."
@@ -1057,10 +1063,10 @@ class TestIntegration:
         ]
 
         component = OpenAIResponsesChatGenerator(
-            model="gpt-6-luna",
+            model="gpt-6.2-sol",
             tools=tools,
             streaming_callback=print_streaming_chunk,
-            generation_kwargs={"reasoning": {"summary": "auto", "effort": "medium"}},
+            generation_kwargs={"reasoning": {"summary": "auto", "effort": "low"}},
         )
         results = component.run(chat_messages)
         assert len(results["replies"]) == 1
