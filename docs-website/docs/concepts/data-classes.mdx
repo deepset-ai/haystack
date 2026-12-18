@@ -95,6 +95,7 @@ class GeneratedAnswer:
 - Holds binary data and associated metadata.
 - Optional MIME type specification for flexibility.
 - File interaction methods (`to_file`, `from_file_path`, `from_string`) for easy data manipulation.
+- `ByteStream.from_file_path` stores `str(filepath)` under the `file_path` key in `meta` by default. A `file_path` supplied in `meta` takes precedence.
 
 #### Attributes
 

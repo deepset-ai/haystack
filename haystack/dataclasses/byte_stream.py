@@ -47,13 +47,14 @@ class ByteStream:
 
         :param filepath: A valid path to a file.
         :param mime_type: The mime type of the file.
-        :param meta: Additional metadata to be stored with the ByteStream.
+        :param meta: Additional metadata to store with the ByteStream. The `file_path` key defaults to
+            `str(filepath)`. A supplied `file_path` takes precedence.
         :param guess_mime_type: Whether to guess the mime type from the file.
         """
         if not mime_type and guess_mime_type:
             mime_type = _guess_mime_type(filepath)
         with open(filepath, "rb") as fd:
-            return cls(data=fd.read(), mime_type=mime_type, meta=meta or {})
+            return cls(data=fd.read(), mime_type=mime_type, meta={"file_path": str(filepath), **(meta or {})})
 
     @classmethod
     def from_string(
