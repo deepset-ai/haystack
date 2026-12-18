@@ -71,8 +71,8 @@ class TopPSampler:
         """
         Filters documents using top-p sampling based on their scores.
 
-        If the specified top_p results in no documents being selected (especially in cases of a low top_p value), the
-        method returns the document with the highest score.
+        Includes the highest-scoring documents up to and including the one that brings the cumulative probability to
+        or past `top_p`.
 
         :param documents: List of Document objects to be filtered.
         :param top_p: If specified, a float to override the cumulative probability threshold set during initialization.
@@ -98,33 +98,21 @@ class TopPSampler:
         )
         sorted_documents, sorted_scores = [list(t) for t in zip(*sorted_docs_with_scores, strict=True)]
 
+        if top_p == 1.0:
+            # Return everything directly: tiny probabilities can get lost in rounding and their documents dropped
+            return {"documents": sorted_documents}
+
         tensor_scores = torch.tensor(sorted_scores, dtype=torch.float32)
         probs = torch.nn.functional.softmax(tensor_scores, dim=-1)
         cumulative_probs = torch.cumsum(probs, dim=-1)
 
-        # Check if the cumulative probabilities are close to top_p with a 1e-6 tolerance
-        close_to_top_p = torch.isclose(cumulative_probs, torch.tensor(top_p, device=cumulative_probs.device), atol=1e-6)
-
-        # Combine the close_to_top_p with original condition using logical OR
-        condition = (cumulative_probs <= top_p) | close_to_top_p
-
-        # Find the indices with cumulative probabilities that exceed top_p
-        top_p_indices = torch.where(torch.BoolTensor(condition))[0]
-
-        # Map the selected indices back to their original indices
-        selected_docs = [sorted_documents[i.item()] for i in top_p_indices]
+        # Find the index of the first cumulative probability that reaches top_p, and include that document
+        top_p_tensor = torch.tensor(top_p, dtype=cumulative_probs.dtype, device=cumulative_probs.device)
+        selected_count = int(torch.searchsorted(cumulative_probs, top_p_tensor, right=False).item()) + 1
+        selected_docs = sorted_documents[:selected_count]
 
         if self.min_top_k and len(selected_docs) < self.min_top_k:
             selected_docs = sorted_documents[: self.min_top_k]
-
-        # If low p resulted in no documents being selected, then return at least one document
-        if len(selected_docs) == 0:
-            logger.warning(
-                "Top-p sampling with p={top_p} resulted in no documents being selected. "
-                "Returning the document with the highest score.",
-                top_p=top_p,
-            )
-            selected_docs = [sorted_documents[0]]
 
         return {"documents": selected_docs}
 
