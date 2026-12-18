@@ -94,7 +94,7 @@ workspace = MirageWorkspace(
 tool = MirageShellTool(workspace, allowed_commands=["ls", "cat", "grep", "head", "wc"])
 
 agent = Agent(
-    chat_generator=OpenAIChatGenerator(model="gpt-4o-mini"),
+    chat_generator=OpenAIChatGenerator(model="gpt-6-luna"),
     tools=[tool],
     system_prompt=(
         "You are a log-triage assistant. A virtual filesystem is available through the `mirage_shell` "

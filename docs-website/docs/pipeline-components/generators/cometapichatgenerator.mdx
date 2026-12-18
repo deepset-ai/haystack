@@ -167,7 +167,7 @@ from haystack.dataclasses import ChatMessage
 from haystack_integrations.components.generators.cometapi import CometAPIChatGenerator
 
 client = CometAPIChatGenerator(
-    model="gpt-4o-mini", streaming_callback=print_streaming_chunk
+    model="gpt-6-luna", streaming_callback=print_streaming_chunk
 )
 
 response = client.run(
@@ -183,7 +183,7 @@ print(response)
 # >> {'replies': [ChatMessage(_role=<ChatRole.ASSISTANT: 'assistant'>, _content=
 # >> [TextContent(text='Natural Language Processing (NLP) is a field of artificial
 # >> intelligence that focuses on the interaction between computers and humans through
-# >> natural language...')], _name=None, _meta={'model': 'gpt-4o-mini-2024-07-18',
+# >> natural language...')], _name=None, _meta={'model': 'gpt-6-luna',
 # >> 'index': 0, 'finish_reason': 'stop', 'usage': {'completion_tokens': 59,
 # >> 'prompt_tokens': 15, 'total_tokens': 74}})]}
 ```
@@ -264,8 +264,8 @@ from haystack import Pipeline
 prompt_builder = ChatPromptBuilder()
 # Use Claude for complex reasoning
 claude_llm = CometAPIChatGenerator(model="claude-sonnet-4-5")
-# Use GPT-4o-mini for simple tasks
-gpt_llm = CometAPIChatGenerator(model="gpt-4o-mini")
+# Use GPT-6 Luna for simple tasks
+gpt_llm = CometAPIChatGenerator(model="gpt-6-luna")
 
 pipe = Pipeline()
 pipe.add_component("prompt_builder", prompt_builder)
@@ -280,7 +280,7 @@ messages = [ChatMessage.from_user("Explain quantum computing in simple terms.")]
 result = pipe.run(data={"prompt_builder": {"template": messages}})
 
 print("Claude:", result["claude"]["replies"][0].text)
-print("GPT-4o-mini:", result["gpt"]["replies"][0].text)
+print("GPT-6 Luna:", result["gpt"]["replies"][0].text)
 ```
 
 ### With an Agent

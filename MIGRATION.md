@@ -234,7 +234,7 @@ def weather(city: Annotated[str, "The name of the city"]) -> str:
     return f"The weather in {city} is sunny."
 
 
-chat_generator = OpenAIChatGenerator(model="gpt-4o-mini", tools=[weather])
+chat_generator = OpenAIChatGenerator(model="gpt-6-luna", tools=[weather])
 tool_invoker = ToolInvoker(tools=[weather])
 
 llm_result = chat_generator.run(messages=[ChatMessage.from_user("What is the weather in Berlin?")])
@@ -257,7 +257,7 @@ def weather(city: Annotated[str, "The name of the city"]) -> str:
     return f"The weather in {city} is sunny."
 
 
-agent = Agent(chat_generator=OpenAIChatGenerator(model="gpt-4o-mini"), tools=[weather])
+agent = Agent(chat_generator=OpenAIChatGenerator(model="gpt-6-luna"), tools=[weather])
 result = agent.run(messages=[ChatMessage.from_user("What is the weather in Berlin?")])
 ```
 
@@ -270,7 +270,7 @@ forwarded through this dictionary; the relevant options are now top-level `Agent
 Before (v2.x):
 ```python
 agent = Agent(
-    chat_generator=OpenAIChatGenerator(model="gpt-4o-mini"),
+    chat_generator=OpenAIChatGenerator(model="gpt-6-luna"),
     tools=[weather],
     tool_invoker_kwargs={"max_workers": 4, "enable_streaming_callback_passthrough": True},
 )
@@ -279,7 +279,7 @@ agent = Agent(
 After (v3.0):
 ```python
 agent = Agent(
-    chat_generator=OpenAIChatGenerator(model="gpt-4o-mini"),
+    chat_generator=OpenAIChatGenerator(model="gpt-6-luna"),
     tools=[weather],
     tool_concurrency_limit=4,
     tool_streaming_callback_passthrough=True,
@@ -356,7 +356,7 @@ from haystack_integrations.components.connectors.langfuse import LangfuseConnect
 # Instantiating the connector enables tracing globally — no need to add it to a pipeline.
 LangfuseConnector("Standalone Agent example")
 
-agent = Agent(chat_generator=OpenAIChatGenerator(model="gpt-4o-mini"), tools=[...])
+agent = Agent(chat_generator=OpenAIChatGenerator(model="gpt-6-luna"), tools=[...])
 agent.run(messages=[ChatMessage.from_user("What's the weather in Berlin?")])
 ```
 

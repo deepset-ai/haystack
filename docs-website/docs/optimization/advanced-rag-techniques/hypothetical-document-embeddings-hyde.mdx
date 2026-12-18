@@ -52,7 +52,7 @@ os.environ["OPENAI_API_KEY"] = "YOUR_OPENAI_KEY"
 
 # Initializing standard Haystack components
 generator = OpenAIChatGenerator(
-    model="gpt-4o-mini",
+    model="gpt-6-luna",
     generation_kwargs={"n": 5, "temperature": 0.75, "max_tokens": 400},
 )
 prompt_builder = ChatPromptBuilder(
