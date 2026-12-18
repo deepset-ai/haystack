@@ -2,6 +2,18 @@
 
 A spec is one Markdown file that describes an agent, a workflow or an index before anyone builds it. It says in plain language what it has to do, and it records a few technical decisions such as the model.
 
+## Contents
+
+- What it is for
+- Example: a complete spec, and the folder with more
+- The three types
+- The header, and additional fields
+- The body: its sections, execution logic, and the entries for tools, data, and integrations
+- Technical decisions: models, and what belongs here
+- Rules
+- What is not in the file
+- Specs written from existing code: the labels `[source: ...]` and `[inferred]`
+
 ## What it is for
 
 - **A plan to approve.** A person describes what they want, or a coding agent reads existing code. Either way the result is a spec that the user reads and approves before anything is built.

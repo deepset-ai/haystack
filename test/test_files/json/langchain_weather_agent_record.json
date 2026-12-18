@@ -1,0 +1,201 @@
+{
+  "format": 1,
+  "side": "old",
+  "kind": "scripted",
+  "made_with": "langchain 1.5.3, langchain-core 1.9.2, langgraph 1.3.0",
+  "not_recorded": {},
+  "structured_output_tools": [],
+  "stand_ins": [
+    "get_weather"
+  ],
+  "watched": [],
+  "runs": [
+    {
+      "scenario": "E1",
+      "model_calls": [
+        {
+          "messages": [
+            {
+              "role": "system",
+              "text": "You are a weather assistant."
+            },
+            {
+              "role": "user",
+              "text": "What is the weather in Berlin?"
+            }
+          ],
+          "tools": [
+            {
+              "name": "get_weather",
+              "description": "Return the weather in a city.",
+              "parameters": {
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  },
+                  "days": {
+                    "default": 1,
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "city"
+                ],
+                "type": "object"
+              }
+            }
+          ],
+          "reply": {
+            "text": "",
+            "tool_calls": [
+              {
+                "id": "call_1_0",
+                "name": "get_weather",
+                "arguments": {
+                  "city": "Berlin",
+                  "days": 2
+                }
+              }
+            ]
+          }
+        },
+        {
+          "messages": [
+            {
+              "role": "system",
+              "text": "You are a weather assistant."
+            },
+            {
+              "role": "user",
+              "text": "What is the weather in Berlin?"
+            },
+            {
+              "role": "assistant",
+              "text": "",
+              "tool_calls": [
+                {
+                  "id": "call_1_0",
+                  "name": "get_weather",
+                  "arguments": {
+                    "city": "Berlin",
+                    "days": 2
+                  }
+                }
+              ]
+            },
+            {
+              "role": "tool",
+              "text": "Cloudy, 12 degrees",
+              "tool_call_id": "call_1_0",
+              "error": false
+            }
+          ],
+          "tools": [
+            {
+              "name": "get_weather",
+              "description": "Return the weather in a city.",
+              "parameters": {
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  },
+                  "days": {
+                    "default": 1,
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "city"
+                ],
+                "type": "object"
+              }
+            }
+          ],
+          "reply": {
+            "text": "It is cloudy in Berlin.",
+            "tool_calls": []
+          }
+        }
+      ],
+      "tool_calls": [
+        {
+          "turn": 1,
+          "name": "get_weather",
+          "arguments": {
+            "city": "Berlin",
+            "days": 2.0
+          },
+          "result": "Cloudy, 12 degrees"
+        }
+      ],
+      "exit": "finished",
+      "exit_detail": null,
+      "final_answer": "It is cloudy in Berlin."
+    },
+    {
+      "scenario": "failing-tool",
+      "model_calls": [
+        {
+          "messages": [
+            {
+              "role": "system",
+              "text": "You are a weather assistant."
+            },
+            {
+              "role": "user",
+              "text": "What is the weather in Atlantis?"
+            }
+          ],
+          "tools": [
+            {
+              "name": "get_weather",
+              "description": "Return the weather in a city.",
+              "parameters": {
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  },
+                  "days": {
+                    "default": 1,
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "city"
+                ],
+                "type": "object"
+              }
+            }
+          ],
+          "reply": {
+            "text": "",
+            "tool_calls": [
+              {
+                "id": "call_1_0",
+                "name": "get_weather",
+                "arguments": {
+                  "city": "Atlantis",
+                  "days": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "tool_calls": [
+        {
+          "turn": 1,
+          "name": "get_weather",
+          "arguments": {
+            "city": "Atlantis",
+            "days": 1.0
+          },
+          "error": "ValueError: The service is down."
+        }
+      ],
+      "exit": "error",
+      "exit_detail": "ValueError: The service is down.",
+      "final_answer": null
+    }
+  ]
+}

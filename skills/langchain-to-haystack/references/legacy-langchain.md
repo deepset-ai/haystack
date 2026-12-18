@@ -1,7 +1,7 @@
 # Old LangChain: chains, `AgentExecutor` and memory
 
 Use this when the code uses chains, `RetrievalQA`, an `AgentExecutor`, `initialize_agent` or a memory class. Most
-such code is on LangChain 0.x or imports from `langchain_classic`. Checked against Haystack 3.6 and LangChain 0.3.
+such code is on LangChain 0.x or imports from `langchain_classic`.
 
 ## Contents
 
@@ -81,7 +81,7 @@ A `ChatPromptTemplate` with a system and a human message becomes a list of `Chat
 
 ```python
 # before
-llm = ChatOpenAI(model="gpt-5.4-mini")
+llm = ChatOpenAI(model=MODEL_NAME)
 chain = LLMChain(llm=llm, prompt=PromptTemplate.from_template("Rewrite as a search query: {question}"))
 query = chain.invoke({"question": question})["text"]
 ```
@@ -93,7 +93,7 @@ from haystack.components.generators.chat import OpenAIChatGenerator
 from haystack.dataclasses import ChatMessage
 
 prompt_builder = ChatPromptBuilder(template=[ChatMessage.from_user("Rewrite as a search query: {{ question }}")])
-chat_generator = OpenAIChatGenerator(model="gpt-5.4-mini")
+chat_generator = OpenAIChatGenerator(model=MODEL_NAME)
 
 messages = prompt_builder.run(question=question)["prompt"]
 query = chat_generator.run(messages=messages)["replies"][0].text or ""
@@ -121,7 +121,7 @@ order of model calls becomes a `Pipeline`" in `graphs.md`.
 
 ```python
 # before
-llm = ChatOpenAI(model="gpt-5.4-mini")
+llm = ChatOpenAI(model=MODEL_NAME)
 qa = RetrievalQA.from_chain_type(llm=llm, chain_type="stuff", retriever=retriever, return_source_documents=True)
 result = qa.invoke({"query": question})
 answer, sources = result["result"], result["source_documents"]
@@ -149,7 +149,7 @@ Answer the question from the context.
 pipeline = Pipeline()
 pipeline.add_component("retriever", InMemoryBM25Retriever(document_store=store, top_k=2))
 pipeline.add_component("prompt_builder", ChatPromptBuilder(template=template))
-pipeline.add_component("llm", OpenAIChatGenerator(model="gpt-5.4-mini"))
+pipeline.add_component("llm", OpenAIChatGenerator(model=MODEL_NAME))
 pipeline.connect("retriever.documents", "prompt_builder.documents")
 pipeline.connect("prompt_builder.prompt", "llm.messages")
 
@@ -319,7 +319,7 @@ def ask(question: str) -> str:
 
 ## Trying an old chain without a model
 
-Use the `ScriptedModel` from "Trying the old agent without a model" in `concept-mapping.md`. A chain is mostly
+Use `recorder.model()` from "Trying the old agent without a model" in `concept-mapping.md`. A chain is mostly
 built when its module is imported, so put the scripted model in the place of the real one:
 
 | Old chain | Where its model sits |
@@ -328,8 +328,9 @@ built when its module is imported, so put the scripted model in the place of the
 | `RetrievalQA.from_chain_type(..., chain_type="stuff")` | `chain.combine_documents_chain.llm_chain.llm` |
 | `prompt \| llm \| parser` | it can't be changed. Build the chain again: `module.prompt \| scripted \| StrOutputParser()`, and put it in the place of the old one. |
 
-`model.seen` then has the messages of every model call. Compare them in step 5 with the messages that the new code
-sends.
+The record then has the messages of every model call, and `compare_runs.py` compares them in step 6 with the
+messages that the new code sends, see `behavior-check.md`. A chain has no tools, so there is nothing to wrap. An old
+agent reads a tool call in another form than a current one: see the table under "The old side" in that file.
 
 ## Tools from LangChain's library
 
