@@ -124,6 +124,20 @@ class TestRichConsoleUI:
         assert "\x1b[30;40m" not in rendered
         assert "\x1b[8m" not in rendered
 
+    def test_modify_params_keeps_non_ascii_readable(self):
+        output = StringIO()
+        ui = RichConsoleUI(console=Console(file=output, width=200))
+        params = {"cities": ["東京", "दिल्ली"], "guest": {"name": "Zoë"}}
+
+        # Pressing enter keeps the current value
+        with patch("builtins.input", return_value=""):
+            result = ui._modify_params(params)
+
+        assert result.new_tool_params == params
+        rendered = output.getvalue()
+        assert 'Modify \'cities\' (["東京", "दिल्ली"])' in rendered
+        assert 'Modify \'guest\' ({"name": "Zoë"})' in rendered
+
     def test_display_tool_info_strips_bidi_controls_from_tool_params(self, tool):
         output = StringIO()
         ui = RichConsoleUI(console=Console(file=output, force_terminal=True, width=200))
@@ -260,6 +274,26 @@ class TestSimpleConsoleUI:
 
         assert result.new_tool_params == params
         mock_input.assert_called_once_with("Modify 'path[8m' (current: x[2K[1Gnotes.txt): ")
+
+    def test_modify_params_keeps_non_ascii_readable(self):
+        ui = SimpleConsoleUI()
+        params = {"cities": ["東京", "दिल्ली"]}
+
+        with patch("builtins.input", return_value="") as mock_input:
+            result = ui._modify_params(params)
+
+        assert result.new_tool_params == params
+        mock_input.assert_called_once_with('Modify \'cities\' (current: ["東京", "दिल्ली"]): ')
+
+    @pytest.mark.parametrize("value", ["broken \ud83d emoji", ["broken \ud83d emoji"]])
+    def test_modify_params_strips_lone_surrogates(self, value):
+        ui = SimpleConsoleUI()
+
+        with patch("builtins.input", return_value="") as mock_input:
+            result = ui._modify_params({"text": value})
+
+        assert result.new_tool_params == {"text": value}
+        assert "broken  emoji" in mock_input.call_args.args[0]
 
     def test_display_tool_info_strips_bidi_controls_from_tool_params(self, tool, capsys):
         ui = SimpleConsoleUI()
