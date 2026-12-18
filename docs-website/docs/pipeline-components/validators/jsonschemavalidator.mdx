@@ -57,7 +57,7 @@ p = Pipeline()
 p.add_component(
     "llm",
     OpenAIChatGenerator(
-        model="gpt-4o-mini",
+        model="gpt-6-luna",
         generation_kwargs={"response_format": {"type": "json_object"}},
     ),
 )
@@ -90,7 +90,7 @@ result = p.run(
 print(result)
 # >> {'schema_validator': {'validated': [ChatMessage(_role=<ChatRole.ASSISTANT:
 # >> 'assistant'>, _content=[TextContent(text='\n{\n  "name": "John",\n  "age": 30\n}')],
-# >> _name=None, _meta={'model': 'gpt-4o-mini-2024-07-18', 'index': 0, 'finish_reason': 'stop',
+# >> _name=None, _meta={'model': 'gpt-6-luna', 'index': 0, 'finish_reason': 'stop',
 # >> 'usage': {'completion_tokens': 17, 'prompt_tokens': 20, 'total_tokens': 37,
 # >> 'completion_tokens_details': {'accepted_prediction_tokens': 0, 'audio_tokens': 0,
 # >> 'reasoning_tokens': 0, 'rejected_prediction_tokens': 0}, 'prompt_tokens_details':

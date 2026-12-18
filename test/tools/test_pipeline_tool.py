@@ -252,7 +252,7 @@ class TestPipelineTool:
 
         # Create an Agent with the tool
         agent = Agent(
-            chat_generator=OpenAIChatGenerator(model="gpt-4.1-mini"),
+            chat_generator=OpenAIChatGenerator(),
             system_prompt="For any questions about Nikola Tesla, always use the document_retriever.",
             tools=[retriever_tool],
         )
@@ -297,7 +297,7 @@ class TestPipelineTool:
 
         # Create an Agent with the tool
         agent = Agent(
-            chat_generator=OpenAIChatGenerator(model="gpt-4.1-mini"),
+            chat_generator=OpenAIChatGenerator(),
             system_prompt="For any questions about Nikola Tesla, always use the document_retriever.",
             tools=[retriever_tool],
         )

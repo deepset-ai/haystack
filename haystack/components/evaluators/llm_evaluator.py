@@ -19,6 +19,7 @@ from haystack.dataclasses.chat_message import ChatMessage
 from haystack.utils import deserialize_chatgenerator_inplace, deserialize_type, serialize_type
 from haystack.utils.async_utils import _execute_component_async, _gather_tasks_with_cancel
 from haystack.utils.misc import _parse_dict_from_json
+from haystack.utils.progress import _get_progress_bar_setting
 
 logger = logging.getLogger(__name__)
 
@@ -90,6 +91,7 @@ class LLMEvaluator:
             JSON with the expected keys. If False, it logs a warning and sets the result for that input to `None`.
         :param progress_bar:
             Whether to show a progress bar during the evaluation.
+            The `HAYSTACK_PROGRESS_BARS` environment variable can override this setting at run time.
         :param chat_generator:
             a ChatGenerator instance which represents the LLM.
             In order for the component to work, the LLM should be configured to return a JSON object. For example,
@@ -311,12 +313,13 @@ class LLMEvaluator:
             parsed_result = self._parse_reply(result["replies"][0].text or "")
             return parsed_result, result["replies"][0].meta or {}
 
+        hide_progress = not _get_progress_bar_setting(self.progress_bar)
         if self.max_workers == 1:
-            outcomes = [_evaluate(item) for item in tqdm(input_rows, disable=not self.progress_bar)]
+            outcomes = [_evaluate(item) for item in tqdm(input_rows, disable=hide_progress)]
         else:
             with ThreadPoolExecutor(max_workers=self.max_workers) as executor:
                 evaluations = executor.map(_evaluate, input_rows)
-                outcomes = list(tqdm(evaluations, total=len(input_rows), disable=not self.progress_bar))
+                outcomes = list(tqdm(evaluations, total=len(input_rows), disable=hide_progress))
 
         return self._collect_results(outcomes)
 
@@ -372,10 +375,11 @@ class LLMEvaluator:
             # the reply has no text, for example when the model refuses or the content is filtered
             return self._parse_reply(result["replies"][0].text or ""), result["replies"][0].meta or {}
 
+        hide_progress = not _get_progress_bar_setting(self.progress_bar)
         if self.max_workers == 1:
-            outcomes = [await _evaluate(item) for item in tqdm(input_rows, disable=not self.progress_bar)]
+            outcomes = [await _evaluate(item) for item in tqdm(input_rows, disable=hide_progress)]
         else:
-            with tqdm(total=len(input_rows), disable=not self.progress_bar) as progress:
+            with tqdm(total=len(input_rows), disable=hide_progress) as progress:
                 tasks = [asyncio.create_task(_evaluate(item)) for item in input_rows]
                 for task in tasks:
                     task.add_done_callback(lambda _: progress.update())

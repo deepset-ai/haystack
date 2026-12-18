@@ -122,6 +122,28 @@ def test_quote_spans_regex():
     matches5 = list(QUOTE_SPANS_RE.finditer(text5))
     assert len(matches5) == 0
 
+    # apostrophes in contractions and possessives are not quote marks
+    text6 = "I don't know. She said it's fine. The dogs' bowls are empty."
+    matches6 = list(QUOTE_SPANS_RE.finditer(text6))
+    assert len(matches6) == 0
+
+    # word characters include digits and accented letters
+    text7 = "In the 90's the café's menu was short. It wasn't."
+    matches7 = list(QUOTE_SPANS_RE.finditer(text7))
+    assert len(matches7) == 0
+
+    # an apostrophe inside a word does not close a quote
+    text8 = "She said 'Don't go. Stay here.' Then left."
+    matches8 = list(QUOTE_SPANS_RE.finditer(text8))
+    assert len(matches8) == 1
+    assert matches8[0].group() == "'Don't go. Stay here.'"
+
+    # a closing quote does not open a new span that would close on a later contraction
+    text9 = "'I like the dogs' bowls. They're big.' She left. It's late."
+    matches9 = list(QUOTE_SPANS_RE.finditer(text9))
+    assert len(matches9) == 1
+    assert matches9[0].group() == "'I like the dogs'"
+
 
 @pytest.mark.parametrize(
     "text",
@@ -189,6 +211,21 @@ def test_split_sentences_keeps_a_quote_with_trailing_punctuation_joined(text: st
     sentences = splitter.split_sentences(text)
 
     assert [sentence["sentence"] for sentence in sentences] == [text]
+
+
+def test_split_sentences_splits_across_contractions() -> None:
+    # contractions and possessives must not be treated as quote spans that join sentences
+    text = "I don't know. She said it's fine. We left early. It's late now. They didn't come."
+    splitter = SentenceSplitter(language="en")
+    sentences = splitter.split_sentences(text)
+
+    assert [sentence["sentence"].rstrip() for sentence in sentences] == [
+        "I don't know.",
+        "She said it's fine.",
+        "We left early.",
+        "It's late now.",
+        "They didn't come.",
+    ]
 
 
 @pytest.mark.parametrize("language", ["hi", "ml"])

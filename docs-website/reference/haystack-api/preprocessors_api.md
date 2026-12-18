@@ -17,6 +17,8 @@ for the optional ignoring of a specified number of rows and columns before perfo
 the cleaning operation. Additionally, it provides options to keep document IDs and
 control whether empty rows and columns should be removed.
 
+Nonempty strings such as `NA`, `NULL`, and `NaN` are preserved as text.
+
 #### __init__
 
 ```python
@@ -103,6 +105,8 @@ Initializes the CSVDocumentSplitter component.
 - `header=None`
 - `skip_blank_lines=False` to preserve blank lines
 - `dtype=object` to prevent type inference (e.g., converting numbers to floats).
+- `keep_default_na=False` and `na_values=[""]` so that only empty fields count as missing values,
+  while literal strings such as `N/A`, `NA`, or `NULL` are kept as cell content.
   See https://pandas.pydata.org/docs/reference/api/pandas.read_csv.html for more information.
   Customizing CSV parsing options may cause splitting errors or inaccurate position metadata.
   Validate the split content and metadata on representative inputs when customizing these options.
@@ -1011,9 +1015,8 @@ Initializes a RecursiveDocumentSplitter.
   Special-token strings are encoded as ordinary text. Token cuts never split a character, so a chunk only
   exceeds `split_length` when a single character, or the overlap plus one new character, does not fit. An
   overlap can contain fewer tokens than `split_overlap` when its start falls inside a character.
-- **separators** (<code>list\[str\] | None</code>) – An optional list of separator strings to use for splitting the text. The string
-  separators will be treated as regular expressions unless the separator is "sentence", in that case the
-  text will be split into sentences using a custom sentence tokenizer based on NLTK.
+- **separators** (<code>list\[str\] | None</code>) – A list of strings to try in order. Strings are matched literally, not as regular expressions.
+  For example, `"."` matches a period. The special value `"sentence"` uses an NLTK-based sentence tokenizer.
   See: haystack.components.preprocessors.sentence_tokenizer.SentenceSplitter.
   If no separators are provided, the default separators ["\\n\\n", "sentence", "\\n", " "] are used.
 - **sentence_splitter_params** (<code>dict\[str, Any\] | None</code>) – Optional parameters to pass to the sentence tokenizer.

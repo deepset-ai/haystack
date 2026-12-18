@@ -119,10 +119,6 @@ class OpenAIChatGenerator:
         "gpt-5.2",
         "gpt-5.2-pro",
         "gpt-5.1",
-        "gpt-5",
-        "gpt-5-pro",
-        "gpt-5-mini",
-        "gpt-5-nano",
         "gpt-4.1",
         "gpt-4.1-mini",
         "gpt-4o",
@@ -425,7 +421,7 @@ class OpenAIChatGenerator:
             completions = self._handle_stream_response(
                 # we cannot check isinstance(chat_completion, Stream) because some observability tools wrap Stream
                 # and return a different type. See https://github.com/deepset-ai/haystack/issues/9014.
-                chat_completion,  # type: ignore
+                chat_completion,
                 streaming_callback,
             )
 
@@ -508,7 +504,7 @@ class OpenAIChatGenerator:
             completions = await self._handle_async_stream_response(
                 # we cannot check isinstance(chat_completion, AsyncStream) because some observability tools wrap
                 # AsyncStream and return a different type. See https://github.com/deepset-ai/haystack/issues/9014.
-                chat_completion,  # type: ignore
+                chat_completion,
                 streaming_callback,
             )
 
@@ -553,10 +549,10 @@ class OpenAIChatGenerator:
         is_streaming = streaming_callback is not None
         if is_streaming:
             generation_kwargs.setdefault("stream_options", {"include_usage": True})
-        num_responses = generation_kwargs.pop("n", 1)
+        num_responses = generation_kwargs.pop("n", None)
 
-        if is_streaming and num_responses > 1:
-            raise ValueError("Cannot stream multiple responses, please set n=1.")
+        if is_streaming and num_responses is not None and num_responses > 1:
+            raise ValueError("Cannot stream multiple responses, please omit n or set n=1.")
         response_format = generation_kwargs.pop("response_format", None)
 
         # adapt ChatMessage(s) to the format expected by the OpenAI API
@@ -583,10 +579,14 @@ class OpenAIChatGenerator:
         base_args = {
             "model": self.model,
             "messages": openai_formatted_messages,
-            "n": num_responses,
             **openai_tools,
             **self._adapt_generation_kwargs(generation_kwargs=generation_kwargs),
         }
+
+        # The Chat Completions API defaults to a single completion. We send `n` only when explicitly provided,
+        # as newer OpenAI models reject this parameter.
+        if num_responses is not None:
+            base_args["n"] = num_responses
 
         if response_format and not is_streaming:
             # for structured outputs without streaming, we use openai's parse endpoint
