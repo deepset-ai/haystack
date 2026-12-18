@@ -80,7 +80,7 @@
 | haystack/components/generators/chat/llm.py                                 |       40 |        1 |     98% |       123 |
 | haystack/components/generators/chat/mock.py                                |      179 |        0 |    100% |           |
 | haystack/components/generators/chat/openai.py                              |      259 |        3 |     99% |487, 775, 877 |
-| haystack/components/generators/chat/openai\_responses.py                   |      454 |       25 |     94% |318, 443, 526, 543, 581, 606, 659-668, 758, 774-783, 799, 1023-1024, 1063, 1157, 1180, 1199 |
+| haystack/components/generators/chat/openai\_responses.py                   |      454 |       25 |     94% |318, 443, 523, 540, 575, 600, 653-662, 752, 768-777, 793, 1017-1018, 1057, 1151, 1174, 1193 |
 | haystack/components/generators/chat/types/\_\_init\_\_.py                  |        2 |        0 |    100% |           |
 | haystack/components/generators/chat/types/protocol.py                      |        4 |        0 |    100% |           |
 | haystack/components/generators/openai\_image\_generator.py                 |       82 |        0 |    100% |           |
