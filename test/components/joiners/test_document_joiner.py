@@ -33,6 +33,12 @@ class TestDocumentJoiner:
         with pytest.raises(ValueError, match="must not sum to zero"):
             DocumentJoiner(join_mode="merge", weights=[0.0, 0.0, 0.0])
 
+    def test_init_with_empty_weights_raises(self):
+        # An explicitly empty list cannot provide one weight per input, so it must not silently fall back
+        # to equal weighting (weights=None is the documented way to ask for that).
+        with pytest.raises(ValueError, match="must not be empty"):
+            DocumentJoiner(join_mode="merge", weights=[])
+
     @pytest.mark.parametrize("weights", [[1.0, -2.0], [-1.0, -1.0], [0.5, -0.1]])
     def test_init_with_negative_weights_raises(self, weights):
         # Regression: negative weights were normalized by their (possibly negative) sum, which flipped their sign
