@@ -1,0 +1,7 @@
+---
+fixes:
+  - |
+    ``DocumentJoiner`` now raises a clear ``ValueError`` when ``weights`` does not have one entry per input document
+    list in ``merge`` and ``reciprocal_rank_fusion`` mode. Previously the mismatch surfaced as a bare
+    ``ValueError: zip() argument 2 is longer than argument 1``, which named neither the component, the parameter,
+    nor the counts.
