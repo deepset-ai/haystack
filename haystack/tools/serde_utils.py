@@ -17,14 +17,14 @@ def serialize_tools_or_toolset(tools: "ToolsType | None") -> dict[str, Any] | li
     """
     Serialize tools or toolsets to dictionaries.
 
-    :param tools: A Toolset, a list of Tools and/or Toolsets, or None
+    :param tools: A Toolset, a list or tuple of Tools and/or Toolsets, or None
     :returns: Serialized representation preserving Tool/Toolset boundaries when provided
     """
     if tools is None:
         return None
     if isinstance(tools, Toolset):
         return tools.to_dict()
-    if isinstance(tools, list):
+    if isinstance(tools, (list, tuple)):
         serialized: list[dict[str, Any]] = []
         for item in tools:
             if isinstance(item, (Toolset, Tool)):

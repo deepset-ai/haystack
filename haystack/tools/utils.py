@@ -93,7 +93,7 @@ def flatten_tools_or_toolsets(tools: "ToolsType | None") -> list[Tool]:
     """
     Flatten tools from various formats into a list of Tool instances.
 
-    :param tools: Tools in list[Union[Tool, Toolset]], Toolset, or None format.
+    :param tools: Tools in a list or tuple of Tool and/or Toolset instances, a Toolset, or None.
     :returns: A flat list of Tool instances.
     """
     if tools is None:
@@ -102,7 +102,7 @@ def flatten_tools_or_toolsets(tools: "ToolsType | None") -> list[Tool]:
     if isinstance(tools, Toolset):
         return list(tools)
 
-    if isinstance(tools, list):
+    if isinstance(tools, (list, tuple)):
         flattened: list[Tool] = []
         for item in tools:
             if isinstance(item, Toolset):
