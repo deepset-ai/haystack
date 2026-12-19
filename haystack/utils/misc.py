@@ -57,6 +57,13 @@ def _make_metadata_value_hashable(value: Any, *, keep_bool_type: bool = False) -
                 for key, item in value.items()
             ),
         )
+    if isinstance(value, set):
+        return ("set", frozenset(_make_metadata_value_hashable(item, keep_bool_type=keep_bool_type) for item in value))
+    if isinstance(value, frozenset):
+        return (
+            "frozenset",
+            frozenset(_make_metadata_value_hashable(item, keep_bool_type=keep_bool_type) for item in value),
+        )
     if keep_bool_type and isinstance(value, bool):
         return ("bool", value)
     return value
