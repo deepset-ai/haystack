@@ -121,7 +121,7 @@ class DocumentRecallEvaluator:
                 if not isinstance(value, dict) or part not in value:
                     return None
                 value = value[part]
-            return _make_metadata_value_hashable(value)
+            return _make_metadata_value_hashable(value, keep_bool_type=True)
         msg = (
             f"Unsupported document_comparison_field: '{self.document_comparison_field}'. "
             "Use 'content', 'id', or 'meta.<key>'."

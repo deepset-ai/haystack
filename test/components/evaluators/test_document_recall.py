@@ -42,6 +42,19 @@ def test_container_metadata_comparison(mode: RecallMode, truth: Any, matching: A
     assert result == {"score": expected, "individual_scores": [expected]}
 
 
+@pytest.mark.parametrize(
+    "truth, retrieved, expected_score",
+    [(1, True, 0.0), (0, False, 0.0), ([1], [True], 0.0), ({"id": 1}, {"id": True}, 0.0), (1, 1.0, 1.0)],
+)
+def test_run_with_boolean_metadata_comparison(truth, retrieved, expected_score):
+    evaluator = DocumentRecallEvaluator(document_comparison_field="meta.value")
+    result = evaluator.run(
+        ground_truth_documents=[[Document(meta={"value": truth})]],
+        retrieved_documents=[[Document(meta={"value": retrieved})]],
+    )
+    assert result["score"] == expected_score
+
+
 def test_init_with_unknown_mode_string():
     with pytest.raises(ValueError):
         DocumentRecallEvaluator(mode="unknown_mode")
