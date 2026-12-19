@@ -1699,3 +1699,32 @@ def test_run_sentence_separator_char_unit_whitespace_after_last_sentence_does_no
     assert "".join(contents) == text
     assert [chunk.meta["split_id"] for chunk in chunks] == [0, 1, 2, 3]
     assert [chunk.meta["split_idx_start"] for chunk in chunks] == [0, 10, 16, 29]
+
+
+@pytest.mark.parametrize("line_break", ["\n", "\r\n"], ids=["lf", "crlf"])
+def test_run_line_break_separators_match_crlf_line_endings(line_break):
+    # "\n\n" should find the blank line between paragraphs whether the text uses LF or CRLF line endings
+    text = "First paragraph here.\n\nSecond paragraph.\nIt has two lines.".replace("\n", line_break)
+    splitter = RecursiveDocumentSplitter(
+        split_length=30, split_overlap=0, separators=["\n\n", "\n", " "], split_unit="char"
+    )
+
+    chunks = splitter.run([Document(content=text)])["documents"]
+
+    contents = [chunk.content for chunk in chunks]
+    expected = ["First paragraph here.\n\n", "Second paragraph.\n", "It has two lines."]
+    assert contents == [content.replace("\n", line_break) for content in expected]
+    assert "".join(contents) == text
+    assert [chunk.meta["split_idx_start"] for chunk in chunks] == [text.index(content) for content in contents]
+
+
+def test_run_crlf_separator_does_not_match_lf_line_breaks():
+    # only a "\n" in a separator gains a CRLF form; an explicit "\r\n\r\n" separator still needs the "\r"
+    text = "alpha beta\r\n\r\ngamma delta\n\nepsilon"
+    splitter = RecursiveDocumentSplitter(
+        split_length=14, split_overlap=0, separators=["\r\n\r\n", " "], split_unit="char"
+    )
+
+    chunks = splitter.run([Document(content=text)])["documents"]
+
+    assert [chunk.content for chunk in chunks] == ["alpha beta\r\n\r\n", "gamma ", "delta\n\nepsilon"]
