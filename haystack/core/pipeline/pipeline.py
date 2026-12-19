@@ -403,6 +403,8 @@ class Pipeline(PipelineBase):
             # also intermediate_outputs from the snapshot when resuming
             pipeline_outputs = _deserialize_value_with_schema(pipeline_snapshot.pipeline_state.pipeline_outputs)
 
+        self._validate_include_outputs_from(include_outputs_from)
+
         cached_topological_sort = None
         # We need to access a component's receivers multiple times during a pipeline run.
         # We store them here for easy access.
@@ -927,6 +929,8 @@ class Pipeline(PipelineBase):
 
         # Raise ValueError if input is malformed in some way
         self.validate_input(data)
+
+        self._validate_include_outputs_from(include_outputs_from)
 
         # We create a list of components in the pipeline sorted by name, so that the algorithm runs
         # deterministically and independent of insertion order into the pipeline.

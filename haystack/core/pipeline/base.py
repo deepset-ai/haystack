@@ -1144,6 +1144,17 @@ class PipelineBase:  # noqa: PLW1641
             parent_span=parent_span,
         )
 
+    def _validate_include_outputs_from(self, include_outputs_from: set[str]) -> None:
+        """
+        Logs a warning if `include_outputs_from` contains names that are not components in the Pipeline.
+        """
+        unknown = sorted(set(include_outputs_from) - set(self.graph.nodes))
+        if unknown:
+            logger.warning(
+                "Components {names} in `include_outputs_from` were not found in the pipeline and will be ignored.",
+                names=unknown,
+            )
+
     def validate_input(self, data: dict[str, Any]) -> None:
         """
         Validates pipeline input data.

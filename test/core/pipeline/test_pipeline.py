@@ -702,3 +702,50 @@ class TestPipeline:
         p.connect("producer.label", "receiver.texts")
 
         assert await p.run_async({}) == {"receiver": {"result": ["a"]}}
+
+
+class TestIncludeOutputsFromValidation:
+    @staticmethod
+    def _pipeline() -> Pipeline:
+        p = Pipeline()
+        p.add_component("producer_a", StringProducer("A"))
+        p.add_component("producer_b", StringProducer("B"))
+        return p
+
+    def test_run_warns_on_unknown_include_outputs_from(self, caplog):
+        p = self._pipeline()
+        with caplog.at_level(logging.WARNING):
+            result = p.run({}, include_outputs_from={"producer_c"})
+        assert (
+            "Components ['producer_c'] in `include_outputs_from` were not found in the pipeline and will be ignored."
+            in caplog.text
+        )
+        assert result == {"producer_a": {"text": "A"}, "producer_b": {"text": "B"}}
+
+    def test_run_warns_with_all_unknown_names_sorted(self, caplog):
+        p = self._pipeline()
+        with caplog.at_level(logging.WARNING):
+            p.run({}, include_outputs_from={"zeta", "alpha"})
+        assert "Components ['alpha', 'zeta'] in `include_outputs_from` were not found in the pipeline" in caplog.text
+
+    def test_run_does_not_warn_on_known_include_outputs_from(self, caplog):
+        p = self._pipeline()
+        with caplog.at_level(logging.WARNING):
+            result = p.run({}, include_outputs_from={"producer_a"})
+        assert "include_outputs_from" not in caplog.text
+        assert result["producer_a"] == {"text": "A"}
+
+    @pytest.mark.asyncio
+    async def test_run_async_warns_on_unknown_include_outputs_from(self, caplog):
+        p = self._pipeline()
+        with caplog.at_level(logging.WARNING):
+            await p.run_async({}, include_outputs_from={"producer_c"})
+        assert "Components ['producer_c'] in `include_outputs_from` were not found in the pipeline" in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_run_async_generator_warns_on_unknown_include_outputs_from(self, caplog):
+        p = self._pipeline()
+        with caplog.at_level(logging.WARNING):
+            async for _ in p.run_async_generator({}, include_outputs_from={"producer_c"}):
+                pass
+        assert "Components ['producer_c'] in `include_outputs_from` were not found in the pipeline" in caplog.text
