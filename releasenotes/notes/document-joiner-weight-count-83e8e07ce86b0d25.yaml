@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    When the number of weights differs from the number of input lists, ``DocumentJoiner``
+    now reports both counts in the ``ValueError`` for ``merge`` and ``reciprocal_rank_fusion``.
