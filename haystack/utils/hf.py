@@ -87,7 +87,13 @@ def convert_message_to_hf_format(message: ChatMessage) -> dict[str, Any]:
 
     if tool_call_results:
         result = tool_call_results[0]
-        hf_msg["content"] = result.result
+        if isinstance(result.result, str):
+            hf_msg["content"] = result.result
+        # Hugging Face expects tool results as a string, so text-only content blocks are joined in order
+        elif all(isinstance(part, TextContent) for part in result.result):
+            hf_msg["content"] = "".join(part.text for part in result.result)
+        else:
+            raise ValueError(f"Unsupported tool result: {result}. Hugging Face only supports text in tool results.")
         if tc_id := result.origin.id:
             hf_msg["tool_call_id"] = tc_id
         # HF does not provide a way to communicate errors in tool invocations, so we ignore the error field
