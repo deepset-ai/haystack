@@ -180,9 +180,20 @@ class DocumentJoiner:
             - `documents`: Merged list of Documents
 
         :raises ValueError:
-            If `top_k` is negative, or `merge_embeddings` encounters conflicting embeddings for the same document ID.
+            If `top_k` is negative, `merge` or `reciprocal_rank_fusion` receives a different number of weights
+            and document lists, or `merge_embeddings` encounters conflicting embeddings for the same document ID.
         """
         documents = list(documents)
+        if (
+            documents
+            and self.join_mode in (JoinMode.MERGE, JoinMode.RECIPROCAL_RANK_FUSION)
+            and self.weights is not None
+            and len(self.weights) != len(documents)
+        ):
+            raise ValueError(
+                f"DocumentJoiner requires one weight per input. The number of weights ({len(self.weights)}) "
+                f"does not match the number of document lists ({len(documents)})."
+            )
         output_documents = self.join_mode_function(documents)
 
         if self.sort_by_score:

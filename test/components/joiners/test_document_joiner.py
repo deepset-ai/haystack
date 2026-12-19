@@ -50,6 +50,23 @@ class TestDocumentJoiner:
         joiner = DocumentJoiner(join_mode="merge", weights=[0.0, 1.0])
         assert joiner.weights == [0.0, 1.0]
 
+    @pytest.mark.parametrize("join_mode", ["merge", "reciprocal_rank_fusion"])
+    @pytest.mark.parametrize("weights", [[1.0], [0.2, 0.3, 0.5]])
+    def test_run_rejects_mismatched_weight_count(self, join_mode, weights):
+        joiner = DocumentJoiner(join_mode=join_mode, weights=weights)
+        message = (
+            f"DocumentJoiner requires one weight per input. The number of weights ({len(weights)}) "
+            "does not match the number of document lists (2)."
+        )
+        with pytest.raises(ValueError, match=re.escape(message)):
+            joiner.run(documents=[[Document(content="a", score=1.0)], []])
+
+    @pytest.mark.parametrize("join_mode", ["concatenate", "merge_embeddings", "distribution_based_rank_fusion"])
+    def test_run_ignores_weight_count_in_unweighted_modes(self, join_mode):
+        joiner = DocumentJoiner(join_mode=join_mode, weights=[1.0])
+        doc = Document(content="a", score=1.0)
+        assert joiner.run(documents=[[doc], []]) == {"documents": [doc]}
+
     def test_init_with_top_k_none_is_valid(self):
         joiner = DocumentJoiner(top_k=None)
         assert joiner.top_k is None
