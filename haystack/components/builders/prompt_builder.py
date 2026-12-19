@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 from haystack import component, default_to_dict, logging
 from haystack.utils import Jinja2TimeExtension
-from haystack.utils.jinja2_extensions import _extract_template_variables_and_assignments
+from haystack.utils.jinja2_extensions import _extract_prompt_variables
 from haystack.utils.jinja2_sandbox import HaystackSandboxedEnvironment
 
 logger = logging.getLogger(__name__)
@@ -131,9 +131,9 @@ class PromptBuilder:
         },
     })
     ```
-    Note that `language_template` introduces variable `answer_language` which is not bound to any pipeline variable.
-    If not set otherwise, it will use its default value 'English'.
-    This example overwrites its value to 'German'.
+    The runtime template adds `answer_language`, which this example supplies through `template_variables`.
+    To let Jinja use 'English' when it is omitted, initialize the builder with
+    `required_variables=["documents", "query"]`.
     Use `template_variables` to overwrite pipeline variables (such as documents) as well.
 
     """
@@ -175,14 +175,7 @@ class PromptBuilder:
 
         self.template = self._env.from_string(template)
 
-        if not variables:
-            assigned_variables, template_variables = _extract_template_variables_and_assignments(
-                env=self._env, template=template
-            )
-            variables = list(template_variables - assigned_variables)
-
-        variables = variables or []
-        self.variables = variables
+        self.variables = variables or _extract_prompt_variables(env=self._env, template=template)
 
         if len(self.variables) > 0 and required_variables is None:
             logger.warning(
@@ -239,7 +232,7 @@ class PromptBuilder:
         kwargs = kwargs or {}
         template_variables = template_variables or {}
         template_variables_combined = {**kwargs, **template_variables}
-        self._validate_variables(set(template_variables_combined.keys()))
+        self._validate_variables(set(template_variables_combined), template=template)
 
         compiled_template = self.template
         if template is not None:
@@ -248,17 +241,22 @@ class PromptBuilder:
         result = compiled_template.render(template_variables_combined)
         return {"prompt": result}
 
-    def _validate_variables(self, provided_variables: set[str]) -> None:
+    def _validate_variables(self, provided_variables: set[str], *, template: str | None = None) -> None:
         """
         Checks if all the required template variables are provided.
 
         :param provided_variables:
             A set of provided template variables.
+        :param template:
+            The runtime template, if provided.
         :raises ValueError:
             If any of the required template variables is not provided.
         """
         if self.required_variables == "*":
-            required_variables = sorted(self.variables)
+            variables = self.variables
+            if template is not None and self._variables is None:
+                variables = _extract_prompt_variables(env=self._env, template=template, runtime=True)
+            required_variables = sorted(variables)
         else:
             required_variables = self.required_variables
         missing_variables = [var for var in required_variables if var not in provided_variables]

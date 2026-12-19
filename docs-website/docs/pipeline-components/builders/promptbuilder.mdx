@@ -32,7 +32,7 @@ The template that is provided to the `PromptBuilder` during initialization needs
 
 ### Variables
 
-The template variables found in the init template are used as input types for the component. By default, `required_variables` is set to `"*"`, so all variables in the template are required: if any of them is missing at runtime, the component raises an error and halts execution.
+The initial template defines the component's pipeline inputs. With the default `required_variables="*"` and no explicit `variables` list, the builder checks all variables in the template it renders. If you switch templates at runtime, pass any new variables through `template_variables`. A missing required variable stops rendering.
 
 Use `required_variables` and `variables` to specify the input types and required variables:
 
@@ -262,8 +262,8 @@ p.run(
 )
 ```
 
-Note that `language_template` introduces `answer_language` variable which is not bound to any pipeline variable. If not set otherwise, it would use its default value, "English". In this example, we overwrite its value to "German".
-The `template_variables` allows you to overwrite pipeline variables (such as documents) as well.
+The runtime template adds `answer_language`, which this example sets to `"German"` through `template_variables`. To let Jinja use `"English"` when you omit it, initialize the builder with `required_variables=["documents", "query"]`.
+You can also use `template_variables` to override pipeline inputs such as `documents`.
 
 ### In YAML
 

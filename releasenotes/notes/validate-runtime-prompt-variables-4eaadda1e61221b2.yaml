@@ -1,0 +1,12 @@
+---
+upgrade:
+  - |
+    With ``required_variables="*"`` and no explicit ``variables`` list, ``PromptBuilder`` and
+    ``ChatPromptBuilder`` now check the template passed to ``run()``. Missing variables introduced
+    by that template now raise ``ValueError`` before Jinja renders the prompt. Previously, missing
+    values could silently render as empty strings or use a fallback.
+
+    For example, omitting ``extra`` now raises even if the runtime template uses
+    ``{% if extra is defined %}`` or ``{{ extra | default('x') }}``. Pass new values through
+    ``template_variables`` or list only the required names, such as ``required_variables=["query"]``,
+    to keep ``extra`` optional.

@@ -57,7 +57,7 @@ result = builder.run(
 
 ### Variables
 
-The template variables found in the init template are used as input types for the component. By default, `required_variables` is set to `"*"`, so all variables in the template are required: if any of them is missing at runtime, the component raises an error and halts execution.
+The initial template defines the component's pipeline inputs. With the default `required_variables="*"` and no explicit `variables` list, the builder checks all variables in the template it renders. If you switch templates at runtime, pass any new variables through `template_variables`. A missing required variable stops rendering.
 
 Use `required_variables` and `variables` to specify the input types and required variables:
 
@@ -427,7 +427,11 @@ messages = [
 res = pipe.run(
     data={
         "prompt_builder": {
-            "template_variables": {"location": location, "day_count": "5"},
+            "template_variables": {
+                "location": location,
+                "language": language,
+                "day_count": "5",
+            },
             "template": messages,
         },
     },
