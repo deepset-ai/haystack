@@ -59,6 +59,27 @@ class TestDocumentJoiner:
         joiner = DocumentJoiner(top_k=top_k)
         assert joiner.top_k == top_k
 
+    @pytest.mark.parametrize("join_mode", [JoinMode.MERGE, JoinMode.RECIPROCAL_RANK_FUSION])
+    @pytest.mark.parametrize("weights", [[0.5], [0.2, 0.3, 0.5]])
+    def test_run_with_weights_not_matching_inputs_raises(self, join_mode: JoinMode, weights):
+        # Regression: the mismatch surfaced as a bare "zip() argument 2 is longer/shorter than argument 1",
+        # which named neither the component, the parameter, nor the counts.
+        joiner = DocumentJoiner(join_mode=join_mode, weights=weights)
+        documents = [[Document(id="a0", content="a", score=1.0)], [Document(id="b0", content="b", score=2.0)]]
+        expected = f"`weights` has {len(weights)} entries but 2 document lists were provided"
+        with pytest.raises(ValueError, match=re.escape(expected)):
+            joiner.run(documents=documents)
+
+    @pytest.mark.parametrize(
+        "join_mode", [JoinMode.CONCATENATE, JoinMode.MERGE_EMBEDDINGS, JoinMode.DISTRIBUTION_BASED_RANK_FUSION]
+    )
+    def test_run_with_weights_not_matching_inputs_is_ignored_by_modes_without_weights(self, join_mode: JoinMode):
+        # These modes document that they ignore `weights`, so a mismatched list must not start raising.
+        joiner = DocumentJoiner(join_mode=join_mode, weights=[0.5])
+        documents = [[Document(id="a0", content="a", score=1.0)], [Document(id="b0", content="b", score=2.0)]]
+        result = joiner.run(documents=documents)
+        assert {doc.id for doc in result["documents"]} == {"a0", "b0"}
+
     @pytest.mark.parametrize("top_k", [0, -1])
     def test_init_with_non_positive_top_k_raises(self, top_k):
         with pytest.raises(ValueError, match="top_k must be greater than 0"):
