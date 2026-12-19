@@ -5,14 +5,15 @@
 import logging
 import re
 from concurrent.futures import ThreadPoolExecutor
-from typing import Literal
+from typing import Any, Literal
 
 import pytest
 
 from haystack.components.agents import Agent
 from haystack.components.generators.chat import MockChatGenerator
-from haystack.components.joiners import BranchJoiner
+from haystack.components.joiners import BranchJoiner, DocumentJoiner
 from haystack.core.component import component
+from haystack.core.component.types import Variadic
 from haystack.core.errors import PipelineConnectError, PipelineRuntimeError
 from haystack.core.pipeline import Pipeline
 from haystack.dataclasses import ChatMessage, ChatRole, Document
@@ -155,6 +156,50 @@ def _pipeline_blocked_inside_loop() -> tuple[Pipeline, dict]:
     p.connect("router.token", "gate.token")
     p.connect("gate.value", "joiner.value")
     return p, {"joiner": {"value": 0}}
+
+
+@component
+class QueryRefiner:
+    """Lengthens the query until it is long enough, then retrieves a document for it."""
+
+    @component.output_types(query=str, documents=list[Document])
+    def run(self, query: str) -> dict[str, Any]:
+        if len(query) < 8:
+            return {"query": query + "+"}
+        return {"documents": [Document(content=f"refined:{query}")]}
+
+
+@component
+class KeywordRetriever:
+    @component.output_types(documents=list[Document])
+    def run(self, query: str) -> dict[str, list[Document]]:
+        return {"documents": [Document(content=f"keyword:{query}")]}
+
+
+def _pipeline_with_loop_exit_into_joiner() -> tuple[Pipeline, dict, list[list[str]]]:
+    joiner_calls: list[list[str]] = []
+
+    @component
+    class RecordingJoiner:
+        def __init__(self) -> None:
+            self.joiner = DocumentJoiner()
+
+        @component.output_types(documents=list[Document])
+        def run(self, documents: Variadic[list[Document]]) -> dict[str, list[Document]]:
+            documents = list(documents)
+            joiner_calls.append(sorted(doc.content or "" for docs in documents for doc in docs))
+            return self.joiner.run(documents=documents)
+
+    p = Pipeline()
+    p.add_component("retriever", KeywordRetriever())
+    p.add_component("loop_entry", BranchJoiner(str))
+    p.add_component("refiner", QueryRefiner())
+    p.add_component("joiner", RecordingJoiner())
+    p.connect("loop_entry.value", "refiner.query")
+    p.connect("refiner.query", "loop_entry.value")
+    p.connect("retriever.documents", "joiner.documents")
+    p.connect("refiner.documents", "joiner.documents")
+    return p, {"retriever": {"query": "paris"}, "loop_entry": {"value": "paris"}}, joiner_calls
 
 
 @component
@@ -702,3 +747,20 @@ class TestPipeline:
         p.connect("producer.label", "receiver.texts")
 
         assert await p.run_async({}) == {"receiver": {"result": ["a"]}}
+
+    def test_run_waits_for_loop_to_exit_before_running_joiner(self):
+        p, data, joiner_calls = _pipeline_with_loop_exit_into_joiner()
+
+        result = p.run(data)
+
+        assert joiner_calls == [["keyword:paris", "refined:paris+++"]]
+        assert sorted(doc.content for doc in result["joiner"]["documents"]) == ["keyword:paris", "refined:paris+++"]
+
+    @pytest.mark.asyncio
+    async def test_run_async_waits_for_loop_to_exit_before_running_joiner(self):
+        p, data, joiner_calls = _pipeline_with_loop_exit_into_joiner()
+
+        result = await p.run_async(data)
+
+        assert joiner_calls == [["keyword:paris", "refined:paris+++"]]
+        assert sorted(doc.content for doc in result["joiner"]["documents"]) == ["keyword:paris", "refined:paris+++"]
