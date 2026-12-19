@@ -40,36 +40,41 @@ To compute the metric at a cutoff (Recall@k), set the optional `top_k` parameter
 
 ### On its own
 
-Below is an example where we use a `DocumentRecallEvaluator` component to evaluate documents retrieved for two queries. For the first query, there is one ground truth document and one retrieved document. For the second query, there are two ground truth documents and three retrieved documents.
+The same ranked results can give different scores in the two recall modes. In the second query below, one of two relevant documents appears in the top two results. The other relevant document is at rank three.
 
 ```python
 from haystack import Document
 from haystack.components.evaluators import DocumentRecallEvaluator
 
-evaluator = DocumentRecallEvaluator()
-result = evaluator.run(
-    ground_truth_documents=[
-        [Document(content="France")],
-        [Document(content="9th century"), Document(content="9th")],
+ground_truth_documents = [
+    [Document(content="France")],
+    [Document(content="9th century"), Document(content="9th")],
+]
+retrieved_documents = [
+    [Document(content="France")],
+    [
+        Document(content="9th century"),
+        Document(content="10th century"),
+        Document(content="9th"),
     ],
-    retrieved_documents=[
-        [Document(content="France")],
-        [
-            Document(content="9th century"),
-            Document(content="10th century"),
-            Document(content="9th"),
-        ],
-    ],
-)
-print(result["individual_scores"])
-# [1.0, 1.0]
-print(result["score"])
-# 1.0
+]
+
+for mode in ("single_hit", "multi_hit"):
+    evaluator = DocumentRecallEvaluator(mode=mode, top_k=2)
+    result = evaluator.run(
+        ground_truth_documents=ground_truth_documents,
+        retrieved_documents=retrieved_documents,
+    )
+    print(mode, result["individual_scores"], result["score"])
+# single_hit [1.0, 1.0] 1.0
+# multi_hit [1.0, 0.5] 0.75
 ```
+
+With `top_k=None`, `multi_hit` returns 1.0 for both queries because both relevant documents for the second query are included.
 
 ### In a pipeline
 
-Below is an example where we use a `DocumentRecallEvaluator` and a `DocumentMRREvaluator` in a pipeline to evaluate two answers and compare them to ground truth answers. Running a pipeline instead of the individual components simplifies calculating more than one metric.
+Below is an example where we use a `DocumentRecallEvaluator` and a `DocumentMRREvaluator` in a pipeline to score the retrieved documents for two queries against their ground truth documents. Running a pipeline instead of the individual components simplifies calculating more than one metric.
 
 ```python
 from haystack import Document, Pipeline
