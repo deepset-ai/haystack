@@ -2,6 +2,8 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+from typing import Any
+
 import pytest
 
 from haystack.components.agents.state import State, replace_values
@@ -9,6 +11,7 @@ from haystack.components.agents.utils import (
     _accumulate_usage,
     _context_tokens_from_usage,
     _record_context_tokens,
+    _record_llm_usage,
     _render_prompt_messages,
     _select_tools_by_name,
     _template_for_role,
@@ -303,6 +306,47 @@ class TestRecordContextTokens:
         _record_context_tokens(state=state, llm_messages=[ChatMessage.from_assistant("no usage here")])
         _record_context_tokens(state=state, llm_messages=[ChatMessage.from_assistant("empty", meta={"usage": {}})])
         assert state.get("context_tokens") == 0
+
+
+class TestRecordLlmUsage:
+    def _state(self) -> State:
+        state = State(schema={"token_usage": {"type": dict[str, Any], "handler": replace_values}})
+        state.set("token_usage", {})
+        return state
+
+    def test_total_keeps_counting_across_usage_conventions(self):
+        state = self._state()
+        _record_llm_usage(
+            state=state,
+            llm_messages=[
+                ChatMessage.from_assistant(
+                    "a", meta={"usage": {"input_tokens": 3, "output_tokens": 1, "total_tokens": 4}}
+                )
+            ],
+        )
+        _record_llm_usage(
+            state=state,
+            llm_messages=[
+                ChatMessage.from_assistant("b", meta={"usage": {"prompt_tokens": 5, "completion_tokens": 2}})
+            ],
+        )
+        assert state.get("token_usage") == {
+            "input_tokens": 3,
+            "output_tokens": 1,
+            "prompt_tokens": 5,
+            "completion_tokens": 2,
+            "total_tokens": 11,
+        }
+
+    def test_keeps_a_reported_total_and_leaves_the_message_unchanged(self):
+        state = self._state()
+        usage = {"prompt_tokens": 5, "completion_tokens": 2, "total_tokens": 300}
+        message = ChatMessage.from_assistant("a", meta={"usage": usage})
+        _record_llm_usage(state=state, llm_messages=[message])
+        assert state.get("token_usage")["total_tokens"] == 300
+        no_total = ChatMessage.from_assistant("b", meta={"usage": {"prompt_tokens": 5, "completion_tokens": 2}})
+        _record_llm_usage(state=state, llm_messages=[no_total])
+        assert "total_tokens" not in no_total.meta["usage"]
 
 
 class TestPrompts:
