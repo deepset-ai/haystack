@@ -59,6 +59,14 @@ def convert_message_to_hf_format(message: ChatMessage) -> dict[str, Any]:
     (which follows the OpenAI-compatible chat completion format) does not support reasoning
     in input messages. Reasoning is captured from model outputs for transparency but is not
     sent back to the API in multi-turn conversations.
+
+    Tool results made of `TextContent` blocks are joined into a single string, because Hugging Face expects
+    tool results as a string.
+
+    :param message: The message to convert.
+    :returns: The message in the format expected by Hugging Face.
+    :raises ValueError: If the message has no content and is not from the assistant, if a message with a
+        `ToolCallResult` contains other content, or if a tool result contains non-text content.
     """
     text_contents = message.texts
     tool_calls = message.tool_calls
