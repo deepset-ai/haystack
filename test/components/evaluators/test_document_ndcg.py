@@ -44,6 +44,19 @@ def test_container_metadata_comparison(truth: Any, matching: Any, different: Any
     assert result["individual_scores"] == pytest.approx([expected])
 
 
+@pytest.mark.parametrize(
+    "truth, retrieved, expected_score",
+    [(1, True, 0.0), (0, False, 0.0), ([1], [True], 0.0), ({"id": 1}, {"id": True}, 0.0), (1, 1.0, 1.0)],
+)
+def test_run_with_boolean_metadata_comparison(truth, retrieved, expected_score):
+    evaluator = DocumentNDCGEvaluator(document_comparison_field="meta.value")
+    result = evaluator.run(
+        ground_truth_documents=[[Document(meta={"value": truth})]],
+        retrieved_documents=[[Document(meta={"value": retrieved})]],
+    )
+    assert result["score"] == expected_score
+
+
 def test_run_with_scores():
     evaluator = DocumentNDCGEvaluator()
     result = evaluator.run(
