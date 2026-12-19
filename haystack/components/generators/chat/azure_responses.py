@@ -98,8 +98,8 @@ class AzureOpenAIResponsesChatGenerator(OpenAIResponsesChatGenerator):
         streaming_callback: StreamingCallbackT | None = None,
         organization: str | None = None,
         generation_kwargs: dict[str, Any] | None = None,
-        timeout: float | None = None,
-        max_retries: int | None = None,
+        timeout: float | None = 30.0,
+        max_retries: int | None = 5,
         tools: ToolsType | list[dict] | None = None,
         tools_strict: bool = False,
         http_client_kwargs: dict[str, Any] | None = None,
@@ -120,12 +120,12 @@ class AzureOpenAIResponsesChatGenerator(OpenAIResponsesChatGenerator):
         :param streaming_callback: A callback function called when a new token is received from the stream.
             It accepts [StreamingChunk](https://docs.haystack.deepset.ai/docs/data-classes#streamingchunk)
             as an argument.
-        :param timeout: Timeout for OpenAI client calls. If not set, it defaults to either the
-            `OPENAI_TIMEOUT` environment variable, or 30 seconds.
-            Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
-        :param max_retries: Maximum number of retries to contact OpenAI after an internal error.
-            If not set, it defaults to either the `OPENAI_MAX_RETRIES` environment variable, or set to 5.
-            Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
+        :param timeout:
+            Timeout for Azure OpenAI client calls, in seconds.
+            Defaults to 30, including when set to `None`.
+        :param max_retries:
+            Maximum number of retries for failed Azure OpenAI client calls.
+            Defaults to 5, including when set to `None`.
         :param generation_kwargs: Other parameters to use for the model. These parameters are sent
            directly to the OpenAI endpoint.
            See OpenAI [documentation](https://platform.openai.com/docs/api-reference/responses) for

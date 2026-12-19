@@ -11,7 +11,6 @@ from haystack import component, default_from_dict, default_to_dict
 from haystack.components.embedders import OpenAITextEmbedder
 from haystack.utils import Secret, deserialize_callable, serialize_callable
 from haystack.utils.http_client import init_http_client
-from haystack.utils.misc import _warn_if_using_openai_env_vars
 
 
 @component
@@ -44,8 +43,8 @@ class AzureOpenAITextEmbedder(OpenAITextEmbedder):
         api_key: Secret | None = Secret.from_env_var("AZURE_OPENAI_API_KEY", strict=False),
         azure_ad_token: Secret | None = Secret.from_env_var("AZURE_OPENAI_AD_TOKEN", strict=False),
         organization: str | None = None,
-        timeout: float | None = None,
-        max_retries: int | None = None,
+        timeout: float | None = 30.0,
+        max_retries: int | None = 5,
         prefix: str = "",
         suffix: str = "",
         *,
@@ -79,13 +78,12 @@ class AzureOpenAITextEmbedder(OpenAITextEmbedder):
             Your organization ID. See OpenAI's
             [Setting Up Your Organization](https://platform.openai.com/docs/guides/production-best-practices/setting-up-your-organization)
             for more information.
-        :param timeout: The timeout for `AzureOpenAI` client calls, in seconds.
-            If not set, defaults to either the
-            `OPENAI_TIMEOUT` environment variable, or 30 seconds.
-            Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
-        :param max_retries: Maximum number of retries to contact AzureOpenAI after an internal error.
-            If not set, defaults to either the `OPENAI_MAX_RETRIES` environment variable, or to 5 retries.
-            Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
+        :param timeout:
+            Timeout for Azure OpenAI client calls, in seconds.
+            Defaults to 30, including when set to `None`.
+        :param max_retries:
+            Maximum number of retries for failed Azure OpenAI client calls.
+            Defaults to 5, including when set to `None`.
         :param prefix:
             A string to add at the beginning of each text.
         :param suffix:
@@ -132,11 +130,8 @@ class AzureOpenAITextEmbedder(OpenAITextEmbedder):
         self.async_client: AsyncAzureOpenAI | None = None
 
     def _client_kwargs(self) -> dict[str, Any]:
-        timeout = self.timeout if self.timeout is not None else float(os.environ.get("OPENAI_TIMEOUT", "30.0"))
-        max_retries = (
-            self.max_retries if self.max_retries is not None else int(os.environ.get("OPENAI_MAX_RETRIES", "5"))
-        )
-        _warn_if_using_openai_env_vars(timeout=self.timeout, max_retries=self.max_retries)
+        timeout = self.timeout if self.timeout is not None else 30.0
+        max_retries = self.max_retries if self.max_retries is not None else 5
         return {
             "api_version": self.api_version,
             "azure_endpoint": self.azure_endpoint,

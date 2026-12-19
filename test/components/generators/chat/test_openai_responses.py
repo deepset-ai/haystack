@@ -122,18 +122,16 @@ class TestInitialization:
         assert component.model == "gpt-5.6-terra"
         assert component.streaming_callback is None
         assert not component.generation_kwargs
-        assert component.timeout is None
-        assert component.max_retries is None
+        assert component.timeout == 30.0
+        assert component.max_retries == 5
         assert component.tools is None
         assert not component.tools_strict
         assert component.http_client_kwargs is None
 
-    def test_init_with_parameters(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_init_with_parameters(self) -> None:
 
         tool = Tool(name="name", description="description", parameters={"x": {"type": "string"}}, function=lambda x: x)
 
-        monkeypatch.setenv("OPENAI_TIMEOUT", "100")
-        monkeypatch.setenv("OPENAI_MAX_RETRIES", "10")
         component = OpenAIResponsesChatGenerator(
             api_key=Secret.from_token("test-api-key"),
             model="gpt-4o-mini",
@@ -157,26 +155,6 @@ class TestInitialization:
         assert component.tools == [tool]
         assert component.tools_strict
         assert component.http_client_kwargs == {"proxy": "http://example.com:8080", "verify": False}
-
-    def test_init_with_parameters_and_env_vars(self, monkeypatch: pytest.MonkeyPatch) -> None:
-
-        monkeypatch.setenv("OPENAI_TIMEOUT", "100")
-        monkeypatch.setenv("OPENAI_MAX_RETRIES", "10")
-        component = OpenAIResponsesChatGenerator(
-            api_key=Secret.from_token("test-api-key"),
-            model="gpt-4o-mini",
-            streaming_callback=print_streaming_chunk,
-            api_base_url="test-base-url",
-            generation_kwargs={"max_tokens": 10, "some_test_param": "test-params"},
-        )
-        assert component.client is None
-        assert component.async_client is None
-        assert component.api_key == Secret.from_token("test-api-key")
-        assert component.model == "gpt-4o-mini"
-        assert component.streaming_callback is print_streaming_chunk
-        assert component.generation_kwargs == {"max_tokens": 10, "some_test_param": "test-params"}
-        assert component.timeout is None
-        assert component.max_retries is None
 
     def test_init_with_toolset(self, tools: list[Tool], monkeypatch: pytest.MonkeyPatch) -> None:
         """Test that the OpenAIChatGenerator can be initialized with a Toolset."""
@@ -203,8 +181,8 @@ class TestSerDe:
                 "generation_kwargs": {},
                 "tools": None,
                 "tools_strict": False,
-                "max_retries": None,
-                "timeout": None,
+                "max_retries": 5,
+                "timeout": 30.0,
                 "http_client_kwargs": None,
                 "include_rate_limit_headers": False,
             },
@@ -419,19 +397,6 @@ class TestComponentLifecycle:
         assert generator.client is not None
 
         assert generator.client.timeout == 40.0
-
-    def test_warm_up_uses_timeout_and_max_retries_from_env_vars(self, monkeypatch: pytest.MonkeyPatch) -> None:
-
-        monkeypatch.setenv("OPENAI_TIMEOUT", "100")
-        monkeypatch.setenv("OPENAI_MAX_RETRIES", "10")
-        generator = OpenAIResponsesChatGenerator(api_key=Secret.from_token("fake-api-key"))
-        generator.warm_up()
-        assert generator.client is not None
-
-        assert generator.client.max_retries == 10
-        assert generator.client is not None
-
-        assert generator.client.timeout == 100.0
 
     def test_key_resolved_at_warm_up_not_init(self, monkeypatch: pytest.MonkeyPatch) -> None:
 
