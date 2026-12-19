@@ -785,6 +785,26 @@ class TestSplittingNLTKSentenceSplitter:
         documents = splitter.run(documents=[Document(content=text)])["documents"]
         assert [doc.content for doc in documents] == [first_chunk, expected_second_chunk]
 
+    @pytest.mark.parametrize("split_overlap", [0, 2])
+    def test_sentence_aware_word_split_merges_short_tail(self, split_overlap: int) -> None:
+        first_chunk = "Read the field guide.\f"
+        second_chunk = "Cross the narrow bridge. Rain falls. Roads flood."
+        source = Document(content=first_chunk + second_chunk)
+        splitter = DocumentSplitter(
+            split_by="word",
+            split_length=6,
+            split_overlap=split_overlap,
+            split_threshold=5,
+            respect_sentence_boundary=True,
+        )
+
+        documents = splitter.run(documents=[source])["documents"]
+
+        assert [doc.content for doc in documents] == [first_chunk, second_chunk]
+        assert [doc.meta["split_id"] for doc in documents] == [0, 1]
+        assert [doc.meta["split_idx_start"] for doc in documents] == [0, len(first_chunk)]
+        assert [doc.meta["page_number"] for doc in documents] == [1, 2]
+
     def test_run_split_by_sentence_1(self) -> None:
         document_splitter = DocumentSplitter(
             split_by="sentence",
