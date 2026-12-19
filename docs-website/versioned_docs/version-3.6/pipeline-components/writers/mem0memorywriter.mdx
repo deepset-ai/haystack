@@ -90,7 +90,7 @@ pipeline = Pipeline()
 pipeline.add_component(
     "agent",
     Agent(
-        chat_generator=OpenAIChatGenerator(model="gpt-4o-mini"),
+        chat_generator=OpenAIChatGenerator(model="gpt-6-luna"),
         system_prompt=(
             "Answer the user and preserve durable user facts or preferences for future conversations."
         ),

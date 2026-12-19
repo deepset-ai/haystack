@@ -105,6 +105,8 @@ Initializes the CSVDocumentSplitter component.
 - `header=None`
 - `skip_blank_lines=False` to preserve blank lines
 - `dtype=object` to prevent type inference (e.g., converting numbers to floats).
+- `keep_default_na=False` and `na_values=[""]` so that only empty fields count as missing values,
+  while literal strings such as `N/A`, `NA`, or `NULL` are kept as cell content.
   See https://pandas.pydata.org/docs/reference/api/pandas.read_csv.html for more information.
   Customizing CSV parsing options may cause splitting errors or inaccurate position metadata.
   Validate the split content and metadata on representative inputs when customizing these options.

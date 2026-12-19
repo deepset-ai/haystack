@@ -284,7 +284,7 @@ retriever = InMemoryBM25Retriever(document_store=document_store)
 prompt_builder = ChatPromptBuilder(template=prompt_template, required_variables="*")
 llm = OpenAIChatGenerator(
     api_key=Secret.from_env_var("OPENAI_API_KEY"),
-    model="gpt-4o-mini",
+    model="gpt-6-luna",
 )
 
 # Create the pipeline and add the components to it. The order doesn't matter.
