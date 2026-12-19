@@ -69,6 +69,7 @@ class TestPyPDFToDocument:
                 "layout_mode_font_height_weight": 1.0,
                 "store_full_path": False,
                 "link_format": "none",
+                "extract_metadata": False,
             },
         }
 
@@ -314,3 +315,35 @@ class TestPyPDFToDocument:
             "structure, allowing structure to emerge according to the\nneeds of the users.[1]\n\n"
         )
         assert docs["documents"][2].content == expected
+
+    def test_run_without_extract_metadata_by_default(self, test_files_path, pypdf_component):
+        output = pypdf_component.run(sources=[test_files_path / "pdf" / "sample_pdf_1.pdf"])
+        assert not any(key.startswith("pdf_") for key in output["documents"][0].meta)
+
+    def test_run_with_extract_metadata(self, test_files_path):
+        converter = PyPDFToDocument(extract_metadata=True)
+        output = converter.run(sources=[test_files_path / "pdf" / "sample_pdf_1.pdf"])
+
+        meta = output["documents"][0].meta
+        assert meta["pdf_title"] == "sample_pdf"
+        assert meta["pdf_created"] == "2020-06-02T12:27:28+00:00"
+        assert meta["pdf_modified"] == "2020-06-02T12:27:28+00:00"
+
+    def test_run_with_extract_metadata_prefers_run_meta(self, test_files_path):
+        converter = PyPDFToDocument(extract_metadata=True)
+        output = converter.run(sources=[test_files_path / "pdf" / "sample_pdf_1.pdf"], meta={"pdf_title": "custom"})
+        assert output["documents"][0].meta["pdf_title"] == "custom"
+
+    def test_extract_metadata_skips_a_malformed_date(self):
+        class MalformedInfo:
+            title = "A title"
+
+            @property
+            def creation_date(self):
+                raise ValueError("bad date")
+
+        reader = Mock()
+        reader.metadata = MalformedInfo()
+        metadata = PyPDFToDocument(extract_metadata=True)._extract_pdf_metadata(reader)
+
+        assert metadata == {"pdf_title": "A title"}

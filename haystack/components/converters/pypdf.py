@@ -84,6 +84,7 @@ class PyPDFToDocument:
         layout_mode_font_height_weight: float = 1.0,
         store_full_path: bool = False,
         link_format: str | LinkFormat = LinkFormat.NONE,
+        extract_metadata: bool = False,
     ) -> None:
         """
         Create an PyPDFToDocument component.
@@ -120,6 +121,11 @@ class PyPDFToDocument:
             `LinkFormat.MARKDOWN` or `"markdown"` to get `[address](address)`,
             `LinkFormat.PLAIN` or `"plain"` to get `address (address)`,
             `LinkFormat.NONE` or `"none"` to get text without links.
+        :param extract_metadata:
+            If True, add the PDF document information to `Document.meta` under `pdf_title`, `pdf_author`,
+            `pdf_subject`, `pdf_keywords`, `pdf_creator`, `pdf_producer`, `pdf_created` and `pdf_modified`.
+            Dates become ISO 8601 strings. For these keys, values passed to `run(meta=...)` take precedence over
+            `ByteStream.meta`, and both take precedence over values read from the PDF.
         """
         pypdf_import.check()
 
@@ -135,6 +141,7 @@ class PyPDFToDocument:
         self.layout_mode_strip_rotated = layout_mode_strip_rotated
         self.layout_mode_font_height_weight = layout_mode_font_height_weight
         self.link_format = LinkFormat.from_str(link_format) if isinstance(link_format, str) else link_format
+        self.extract_metadata = extract_metadata
 
     def to_dict(self) -> dict[str, Any]:
         """
@@ -154,6 +161,7 @@ class PyPDFToDocument:
             layout_mode_font_height_weight=self.layout_mode_font_height_weight,
             store_full_path=self.store_full_path,
             link_format=str(self.link_format),
+            extract_metadata=self.extract_metadata,
         )
 
     @classmethod
@@ -170,6 +178,49 @@ class PyPDFToDocument:
         if "link_format" in data.get("init_parameters", {}):
             data["init_parameters"]["link_format"] = LinkFormat.from_str(data["init_parameters"]["link_format"])
         return default_from_dict(cls, data)
+
+    def _extract_pdf_metadata(self, reader: "PdfReader") -> dict[str, Any]:
+        """
+        Reads the document information of a PDF for `Document.meta`.
+
+        Fields that are missing, blank or not parseable (for example a malformed date) are skipped, so a
+        single bad entry never fails the conversion.
+
+        :param reader:
+            The PDF reader whose document information is read.
+
+        :returns:
+            The metadata values found, keyed with a `pdf_` prefix.
+        """
+        info = reader.metadata
+        if info is None:
+            return {}
+
+        fields = (
+            ("title", "pdf_title"),
+            ("author", "pdf_author"),
+            ("subject", "pdf_subject"),
+            ("keywords", "pdf_keywords"),
+            ("creator", "pdf_creator"),
+            ("producer", "pdf_producer"),
+            ("creation_date", "pdf_created"),
+            ("modification_date", "pdf_modified"),
+        )
+        metadata: dict[str, Any] = {}
+        for attribute, key in fields:
+            try:
+                value = getattr(info, attribute, None)
+            except Exception:
+                logger.debug("Could not read the PDF metadata field {field}; skipping it.", field=attribute)
+                continue
+            if value is None:
+                continue
+            if hasattr(value, "isoformat"):
+                value = value.isoformat()
+            if isinstance(value, str) and not value.strip():
+                continue
+            metadata[key] = value
+        return metadata
 
     def _extract_links(self, page: Any, page_number: int) -> list[str]:
         """
@@ -276,7 +327,8 @@ class PyPDFToDocument:
                     source=source,
                 )
 
-            merged_metadata = {**bytestream.meta, **metadata}
+            pdf_metadata = self._extract_pdf_metadata(pdf_reader) if self.extract_metadata else {}
+            merged_metadata = {**pdf_metadata, **bytestream.meta, **metadata}
 
             if not self.store_full_path and (file_path := bytestream.meta.get("file_path")):
                 merged_metadata["file_path"] = os.path.basename(file_path)
