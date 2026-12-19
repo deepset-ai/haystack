@@ -16,6 +16,7 @@ from haystack.hooks.tool_result_offloading.utils import (
     _content_block_payload,
     _offloadable_content_blocks,
     _offloaded_message,
+    _sanitize_key_segment,
 )
 from haystack.utils.deserialization import deserialize_component_inplace
 
@@ -264,11 +265,13 @@ class ToolResultOffloadHook:
         # The step count restarts on every run and some providers omit or repeat call ids, so a random suffix keeps
         # a later run from overwriting results an earlier run's pointers still reference.
         step = state.data.get("step_count", 0)
+        safe_tool_name = _sanitize_key_segment(tool_name, fallback="tool")
+        safe_call_id = _sanitize_key_segment(result.origin.id or "", fallback=f"call{index}")
         offloaded = _offloaded_message(
             message=message,
             content_blocks=content_blocks,
             store=store,
-            key_prefix=f"{step}_{tool_name}_{result.origin.id or f'call{index}'}_{uuid4().hex}",
+            key_prefix=f"{step}_{safe_tool_name}_{safe_call_id}_{uuid4().hex}",
             preview_chars=self.preview_chars,
         )
         # A failed store write leaves the result in context.
