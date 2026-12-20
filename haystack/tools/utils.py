@@ -93,7 +93,7 @@ def flatten_tools_or_toolsets(tools: "ToolsType | None") -> list[Tool]:
     """
     Flatten tools from various formats into a list of Tool instances.
 
-    :param tools: Tools in a list or tuple of Tool and/or Toolset instances, a Toolset, or None.
+    :param tools: Tools as a sequence (e.g. list or tuple) of Tool and/or Toolset instances, a Toolset, or None.
     :returns: A flat list of Tool instances.
     """
     if tools is None:
@@ -102,7 +102,7 @@ def flatten_tools_or_toolsets(tools: "ToolsType | None") -> list[Tool]:
     if isinstance(tools, Toolset):
         return list(tools)
 
-    if isinstance(tools, (list, tuple)):
+    if isinstance(tools, Sequence) and not isinstance(tools, str):
         flattened: list[Tool] = []
         for item in tools:
             if isinstance(item, Toolset):
@@ -110,7 +110,7 @@ def flatten_tools_or_toolsets(tools: "ToolsType | None") -> list[Tool]:
             elif isinstance(item, Tool):
                 flattened.append(item)
             else:
-                raise TypeError("Items in the tools list must be Tool or Toolset instances.")
+                raise TypeError("Items in the tools sequence must be Tool or Toolset instances.")
         return flattened
 
-    raise TypeError("tools must be list[Union[Tool, Toolset]], Toolset, or None")
+    raise TypeError("tools must be a sequence of Tool and/or Toolset instances, a Toolset, or None")

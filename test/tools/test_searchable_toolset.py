@@ -119,6 +119,8 @@ class TestSearchableToolset:
         with pytest.raises(TypeError):
             SearchableToolset(catalog=[123])  # type: ignore[list-item]
         with pytest.raises(TypeError):
+            SearchableToolset(catalog="")  # type: ignore[arg-type]
+        with pytest.raises(TypeError):
             SearchableToolset(
                 catalog=Tool(  # type: ignore[arg-type]
                     name="test",
@@ -127,6 +129,11 @@ class TestSearchableToolset:
                     function=lambda: None,
                 )
             )
+
+    def test_init_with_tuple_catalog(self, small_catalog):
+        toolset = SearchableToolset(catalog=tuple(small_catalog))
+        toolset.warm_up()
+        assert [tool.name for tool in toolset] == [tool.name for tool in small_catalog]
 
     def test_not_implemented_methods(self):
         toolset = SearchableToolset(catalog=[])

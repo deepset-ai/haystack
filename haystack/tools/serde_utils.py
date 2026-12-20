@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from haystack.core.errors import DeserializationError
@@ -17,22 +18,22 @@ def serialize_tools_or_toolset(tools: "ToolsType | None") -> dict[str, Any] | li
     """
     Serialize tools or toolsets to dictionaries.
 
-    :param tools: A Toolset, a list or tuple of Tools and/or Toolsets, or None
+    :param tools: A Toolset, a sequence (e.g. list or tuple) of Tools and/or Toolsets, or None
     :returns: Serialized representation preserving Tool/Toolset boundaries when provided
     """
     if tools is None:
         return None
     if isinstance(tools, Toolset):
         return tools.to_dict()
-    if isinstance(tools, (list, tuple)):
+    if isinstance(tools, Sequence) and not isinstance(tools, str):
         serialized: list[dict[str, Any]] = []
         for item in tools:
             if isinstance(item, (Toolset, Tool)):
                 serialized.append(item.to_dict())
             else:
-                raise TypeError("Items in the tools list must be Tool or Toolset instances.")
+                raise TypeError("Items in the tools sequence must be Tool or Toolset instances.")
         return serialized
-    raise TypeError("tools must be Toolset, list[Union[Tool, Toolset]], or None")
+    raise TypeError("tools must be a Toolset, a sequence of Tool and/or Toolset instances, or None")
 
 
 def deserialize_tools_or_toolset_inplace(data: dict[str, Any], key: str = "tools") -> None:
