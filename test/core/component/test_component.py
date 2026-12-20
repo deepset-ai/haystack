@@ -268,6 +268,30 @@ def test_set_input_types_postponed_annotations():
     assert HelloUsingFutureAnnotations().__haystack_input__._sockets_dict == {"word": InputSocket("word", str)}  # type: ignore[attr-defined]
 
 
+def test_set_input_types_postponed_annotations_variadic():
+    # Variadic markers must survive the resolution of postponed annotations.
+    from haystack.testing.sample_components import VariadicUsingFutureAnnotations
+
+    socket = VariadicUsingFutureAnnotations().__haystack_input__._sockets_dict["values"]
+    assert socket.is_variadic
+    assert socket.type == int
+
+    @component
+    class Producer:
+        @component.output_types(value=int)
+        def run(self, value: int) -> dict[str, int]:
+            return {"value": value}
+
+    pipe = Pipeline()
+    pipe.add_component("producer1", Producer())
+    pipe.add_component("producer2", Producer())
+    pipe.add_component("variadic", VariadicUsingFutureAnnotations())
+    pipe.connect("producer1.value", "variadic.values")
+    pipe.connect("producer2.value", "variadic.values")
+    result = pipe.run({"producer1": {"value": 1}, "producer2": {"value": 2}})
+    assert result["variadic"]["total"] == 3
+
+
 def test_set_output_types():
     @component
     class MockComponent:
