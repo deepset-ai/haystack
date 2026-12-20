@@ -154,8 +154,11 @@ def _prepare_ordering_comparison(
             return value, filter_value, False
         value, filter_value = _ensure_both_dates_naive_or_aware(value, filter_value)
 
-    if isinstance(filter_value, list):
+    if isinstance(filter_value, (list, dict)):
         msg = f"Filter value can't be of type {type(filter_value)} using operators '>', '>=', '<', '<='"
+        raise FilterError(msg)
+    if isinstance(value, (list, dict)):
+        msg = f"Document field value can't be of type {type(value)} using operators '>', '>=', '<', '<='"
         raise FilterError(msg)
     if isinstance(value, datetime) != isinstance(filter_value, datetime):
         msg = "Can't compare a datetime with a non-datetime value using operators '>', '>=', '<', '<='"
