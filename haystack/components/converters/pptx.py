@@ -33,7 +33,7 @@ logger = logging.getLogger(__name__)
 
 # A Markdown table row ends at a line break and its columns are separated by pipes, so
 # neither can survive inside a cell.
-_MARKDOWN_CELL_BREAK_PATTERN = re.compile(r"\s*(?:\r\n|\r|\n)\s*")
+_MARKDOWN_CELL_BREAK_PATTERN = re.compile(r"\s*(?:\r\n|\r|\n|\v)\s*")
 _MARKDOWN_CELL_PIPE_PATTERN = re.compile(r"(?<!\\)(\\*)\|")
 
 

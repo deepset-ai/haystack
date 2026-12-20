@@ -368,6 +368,29 @@ class TestPPTXToDocument:
 
         assert documents[0].content == ("| Region | Revenue |\n| ------ | ------- |\n| EMEA   | 1,200   |")
 
+    @pytest.mark.parametrize("link_format", ["none", "markdown", "plain"])
+    def test_table_format_markdown_collapses_soft_line_breaks_in_cells(
+        self, link_format: Literal["none", "markdown", "plain"]
+    ) -> None:
+        presentation = Presentation()
+        slide = presentation.slides.add_slide(presentation.slide_layouts[6])
+        table = slide.shapes.add_table(
+            rows=2, cols=2, left=Inches(1), top=Inches(1), width=Inches(4), height=Inches(1)
+        ).table
+        table.cell(row_idx=0, col_idx=0).text = "A"
+        table.cell(row_idx=0, col_idx=1).text = "B"
+        table.cell(row_idx=1, col_idx=0).text = "1"
+        # A soft line break inside a cell is stored as <a:br/>, which python-pptx exposes as "\v".
+        table.cell(row_idx=1, col_idx=1).text = "a\vb"
+
+        source = io.BytesIO()
+        presentation.save(source)
+        documents = PPTXToDocument(link_format=link_format, table_format="markdown").run(
+            sources=[ByteStream(data=source.getvalue())]
+        )["documents"]
+
+        assert documents[0].content == "| A | B   |\n| - | --- |\n| 1 | a b |"
+
     def test_table_format_markdown_escapes_cells(self, test_files_path):
         # The table cells contain a pipe, a line break, quotes and non-ASCII text.
         converter = PPTXToDocument(link_format="markdown", table_format="markdown")
