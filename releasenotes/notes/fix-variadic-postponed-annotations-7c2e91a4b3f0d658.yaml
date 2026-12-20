@@ -2,5 +2,5 @@
 fixes:
   - |
     Preserve Variadic and GreedyVariadic input markers for components defined in modules using
-    `from __future__ import annotations`. Previously the markers were stripped when resolving postponed
+    ``from __future__ import annotations``. Previously the markers were stripped when resolving postponed
     annotations, causing connection errors and incorrect input aggregation.
