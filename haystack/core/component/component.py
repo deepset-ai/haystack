@@ -236,7 +236,7 @@ class ComponentMeta(type):
             run_signature = inspect.signature(method)
             # Resolves the annotations of components using postponed evaluation of annotations, where they are stored
             # as strings.
-            param_types = _resolve_parameter_types(method)
+            param_types = _resolve_parameter_types(method, include_extras=True)
 
             for param_name, param_info in run_signature.parameters.items():
                 if param_name == "self" or param_info.kind in (Parameter.VAR_POSITIONAL, Parameter.VAR_KEYWORD):
