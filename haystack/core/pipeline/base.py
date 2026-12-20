@@ -1379,7 +1379,7 @@ class PipelineBase:  # noqa: PLW1641
         """
         component_inputs = inputs.get(component_name, {})
         consumed_inputs = {}
-        greedy_inputs_to_remove = set()
+        remaining_greedy_inputs: dict[str, list[dict[str, Any]]] = {}
         for socket_name, socket in component["input_sockets"].items():
             socket_inputs = component_inputs.get(socket_name, [])
             if socket.is_lazy_variadic:
@@ -1395,11 +1395,14 @@ class PipelineBase:  # noqa: PLW1641
 
             if socket_inputs_values:
                 if socket.is_greedy:
-                    # We need to keep track of greedy inputs because we always remove them, even if they come from
-                    # outside the pipeline. Otherwise, a greedy input from the user would trigger a pipeline to run
-                    # indefinitely.
-                    greedy_inputs_to_remove.add(socket_name)
-                    consumed_inputs[socket_name] = [socket_inputs_values[0]]
+                    # Greedy sockets consume one valid value per component run. Any remaining pipeline-sender values
+                    # stay queued for subsequent runs, while user inputs (`sender is None`) are always removed so they
+                    # cannot trigger the pipeline indefinitely.
+                    valid_entries = [sock for sock in socket_inputs if not isinstance(sock["value"], _NoOutputProduced)]
+                    consumed_inputs[socket_name] = [valid_entries[0]["value"]]
+                    remaining_greedy_inputs[socket_name] = [
+                        sock for sock in valid_entries[1:] if sock["sender"] is not None
+                    ]
                 elif socket.is_lazy_variadic:
                     if socket.wrap_input_in_list:
                         # We use all inputs provided to the socket on a lazy variadic socket.
@@ -1413,14 +1416,16 @@ class PipelineBase:  # noqa: PLW1641
                     # For a normal socket we only care about the first input provided to the socket.
                     consumed_inputs[socket_name] = socket_inputs_values[0]
 
-        # We prune all inputs except for those that were provided from outside the pipeline (e.g. user inputs).
-        pruned_inputs = {
-            socket_name: [
-                sock for sock in socket if sock["sender"] is None and socket_name not in greedy_inputs_to_remove
-            ]
-            for socket_name, socket in component_inputs.items()
-        }
-        pruned_inputs = {socket_name: socket for socket_name, socket in pruned_inputs.items() if len(socket) > 0}
+        # We prune all inputs except for those that were provided from outside the pipeline (e.g. user inputs),
+        # and unconsumed pipeline-sender values still queued on greedy sockets.
+        pruned_inputs = {}
+        for socket_name, socket_entries in component_inputs.items():
+            if socket_name in remaining_greedy_inputs:
+                kept = remaining_greedy_inputs[socket_name]
+            else:
+                kept = [sock for sock in socket_entries if sock["sender"] is None]
+            if kept:
+                pruned_inputs[socket_name] = kept
 
         inputs[component_name] = pruned_inputs
 
@@ -1741,10 +1746,10 @@ class PipelineBase:  # noqa: PLW1641
             if receiver_name not in inputs:
                 inputs[receiver_name] = {}
 
-            if receiver_socket.is_lazy_variadic:
-                # If the receiver socket is lazy variadic, we append the new input.
-                # Lazy variadic sockets can collect multiple inputs.
-                _write_to_lazy_variadic_socket(
+            if receiver_socket.is_variadic:
+                # Both lazy and greedy variadic sockets append incoming inputs so values from multiple senders
+                # do not overwrite each other before being consumed.
+                _write_to_variadic_socket(
                     inputs=inputs,
                     receiver_name=receiver_name,
                     receiver_socket_name=receiver_socket.name,
@@ -1752,9 +1757,8 @@ class PipelineBase:  # noqa: PLW1641
                     value=value,
                 )
             else:
-                # If the receiver socket is not lazy variadic, it is greedy variadic or non-variadic.
-                # We overwrite with the new input if it's not a _NoOutputProduced marker, or if the current value
-                # is None.
+                # Non-variadic sockets overwrite with the new input if it's not a _NoOutputProduced marker,
+                # or if the current value is None.
                 _write_to_standard_socket(
                     inputs=inputs,
                     receiver_name=receiver_name,
@@ -1774,11 +1778,12 @@ class PipelineBase:  # noqa: PLW1641
         return {key: value for key, value in component_outputs.items() if key not in consumed_outputs}
 
     @staticmethod
-    def _is_queue_stale(priority_queue: FIFOPriorityQueue) -> bool:
+    def _is_queue_stale(priority_queue: FIFOPriorityQueue, *, has_greedy_update: bool = False) -> bool:
         """
         Checks if the priority queue needs to be recomputed because the priorities might have changed.
 
-        The queue is considered stale if it is empty or if the highest priority component is not READY or HIGHEST.
+        The queue is considered stale if it is empty, if the highest priority component is not READY or HIGHEST,
+        or if a greedy socket has pending inputs while the head of the queue is not already HIGHEST.
 
         For example, if the next component in a queue has the priority READY then the equality becomes
         ComponentPriority.READY > ComponentPriority.READY which is false.
@@ -1786,8 +1791,13 @@ class PipelineBase:  # noqa: PLW1641
         ComponentPriority.DEFER > ComponentPriority.READY which is true, indicating that the queue is stale.
 
         :param priority_queue: Priority queue of component names.
+        :param has_greedy_update: Whether a greedy socket just received a new value or still has queued values.
         """
-        return len(priority_queue) == 0 or priority_queue.peek()[0] > ComponentPriority.READY
+        return (
+            len(priority_queue) == 0
+            or priority_queue.peek()[0] > ComponentPriority.READY
+            or (has_greedy_update and priority_queue.peek()[0] > ComponentPriority.HIGHEST)
+        )
 
     @staticmethod
     def validate_pipeline(priority_queue: FIFOPriorityQueue) -> None:
@@ -2018,11 +2028,11 @@ def _connection_index(socket: InputSocket, sender: str | None) -> int:
     return socket.senders.index(sender)
 
 
-def _write_to_lazy_variadic_socket(
+def _write_to_variadic_socket(
     inputs: InputsType, receiver_name: str, receiver_socket_name: str, component_name: str, value: Any
 ) -> None:
     """
-    Write to a lazy variadic socket.
+    Write to a lazy or greedy variadic socket.
 
     Mutates inputs in place.
 
@@ -2042,7 +2052,7 @@ def _write_to_standard_socket(
     inputs: InputsType, receiver_name: str, receiver_socket_name: str, component_name: str, value: Any
 ) -> None:
     """
-    Write to a greedy variadic or non-variadic socket.
+    Write to a non-variadic socket.
 
     Mutates inputs in place.
 

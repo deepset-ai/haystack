@@ -1,0 +1,5 @@
+fixes:
+  - |
+    Fix ``GreedyVariadic`` input sockets silently dropping values when multiple senders are connected in both
+    ``Pipeline.run()`` and ``Pipeline.run_async()``. Incoming values from each sender are now queued and consumed one
+    per component execution instead of overwriting earlier unconsumed inputs.
