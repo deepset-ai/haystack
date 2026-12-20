@@ -615,6 +615,44 @@ class TestPipeline:
         result = await _pipeline_with_unfed_auto_variadic_input().run_async({"receiver": {"query": "q"}})
         assert result["receiver"]["result"] is None
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("use_async", [False, True])
+    async def test_run_respects_validate_input_override(self, use_async):
+        class NonEmptyQueryPipeline(Pipeline):
+            def validate_input(self, data):
+                super().validate_input(data)
+                if not data["receiver"]["query"]:
+                    raise ValueError("Query must not be empty")
+
+        pipeline = NonEmptyQueryPipeline()
+        pipeline.add_component("receiver", OptionalListStrAcceptor())
+        with pytest.raises(ValueError, match="^Query must not be empty$"):
+            if use_async:
+                await pipeline.run_async({"query": ""})
+            else:
+                pipeline.run({"query": ""})
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("use_async", [False, True])
+    async def test_connected_list_input_only_joins_external_values_for_one_run(self, use_async):
+        pipeline = Pipeline()
+        pipeline.add_component("source", OptionalListStrAcceptor())
+        pipeline.add_component("receiver", OptionalListStrAcceptor())
+        pipeline.connect("source.result", "receiver.texts")
+
+        without_attachment = {"source": {"query": "q"}, "receiver": {"query": "q"}}
+        with_attachment = {
+            "source": {"query": "q", "texts": ["retrieved"]},
+            "receiver": {"query": "q", "texts": ["attachment"]},
+        }
+        for data, expected in (
+            (without_attachment, None),
+            (with_attachment, ["attachment", "retrieved"]),
+            (without_attachment, None),
+        ):
+            result = await pipeline.run_async(data) if use_async else pipeline.run(data)
+            assert result == {"receiver": {"result": expected}}
+
     def test_connect_rejects_list_of_documents_to_single_document(self):
         @component
         class DocsProducer:

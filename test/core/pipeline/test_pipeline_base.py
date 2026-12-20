@@ -2910,7 +2910,7 @@ class TestValidateInput:
         ):
             pipe.validate_input(data={"comp1": {"input_": "test"}, "comp2": {"input_": "extra_input"}})
 
-    def test_validate_multiple_connections_to_auto_variadic_input(self):
+    def test_validate_connected_list_input_preserves_socket(self):
         @component
         class ListAcceptor:
             @component.output_types(result=list[int])
@@ -2925,10 +2925,7 @@ class TestValidateInput:
         pipe.connect("comp1.result", "comp2.numbers")
         pipe.validate_input(data={"comp1": {"numbers": [1]}, "comp2": {"numbers": [2]}})
         inp_socket = InputSocket(name="numbers", type=list[int], senders=["comp1"])
-        inp_socket.is_lazy_variadic = True
-        inp_socket.wrap_input_in_list = False
-        assert comp2.__haystack_input__._sockets_dict == {"numbers": inp_socket}  # type: ignore[attr-defined]
-        assert comp2.__haystack_input__._sockets_dict["numbers"].senders == ["comp1"]  # type: ignore[attr-defined]
+        assert pipe.graph.nodes["comp2"]["input_sockets"] == {"numbers": inp_socket}
 
 
 class TestFindComponentsBlockingPipeline:
