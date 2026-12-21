@@ -223,6 +223,9 @@ class PyPDFToDocument:
                 layout_mode_strip_rotated=self.layout_mode_strip_rotated,
                 layout_mode_font_height_weight=self.layout_mode_font_height_weight,
             )
+            # Pages are joined with "\f" below, so a form feed inside the page text, such as an unmapped glyph code
+            # in a vector diagram, would count as an extra page and shift every later page number.
+            extracted_text = extracted_text.replace("\f", " ")
 
             if self.link_format != LinkFormat.NONE:
                 page_links = self._extract_links(page, page_number)
