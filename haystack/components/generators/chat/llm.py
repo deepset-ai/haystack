@@ -115,14 +115,14 @@ class LLM(Agent):
         :param data: Dictionary to deserialize from.
         :return: Deserialized LLM instance.
         """
-        init_params = data.get("init_parameters", {})
+        init_params = dict(data.get("init_parameters", {}))
 
         deserialize_component_inplace(init_params, key="chat_generator")
 
         if init_params.get("streaming_callback") is not None:
             init_params["streaming_callback"] = deserialize_callable(init_params["streaming_callback"])
 
-        return default_from_dict(cls, data)
+        return default_from_dict(cls, {**data, "init_parameters": init_params})
 
     def run(  # type: ignore[override]  # `messages` is in **kwargs to allow dynamic required/optional status
         self,
