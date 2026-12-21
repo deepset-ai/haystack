@@ -20,7 +20,7 @@
 | haystack/components/caching/\_\_init\_\_.py                                |        5 |        0 |    100% |           |
 | haystack/components/caching/cache\_checker.py                              |       68 |        1 |     99% |       129 |
 | haystack/components/classifiers/\_\_init\_\_.py                            |        5 |        0 |    100% |           |
-| haystack/components/classifiers/openai\_decisions\_document\_classifier.py |      124 |        0 |    100% |           |
+| haystack/components/classifiers/openai\_decisions\_document\_classifier.py |      123 |        0 |    100% |           |
 | haystack/components/converters/\_\_init\_\_.py                             |        5 |        0 |    100% |           |
 | haystack/components/converters/csv.py                                      |       89 |        4 |     96% |168-169, 204-205 |
 | haystack/components/converters/docx.py                                     |      204 |        1 |     99% |       267 |
@@ -44,13 +44,13 @@
 | haystack/components/converters/utils.py                                    |       37 |        0 |    100% |           |
 | haystack/components/converters/xlsx.py                                     |      149 |        4 |     97% |99, 179, 181, 204 |
 | haystack/components/embedders/\_\_init\_\_.py                              |        5 |        0 |    100% |           |
-| haystack/components/embedders/azure\_document\_embedder.py                 |       73 |        2 |     97% |  130, 133 |
-| haystack/components/embedders/azure\_text\_embedder.py                     |       65 |        2 |     97% |  110, 113 |
+| haystack/components/embedders/azure\_document\_embedder.py                 |       73 |        2 |     97% |  131, 134 |
+| haystack/components/embedders/azure\_text\_embedder.py                     |       65 |        2 |     97% |  111, 114 |
 | haystack/components/embedders/mock\_document\_embedder.py                  |       58 |        0 |    100% |           |
 | haystack/components/embedders/mock\_text\_embedder.py                      |       50 |        0 |    100% |           |
 | haystack/components/embedders/mock\_utils.py                               |       25 |        0 |    100% |           |
-| haystack/components/embedders/openai\_document\_embedder.py                |      150 |       16 |     89% |193, 266, 288-289, 311, 317-323, 333-334, 386, 404 |
-| haystack/components/embedders/openai\_text\_embedder.py                    |       75 |        9 |     88% |162, 229-231, 249-253 |
+| haystack/components/embedders/openai\_document\_embedder.py                |      149 |       16 |     89% |189, 262, 284-285, 307, 313-319, 329-330, 382, 400 |
+| haystack/components/embedders/openai\_text\_embedder.py                    |       74 |        9 |     88% |158, 225-227, 245-249 |
 | haystack/components/embedders/types/\_\_init\_\_.py                        |        2 |        0 |    100% |           |
 | haystack/components/embedders/types/protocol.py                            |        6 |        0 |    100% |           |
 | haystack/components/evaluators/\_\_init\_\_.py                             |        5 |        0 |    100% |           |
@@ -74,16 +74,16 @@
 | haystack/components/generators/\_\_init\_\_.py                             |        5 |        0 |    100% |           |
 | haystack/components/generators/chat/\_\_init\_\_.py                        |        5 |        0 |    100% |           |
 | haystack/components/generators/chat/\_rate\_limit\_headers.py              |       47 |        1 |     98% |        64 |
-| haystack/components/generators/chat/azure.py                               |       88 |        3 |     97% |223, 380, 383 |
-| haystack/components/generators/chat/azure\_responses.py                    |       51 |        1 |     98% |       294 |
+| haystack/components/generators/chat/azure.py                               |       88 |        3 |     97% |225, 379, 382 |
+| haystack/components/generators/chat/azure\_responses.py                    |       53 |        1 |     98% |       297 |
 | haystack/components/generators/chat/fallback.py                            |      114 |        0 |    100% |           |
 | haystack/components/generators/chat/llm.py                                 |       40 |        1 |     98% |       123 |
 | haystack/components/generators/chat/mock.py                                |      179 |        0 |    100% |           |
-| haystack/components/generators/chat/openai.py                              |      259 |        3 |     99% |487, 775, 877 |
-| haystack/components/generators/chat/openai\_responses.py                   |      454 |       25 |     94% |318, 443, 523, 540, 575, 600, 653-662, 752, 768-777, 793, 1017-1018, 1057, 1151, 1174, 1193 |
+| haystack/components/generators/chat/openai.py                              |      258 |        3 |     99% |482, 770, 872 |
+| haystack/components/generators/chat/openai\_responses.py                   |      453 |       25 |     94% |313, 438, 518, 535, 570, 595, 648-657, 747, 763-772, 788, 1012-1013, 1052, 1146, 1169, 1188 |
 | haystack/components/generators/chat/types/\_\_init\_\_.py                  |        2 |        0 |    100% |           |
 | haystack/components/generators/chat/types/protocol.py                      |        4 |        0 |    100% |           |
-| haystack/components/generators/openai\_image\_generator.py                 |       82 |        0 |    100% |           |
+| haystack/components/generators/openai\_image\_generator.py                 |       81 |        0 |    100% |           |
 | haystack/components/generators/utils.py                                    |       98 |        9 |     91% |69, 83, 129, 162-163, 198, 218, 220, 222 |
 | haystack/components/joiners/\_\_init\_\_.py                                |        5 |        0 |    100% |           |
 | haystack/components/joiners/answer\_joiner.py                              |       57 |        1 |     98% |       164 |
@@ -133,8 +133,8 @@
 | haystack/components/routers/file\_type\_router.py                          |       78 |        6 |     92% |   197-202 |
 | haystack/components/routers/llm\_messages\_router.py                       |       92 |        1 |     99% |       204 |
 | haystack/components/routers/metadata\_router.py                            |       38 |        0 |    100% |           |
-| haystack/components/routers/openai\_decisions\_image\_router.py            |      101 |        0 |    100% |           |
-| haystack/components/routers/openai\_decisions\_text\_router.py             |       84 |        0 |    100% |           |
+| haystack/components/routers/openai\_decisions\_image\_router.py            |      100 |        0 |    100% |           |
+| haystack/components/routers/openai\_decisions\_text\_router.py             |       83 |        0 |    100% |           |
 | haystack/components/samplers/\_\_init\_\_.py                               |        5 |        0 |    100% |           |
 | haystack/components/samplers/top\_p.py                                     |       65 |        0 |    100% |           |
 | haystack/components/validators/\_\_init\_\_.py                             |        5 |        0 |    100% |           |
@@ -153,7 +153,7 @@
 | haystack/core/pipeline/component\_checks.py                                |       66 |        0 |    100% |           |
 | haystack/core/pipeline/descriptions.py                                     |        6 |        0 |    100% |           |
 | haystack/core/pipeline/draw.py                                             |      193 |       15 |     92% |148, 151, 154, 156, 164, 168-175, 302, 312 |
-| haystack/core/pipeline/pipeline.py                                         |      332 |       11 |     97% |174, 181, 432, 575, 610, 974-978, 982, 1016, 1092 |
+| haystack/core/pipeline/pipeline.py                                         |      332 |        9 |     97% |174, 181, 432, 575, 610, 977, 982, 1016, 1092 |
 | haystack/core/pipeline/utils.py                                            |       74 |        1 |     99% |       215 |
 | haystack/core/serialization.py                                             |      129 |        6 |     95% |76, 100, 247, 334, 350-351 |
 | haystack/core/serialization\_security.py                                   |      147 |        0 |    100% |           |
@@ -239,7 +239,7 @@
 | haystack/telemetry/\_telemetry.py                                          |       95 |       10 |     89% |86-92, 131-132, 205 |
 | haystack/token\_counters/\_\_init\_\_.py                                   |        5 |        0 |    100% |           |
 | haystack/token\_counters/approximate\_counter.py                           |       21 |        0 |    100% |           |
-| haystack/token\_counters/openai\_counter.py                                |       50 |        1 |     98% |       111 |
+| haystack/token\_counters/openai\_counter.py                                |       49 |        1 |     98% |       111 |
 | haystack/token\_counters/tiktoken\_counter.py                              |       28 |        0 |    100% |           |
 | haystack/token\_counters/types/\_\_init\_\_.py                             |        2 |        0 |    100% |           |
 | haystack/token\_counters/types/protocol.py                                 |       10 |        0 |    100% |           |
@@ -280,13 +280,13 @@
 | haystack/utils/jinja2\_extensions.py                                       |       51 |        0 |    100% |           |
 | haystack/utils/jinja2\_sandbox.py                                          |       16 |        0 |    100% |           |
 | haystack/utils/jupyter.py                                                  |        9 |        3 |     67% |     15-17 |
-| haystack/utils/misc.py                                                     |      112 |        5 |     96% |73-74, 153-156 |
+| haystack/utils/misc.py                                                     |      107 |        5 |     95% |71-72, 151-154 |
 | haystack/utils/progress.py                                                 |        8 |        0 |    100% |           |
 | haystack/utils/requests\_utils.py                                          |       33 |        0 |    100% |           |
 | haystack/utils/type\_serialization.py                                      |      144 |        6 |     96% |106, 108, 260-261, 269, 285 |
 | haystack/utils/url\_validation.py                                          |        4 |        0 |    100% |           |
 | haystack/version.py                                                        |        5 |        2 |     60% |      9-10 |
-| **TOTAL**                                                                  | **19612** |  **585** | **97%** |           |
+| **TOTAL**                                                                  | **19600** |  **583** | **97%** |           |
 
 
 ## Setup coverage badge
