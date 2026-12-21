@@ -3,9 +3,20 @@
 # SPDX-License-Identifier: Apache-2.0
 
 
+import copy
+import json
+
 import pytest
 
+from haystack.components.agents import Agent
+from haystack.components.evaluators import ContextRelevanceEvaluator, FaithfulnessEvaluator, LLMEvaluator
+from haystack.components.extractors import LLMMetadataExtractor
+from haystack.components.extractors.image import LLMDocumentContentExtractor
+from haystack.components.generators.chat import FallbackChatGenerator, LLM, MockChatGenerator
 from haystack.components.generators.chat.openai import OpenAIChatGenerator
+from haystack.components.query import QueryExpander
+from haystack.components.rankers import LLMRanker
+from haystack.components.routers import LLMMessagesRouter
 from haystack.core.errors import DeserializationError
 from haystack.utils.deserialization import deserialize_component_inplace
 
@@ -49,3 +60,59 @@ class TestDeserializeComponentInplace:
         data = {"chat_generator": chat_generator.to_dict()}
         deserialize_component_inplace(data)
         assert isinstance(data["chat_generator"], ChatGeneratorWithoutFromDict)
+
+
+@pytest.mark.parametrize(
+    "make_component",
+    [
+        lambda: Agent(chat_generator=MockChatGenerator()),
+        lambda: ContextRelevanceEvaluator(chat_generator=MockChatGenerator()),
+        lambda: FaithfulnessEvaluator(chat_generator=MockChatGenerator()),
+        lambda: LLMEvaluator(
+            instructions="Score the answer.",
+            inputs=[("predicted_answers", list[str])],
+            outputs=["score"],
+            examples=[{"inputs": {"predicted_answers": "Answer"}, "outputs": {"score": 1}}],
+            chat_generator=MockChatGenerator(),
+        ),
+        lambda: LLMMetadataExtractor(
+            prompt="Extract metadata from {{ document.content }}", chat_generator=MockChatGenerator()
+        ),
+        lambda: LLMDocumentContentExtractor(chat_generator=MockChatGenerator()),
+        lambda: FallbackChatGenerator(chat_generators=[MockChatGenerator()]),
+        lambda: LLM(chat_generator=MockChatGenerator()),
+        lambda: QueryExpander(chat_generator=MockChatGenerator()),
+        lambda: LLMRanker(chat_generator=MockChatGenerator()),
+        lambda: LLMMessagesRouter(
+            chat_generator=MockChatGenerator(), output_names=["positive"], output_patterns=["positive"]
+        ),
+    ],
+    ids=[
+        "Agent",
+        "ContextRelevanceEvaluator",
+        "FaithfulnessEvaluator",
+        "LLMEvaluator",
+        "LLMMetadataExtractor",
+        "LLMDocumentContentExtractor",
+        "FallbackChatGenerator",
+        "LLM",
+        "QueryExpander",
+        "LLMRanker",
+        "LLMMessagesRouter",
+    ],
+)
+def test_from_dict_does_not_mutate_caller_data(make_component):
+    component = make_component()
+    data = component.to_dict()
+    snapshot = copy.deepcopy(data)
+
+    restored = type(component).from_dict(data)
+
+    assert isinstance(restored, type(component))
+    assert data == snapshot
+    json.dumps(data)
+
+    restored_again = type(component).from_dict(data)
+
+    assert isinstance(restored_again, type(component))
+    assert data == snapshot
