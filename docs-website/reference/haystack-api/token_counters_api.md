@@ -115,8 +115,8 @@ __init__(
     api_key: Secret = Secret.from_env_var("OPENAI_API_KEY"),
     api_base_url: str | None = None,
     organization: str | None = None,
-    timeout: float | None = None,
-    max_retries: int | None = None,
+    timeout: float | None = _DEFAULT_TIMEOUT,
+    max_retries: int | None = _DEFAULT_MAX_RETRIES,
     http_client_kwargs: dict[str, Any] | None = None
 ) -> None
 ```
@@ -130,10 +130,10 @@ Initialize the counter.
   explicitly.
 - **api_base_url** (<code>str | None</code>) – An optional base URL for the OpenAI API.
 - **organization** (<code>str | None</code>) – Your OpenAI organization ID.
-- **timeout** (<code>float | None</code>) – Timeout for OpenAI client calls. If unset, uses `OPENAI_TIMEOUT` or 30 seconds.
-  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
-- **max_retries** (<code>int | None</code>) – Maximum retries for OpenAI client calls. If unset, uses `OPENAI_MAX_RETRIES` or 5.
-  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
+- **timeout** (<code>float | None</code>) – Timeout for OpenAI client calls, in seconds.
+  Defaults to 30, including when set to `None`.
+- **max_retries** (<code>int | None</code>) – Maximum number of retries for failed OpenAI client calls.
+  Defaults to 5, including when set to `None`.
 - **http_client_kwargs** (<code>dict\[str, Any\] | None</code>) – Keyword arguments used to configure the underlying HTTPX client.
 
 #### warm_up

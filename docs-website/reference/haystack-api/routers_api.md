@@ -970,8 +970,8 @@ __init__(
     api_key: Secret = Secret.from_env_var("OPENAI_API_KEY"),
     api_base_url: str | None = None,
     min_confidence: float | None = None,
-    timeout: float | None = None,
-    max_retries: int | None = None
+    timeout: float | None = _DEFAULT_TIMEOUT,
+    max_retries: int | None = _DEFAULT_MAX_RETRIES
 ) -> None
 ```
 
@@ -989,12 +989,10 @@ Creates an OpenAIDecisionsImageRouter.
 - **api_base_url** (<code>str | None</code>) – API base URL. If `None`, uses the SDK default or `OPENAI_BASE_URL` environment variable.
 - **min_confidence** (<code>float | None</code>) – Threshold between 0 and 1 for the answer's `confidence`. Images below it are sent to the `low_confidence`
   output. If `None`, every non-refused image goes to a label output.
-- **timeout** (<code>float | None</code>) – Timeout for OpenAI client calls. If not set, it defaults to either the
-  `OPENAI_TIMEOUT` environment variable, or 30 seconds.
-  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
-- **max_retries** (<code>int | None</code>) – Maximum number of retries to contact OpenAI after an internal error.
-  If not set, it defaults to either the `OPENAI_MAX_RETRIES` environment variable, or set to 5.
-  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
+- **timeout** (<code>float | None</code>) – Timeout for OpenAI client calls, in seconds.
+  Defaults to 30, including when set to `None`.
+- **max_retries** (<code>int | None</code>) – Maximum number of retries for failed OpenAI client calls.
+  Defaults to 5, including when set to `None`.
 
 **Raises:**
 
@@ -1122,8 +1120,8 @@ __init__(
     api_key: Secret = Secret.from_env_var("OPENAI_API_KEY"),
     api_base_url: str | None = None,
     min_confidence: float | None = None,
-    timeout: float | None = None,
-    max_retries: int | None = None
+    timeout: float | None = _DEFAULT_TIMEOUT,
+    max_retries: int | None = _DEFAULT_MAX_RETRIES
 ) -> None
 ```
 
@@ -1141,12 +1139,10 @@ Creates an OpenAIDecisionsTextRouter.
 - **api_base_url** (<code>str | None</code>) – API base URL. If `None`, uses the SDK default or `OPENAI_BASE_URL` environment variable.
 - **min_confidence** (<code>float | None</code>) – Threshold between 0 and 1 for the answer's `confidence`. Texts below it are sent to the `low_confidence`
   output. If `None`, every non-refused text goes to a label output.
-- **timeout** (<code>float | None</code>) – Timeout for OpenAI client calls. If not set, it defaults to either the
-  `OPENAI_TIMEOUT` environment variable, or 30 seconds.
-  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
-- **max_retries** (<code>int | None</code>) – Maximum number of retries to contact OpenAI after an internal error.
-  If not set, it defaults to either the `OPENAI_MAX_RETRIES` environment variable, or set to 5.
-  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
+- **timeout** (<code>float | None</code>) – Timeout for OpenAI client calls, in seconds.
+  Defaults to 30, including when set to `None`.
+- **max_retries** (<code>int | None</code>) – Maximum number of retries for failed OpenAI client calls.
+  Defaults to 5, including when set to `None`.
 
 **Raises:**
 
