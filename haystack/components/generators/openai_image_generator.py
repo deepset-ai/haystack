@@ -13,6 +13,9 @@ from haystack.utils.http_client import init_http_client
 
 logger = logging.getLogger(__name__)
 
+_DEFAULT_TIMEOUT = 30.0
+_DEFAULT_MAX_RETRIES = 5
+
 
 @component
 class OpenAIImageGenerator:
@@ -40,8 +43,8 @@ class OpenAIImageGenerator:
         api_key: Secret = Secret.from_env_var("OPENAI_API_KEY"),
         api_base_url: str | None = None,
         organization: str | None = None,
-        timeout: float | None = 30.0,
-        max_retries: int | None = 5,
+        timeout: float | None = _DEFAULT_TIMEOUT,
+        max_retries: int | None = _DEFAULT_MAX_RETRIES,
         http_client_kwargs: dict[str, Any] | None = None,
     ) -> None:
         """
@@ -87,8 +90,8 @@ class OpenAIImageGenerator:
         self.async_client: AsyncOpenAI | None = None
 
     def _client_kwargs(self) -> dict[str, Any]:
-        timeout = self.timeout if self.timeout is not None else 30.0
-        max_retries = self.max_retries if self.max_retries is not None else 5
+        timeout = self.timeout if self.timeout is not None else _DEFAULT_TIMEOUT
+        max_retries = self.max_retries if self.max_retries is not None else _DEFAULT_MAX_RETRIES
         return {
             "api_key": self.api_key.resolve_value(),
             "organization": self.organization,

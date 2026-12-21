@@ -15,6 +15,9 @@ from haystack.dataclasses.streaming_chunk import StreamingCallbackT
 from haystack.tools import ToolsType, deserialize_tools_or_toolset_inplace, serialize_tools_or_toolset
 from haystack.utils import Secret, deserialize_callable, serialize_callable
 
+_DEFAULT_TIMEOUT = 30.0
+_DEFAULT_MAX_RETRIES = 5
+
 
 @component
 class AzureOpenAIResponsesChatGenerator(OpenAIResponsesChatGenerator):
@@ -98,8 +101,8 @@ class AzureOpenAIResponsesChatGenerator(OpenAIResponsesChatGenerator):
         streaming_callback: StreamingCallbackT | None = None,
         organization: str | None = None,
         generation_kwargs: dict[str, Any] | None = None,
-        timeout: float | None = 30.0,
-        max_retries: int | None = 5,
+        timeout: float | None = _DEFAULT_TIMEOUT,
+        max_retries: int | None = _DEFAULT_MAX_RETRIES,
         tools: ToolsType | list[dict] | None = None,
         tools_strict: bool = False,
         http_client_kwargs: dict[str, Any] | None = None,

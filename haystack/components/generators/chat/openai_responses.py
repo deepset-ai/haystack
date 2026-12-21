@@ -53,6 +53,8 @@ _INCOMPLETE_REASON_MAPPING: dict[str, FinishReason] = {
 
 # Summary parts read as separate markdown sections, each usually opening with a bold title
 _REASONING_SEPARATOR = "\n\n"
+_DEFAULT_TIMEOUT = 30.0
+_DEFAULT_MAX_RETRIES = 5
 
 
 def _get_response_finish_reason(response: Response | ParsedResponse) -> FinishReason:
@@ -138,8 +140,8 @@ class OpenAIResponsesChatGenerator:
         api_base_url: str | None = None,
         organization: str | None = None,
         generation_kwargs: dict[str, Any] | None = None,
-        timeout: float | None = 30.0,
-        max_retries: int | None = 5,
+        timeout: float | None = _DEFAULT_TIMEOUT,
+        max_retries: int | None = _DEFAULT_MAX_RETRIES,
         tools: ToolsType | list[dict] | None = None,
         tools_strict: bool = False,
         http_client_kwargs: dict[str, Any] | None = None,
@@ -247,8 +249,8 @@ class OpenAIResponsesChatGenerator:
         self.async_client: AsyncOpenAI | None = None
 
     def _client_kwargs(self) -> dict[str, Any]:
-        timeout = self.timeout if self.timeout is not None else 30.0
-        max_retries = self.max_retries if self.max_retries is not None else 5
+        timeout = self.timeout if self.timeout is not None else _DEFAULT_TIMEOUT
+        max_retries = self.max_retries if self.max_retries is not None else _DEFAULT_MAX_RETRIES
         resolved_api_key = self.api_key.resolve_value() if isinstance(self.api_key, Secret) else self.api_key
         return {
             "api_key": resolved_api_key,

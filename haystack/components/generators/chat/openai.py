@@ -59,6 +59,8 @@ logger = logging.getLogger(__name__)
 # These models reason by default, but Chat Completions accepts function tools for them only with
 # `reasoning_effort="none"` and returns HTTP 400 otherwise.
 _NO_REASONING_TOOL_CALL_MODEL_PREFIXES = ("gpt-5.6", "gpt-6-sol", "gpt-6-luna", "gpt-6.1-terra")
+_DEFAULT_TIMEOUT = 30.0
+_DEFAULT_MAX_RETRIES = 5
 
 
 @component
@@ -133,8 +135,8 @@ class OpenAIChatGenerator:
         api_base_url: str | None = None,
         organization: str | None = None,
         generation_kwargs: dict[str, Any] | None = None,
-        timeout: float | None = 30.0,
-        max_retries: int | None = 5,
+        timeout: float | None = _DEFAULT_TIMEOUT,
+        max_retries: int | None = _DEFAULT_MAX_RETRIES,
         tools: ToolsType | None = None,
         tools_strict: bool = False,
         http_client_kwargs: dict[str, Any] | None = None,
@@ -231,8 +233,8 @@ class OpenAIChatGenerator:
         self.async_client: AsyncOpenAI | None = None
 
     def _client_kwargs(self) -> dict[str, Any]:
-        timeout = self.timeout if self.timeout is not None else 30.0
-        max_retries = self.max_retries if self.max_retries is not None else 5
+        timeout = self.timeout if self.timeout is not None else _DEFAULT_TIMEOUT
+        max_retries = self.max_retries if self.max_retries is not None else _DEFAULT_MAX_RETRIES
         return {
             "api_key": self.api_key.resolve_value(),
             "organization": self.organization,

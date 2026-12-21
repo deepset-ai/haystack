@@ -22,6 +22,9 @@ from haystack.tools import (
 )
 from haystack.utils import Secret, deserialize_callable, serialize_callable
 
+_DEFAULT_TIMEOUT = 30.0
+_DEFAULT_MAX_RETRIES = 5
+
 
 @component
 class AzureOpenAIChatGenerator(OpenAIChatGenerator):
@@ -117,8 +120,8 @@ class AzureOpenAIChatGenerator(OpenAIChatGenerator):
         azure_ad_token: Secret | None = Secret.from_env_var("AZURE_OPENAI_AD_TOKEN", strict=False),
         organization: str | None = None,
         streaming_callback: StreamingCallbackT | None = None,
-        timeout: float | None = 30.0,
-        max_retries: int | None = 5,
+        timeout: float | None = _DEFAULT_TIMEOUT,
+        max_retries: int | None = _DEFAULT_MAX_RETRIES,
         generation_kwargs: dict[str, Any] | None = None,
         default_headers: dict[str, str] | None = None,
         tools: ToolsType | None = None,
@@ -246,8 +249,8 @@ class AzureOpenAIChatGenerator(OpenAIChatGenerator):
         self.async_client: AsyncAzureOpenAI | None = None
 
     def _client_kwargs(self) -> dict[str, Any]:
-        timeout = self.timeout if self.timeout is not None else 30.0
-        max_retries = self.max_retries if self.max_retries is not None else 5
+        timeout = self.timeout if self.timeout is not None else _DEFAULT_TIMEOUT
+        max_retries = self.max_retries if self.max_retries is not None else _DEFAULT_MAX_RETRIES
         resolved_azure_endpoint = (
             self.azure_endpoint.resolve_value() if isinstance(self.azure_endpoint, Secret) else self.azure_endpoint
         )

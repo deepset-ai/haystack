@@ -14,6 +14,9 @@ from haystack.utils.http_client import init_http_client
 
 logger = logging.getLogger(__name__)
 
+_DEFAULT_TIMEOUT = 30.0
+_DEFAULT_MAX_RETRIES = 5
+
 
 @component
 class AzureOpenAIDocumentEmbedder(OpenAIDocumentEmbedder):
@@ -51,8 +54,8 @@ class AzureOpenAIDocumentEmbedder(OpenAIDocumentEmbedder):
         progress_bar: bool = True,
         meta_fields_to_embed: list[str] | None = None,
         embedding_separator: str = "\n",
-        timeout: float | None = 30.0,
-        max_retries: int | None = 5,
+        timeout: float | None = _DEFAULT_TIMEOUT,
+        max_retries: int | None = _DEFAULT_MAX_RETRIES,
         *,
         default_headers: dict[str, str] | None = None,
         azure_ad_token_provider: AzureADTokenProvider | None = None,
@@ -155,8 +158,8 @@ class AzureOpenAIDocumentEmbedder(OpenAIDocumentEmbedder):
         self.async_client: AsyncAzureOpenAI | None = None
 
     def _client_kwargs(self) -> dict[str, Any]:
-        timeout = self.timeout if self.timeout is not None else 30.0
-        max_retries = self.max_retries if self.max_retries is not None else 5
+        timeout = self.timeout if self.timeout is not None else _DEFAULT_TIMEOUT
+        max_retries = self.max_retries if self.max_retries is not None else _DEFAULT_MAX_RETRIES
         return {
             "api_version": self.api_version,
             "azure_endpoint": self.azure_endpoint,

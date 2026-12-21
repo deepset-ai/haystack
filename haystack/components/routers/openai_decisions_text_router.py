@@ -12,6 +12,8 @@ from haystack import component
 from haystack.utils import Secret
 
 _RESERVED_OUTPUT_NAMES = ("low_confidence", "refused")
+_DEFAULT_TIMEOUT = 30.0
+_DEFAULT_MAX_RETRIES = 5
 
 
 @component
@@ -54,8 +56,8 @@ class OpenAIDecisionsTextRouter:
         api_key: Secret = Secret.from_env_var("OPENAI_API_KEY"),
         api_base_url: str | None = None,
         min_confidence: float | None = None,
-        timeout: float | None = 30.0,
-        max_retries: int | None = 5,
+        timeout: float | None = _DEFAULT_TIMEOUT,
+        max_retries: int | None = _DEFAULT_MAX_RETRIES,
     ) -> None:
         """
         Creates an OpenAIDecisionsTextRouter.
@@ -124,8 +126,8 @@ class OpenAIDecisionsTextRouter:
         component.set_output_types(self, **dict.fromkeys(outputs, str))
 
     def _client_kwargs(self) -> dict[str, Any]:
-        timeout = self.timeout if self.timeout is not None else 30.0
-        max_retries = self.max_retries if self.max_retries is not None else 5
+        timeout = self.timeout if self.timeout is not None else _DEFAULT_TIMEOUT
+        max_retries = self.max_retries if self.max_retries is not None else _DEFAULT_MAX_RETRIES
         return {
             "api_key": self.api_key.resolve_value(),
             "base_url": self.api_base_url,

@@ -17,6 +17,9 @@ from haystack.utils.progress import _get_progress_bar_setting
 
 logger = logging.getLogger(__name__)
 
+_DEFAULT_TIMEOUT = 30.0
+_DEFAULT_MAX_RETRIES = 5
+
 
 @component
 class OpenAIDocumentEmbedder:
@@ -52,8 +55,8 @@ class OpenAIDocumentEmbedder:
         progress_bar: bool = True,
         meta_fields_to_embed: list[str] | None = None,
         embedding_separator: str = "\n",
-        timeout: float | None = 30.0,
-        max_retries: int | None = 5,
+        timeout: float | None = _DEFAULT_TIMEOUT,
+        max_retries: int | None = _DEFAULT_MAX_RETRIES,
         http_client_kwargs: dict[str, Any] | None = None,
         *,
         raise_on_failure: bool = False,
@@ -127,8 +130,8 @@ class OpenAIDocumentEmbedder:
         self.async_client: AsyncOpenAI | None = None
 
     def _client_kwargs(self) -> dict[str, Any]:
-        timeout = self.timeout if self.timeout is not None else 30.0
-        max_retries = self.max_retries if self.max_retries is not None else 5
+        timeout = self.timeout if self.timeout is not None else _DEFAULT_TIMEOUT
+        max_retries = self.max_retries if self.max_retries is not None else _DEFAULT_MAX_RETRIES
         return {
             "api_key": self.api_key.resolve_value(),
             "organization": self.organization,
