@@ -466,14 +466,13 @@ class LLMEvaluator:
         :returns:
             The deserialized component instance.
         """
-        data["init_parameters"]["inputs"] = [
-            (name, deserialize_type(type_)) for name, type_ in data["init_parameters"]["inputs"]
-        ]
+        init_params = dict(data.get("init_parameters", {}))
+        init_params["inputs"] = [(name, deserialize_type(type_)) for name, type_ in init_params["inputs"]]
 
-        if data["init_parameters"].get("chat_generator"):
-            deserialize_chatgenerator_inplace(data["init_parameters"], key="chat_generator")
+        if init_params.get("chat_generator"):
+            deserialize_chatgenerator_inplace(init_params, key="chat_generator")
 
-        return default_from_dict(cls, data)
+        return default_from_dict(cls, {**data, "init_parameters": init_params})
 
     @staticmethod
     def validate_input_parameters(expected: dict[str, Any], received: dict[str, Any]) -> None:
