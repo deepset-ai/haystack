@@ -1,0 +1,4 @@
+---
+fixes:
+  - |
+    ``LazyImport`` now also defers ``OSError``, not only ``ImportError``. Previously, an optional dependency that was installed but failed to load (for example, PyTorch raising ``OSError: [WinError 126]`` because of a missing DLL on Windows) made ``import haystack`` fail, even when no component that needs it was used. The error is now raised only when the dependency is actually needed, with the original error in the message.

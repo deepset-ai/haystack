@@ -5,6 +5,8 @@
 import sys
 from unittest.mock import patch
 
+import pytest
+
 from haystack.lazy_imports import LazyImport
 
 
@@ -39,3 +41,22 @@ def test_import_error_is_suppressed_and_deferred():
         "Original error: No module named 'a_module'"
     )
     assert expected_message in message
+
+
+def test_os_error_is_suppressed_and_deferred():
+    with LazyImport() as lazy_import:
+        raise OSError("simulated: a DLL could not be loaded")
+
+    assert lazy_import._deferred is not None
+    exc_value, message = lazy_import._deferred
+    assert isinstance(exc_value, OSError)
+    assert "Original error: simulated: a DLL could not be loaded" in message
+
+    with pytest.raises(ImportError, match="simulated: a DLL could not be loaded"):
+        lazy_import.check()
+
+
+def test_other_errors_are_not_suppressed():
+    with pytest.raises(ValueError, match="not an import problem"):
+        with LazyImport():
+            raise ValueError("not an import problem")

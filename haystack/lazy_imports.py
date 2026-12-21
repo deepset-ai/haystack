@@ -50,4 +50,13 @@ class LazyImport(_DeferredImportExceptionContextManager):
             )
             self._deferred = (exc_value, message)
             return True
+        if isinstance(exc_value, OSError):
+            # The dependency is installed but fails to load, e.g. a missing DLL on Windows.
+            # Defer it like an ImportError so that importing Haystack still works.
+            message = (
+                "Haystack failed to load an optional dependency. It is installed but raised an error "
+                f"while being imported, so it may be broken. Try reinstalling it. Original error: {exc_value}"
+            )
+            self._deferred = (exc_value, message)
+            return True
         return None
