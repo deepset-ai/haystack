@@ -560,6 +560,7 @@ def _build_isolation_state(pipeline: Pipeline, data: dict) -> dict:
         "running_tasks": {},
         "scheduled_components": set(),
         "cached_receivers": {name: pipeline._find_receivers_from(name) for name in names},
+        "socket_overrides": {},
         "include_outputs_from": set(),
         "parent_span": None,
     }
