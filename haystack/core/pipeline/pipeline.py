@@ -526,6 +526,8 @@ class Pipeline(PipelineBase):
 
                 if component_pipeline_outputs or component_name in include_outputs_from:
                     pipeline_outputs[component_name] = component_pipeline_outputs
+                else:
+                    pipeline_outputs.pop(component_name, None)
                 if self._is_queue_stale(priority_queue):
                     priority_queue = self._fill_queue(ordered_component_names, inputs, component_visits)
 
@@ -736,6 +738,8 @@ class Pipeline(PipelineBase):
         )
         if pruned or component_name in include_outputs_from:
             pipeline_outputs[component_name] = pruned
+        else:
+            pipeline_outputs.pop(component_name, None)
 
         scheduled_components.remove(component_name)
         if pruned or component_name in include_outputs_from:
@@ -800,6 +804,8 @@ class Pipeline(PipelineBase):
             )
             if pruned or component_name in include_outputs_from:
                 pipeline_outputs[component_name] = pruned
+            else:
+                pipeline_outputs.pop(component_name, None)
 
             scheduled_components.remove(component_name)
             return pruned

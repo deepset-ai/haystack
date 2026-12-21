@@ -145,7 +145,7 @@ prompt_builder = ChatPromptBuilder(
     required_variables={"query", "documents"},
 )
 llm = OpenAIChatGenerator(
-    model="gpt-4o-mini",
+    model="gpt-6-luna",
     api_key=Secret.from_token("<your-api-key>"),
 )
 
@@ -164,7 +164,7 @@ result = pipe.run(
 )
 print(result)
 
-# {'llm': {'replies': [ChatMessage(_role=<ChatRole.ASSISTANT: 'assistant'>, _content=[TextContent(text='The most famous landmark in Berlin is the **Brandenburg Gate**. It is considered the symbol of the city and represents reunification.')], _name=None, _meta={'model': 'gpt-4o-mini-2024-07-18', 'index': 0, 'finish_reason': 'stop', 'usage': {'completion_tokens': 27, 'prompt_tokens': 4479, 'total_tokens': 4506}})]}}
+# {'llm': {'replies': [ChatMessage(_role=<ChatRole.ASSISTANT: 'assistant'>, _content=[TextContent(text='The most famous landmark in Berlin is the **Brandenburg Gate**. It is considered the symbol of the city and represents reunification.')], _name=None, _meta={'model': 'gpt-6-luna', 'index': 0, 'finish_reason': 'stop', 'usage': {'completion_tokens': 27, 'prompt_tokens': 4479, 'total_tokens': 4506}})]}}
 ```
 
 The same component in search mode could also be used in an indexing pipeline.

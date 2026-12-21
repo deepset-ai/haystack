@@ -26,7 +26,7 @@ This component enables chat completion through [OrcaRouter](https://www.orcarout
 
 ## Overview
 
-The `OrcaRouterChatGenerator` enables you to use models from multiple providers (such as `openai/gpt-4o-mini`, `anthropic/claude-opus-4.8`, and `google/gemini-2.5-flash`) by making chat completion calls to the [OrcaRouter API](https://docs.orcarouter.ai). Models are addressed with a `provider/model` namespace, and you can browse the available models in the [OrcaRouter model catalog](https://www.orcarouter.ai/models).
+The `OrcaRouterChatGenerator` enables you to use models from multiple providers (such as `openai/gpt-6-luna`, `anthropic/claude-opus-4.8`, and `google/gemini-2.5-flash`) by making chat completion calls to the [OrcaRouter API](https://docs.orcarouter.ai). Models are addressed with a `provider/model` namespace, and you can browse the available models in the [OrcaRouter model catalog](https://www.orcarouter.ai/models).
 
 This generator also supports OrcaRouter-specific features such as:
 
@@ -94,7 +94,7 @@ from haystack_integrations.components.generators.orcarouter import (
     OrcaRouterChatGenerator,
 )
 
-client = OrcaRouterChatGenerator(model="openai/gpt-4o-mini")
+client = OrcaRouterChatGenerator(model="openai/gpt-6-luna")
 response = client.run([ChatMessage.from_user("What are Agentic Pipelines? Be brief.")])
 print(response["replies"][0].text)
 ```
@@ -127,12 +127,12 @@ from haystack_integrations.components.generators.orcarouter import (
 )
 
 client = OrcaRouterChatGenerator(
-    model="openai/gpt-4o-mini",
+    model="openai/gpt-6-luna",
     generation_kwargs={
         "extra_body": {
             "route": "fallback",
             "models": [
-                "openai/gpt-4o-mini",
+                "openai/gpt-6-luna",
                 "anthropic/claude-haiku-4.5",
                 "google/gemini-2.5-flash",
             ],
@@ -155,7 +155,7 @@ from haystack_integrations.components.generators.orcarouter import (
 )
 
 prompt_builder = ChatPromptBuilder()
-llm = OrcaRouterChatGenerator(model="openai/gpt-4o-mini")
+llm = OrcaRouterChatGenerator(model="openai/gpt-6-luna")
 
 pipe = Pipeline()
 pipe.add_component("builder", prompt_builder)

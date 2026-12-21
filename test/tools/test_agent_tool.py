@@ -58,6 +58,14 @@ class TestAgentResultToString:
         result = {"last_message": message, "exit_reason": "lookup"}
         assert agent_result_to_string(result=result) == json.dumps(message.to_dict())
 
+    def test_exit_reason_tool_keeps_non_ascii_readable(self):
+        origin = ToolCall(id="1", tool_name="lookup", arguments={"city": "東京"})
+        message = ChatMessage.from_tool(tool_result="東京の天気は晴れです。", origin=origin)
+        text = agent_result_to_string(result={"last_message": message, "exit_reason": "lookup"})
+        assert "東京の天気は晴れです。" in text
+        assert "\\u" not in text
+        assert json.loads(text) == message.to_dict()
+
     def test_exit_reason_max_agent_steps(self):
         message = ChatMessage.from_tool(tool_result="42", origin=ToolCall(id="1", tool_name="lookup", arguments={}))
         result = {"last_message": message, "exit_reason": "max_agent_steps"}

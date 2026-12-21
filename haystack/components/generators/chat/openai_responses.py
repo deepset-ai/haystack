@@ -454,10 +454,7 @@ class OpenAIResponsesChatGenerator:
         responses = openai_endpoint_method(**api_args)
 
         if streaming_callback is not None:
-            response_output = self._handle_stream_response(
-                responses,  # type: ignore
-                streaming_callback,
-            )
+            response_output = self._handle_stream_response(responses, streaming_callback)
         else:
             assert isinstance(responses, Response), "Unexpected response type for non-streaming request."
             response_output = [_convert_response_to_chat_message(responses)]
@@ -533,10 +530,7 @@ class OpenAIResponsesChatGenerator:
         responses = await openai_endpoint_method(**api_args)
 
         if streaming_callback is not None:
-            response_output = await self._handle_async_stream_response(
-                responses,  # type: ignore
-                streaming_callback,
-            )
+            response_output = await self._handle_async_stream_response(responses, streaming_callback)
 
         else:
             assert isinstance(responses, Response), "Unexpected response type for non-streaming request."

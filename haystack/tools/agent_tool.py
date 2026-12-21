@@ -37,7 +37,7 @@ def _required_tool_parameters(agent: Agent, inputs_from_state: dict[str, Any] | 
 def agent_result_to_string(result: dict[str, Any]) -> str:
     """Default `outputs_to_string` handler"""
     last_message = result["last_message"]
-    text = last_message.text or json.dumps(last_message.to_dict())
+    text = last_message.text or json.dumps(last_message.to_dict(), ensure_ascii=False)
     exit_reason = result["exit_reason"]
     if exit_reason == _EXIT_REASON_MAX_STEPS:
         text += "\n\n[The Agent reached max_agent_steps and stopped, so this result may be incomplete.]"

@@ -1,0 +1,19 @@
+---
+upgrade:
+  - |
+    This fix only affects pipelines with loops.
+    Fixed ``Pipeline.run()`` and ``Pipeline.run_async()`` returning stale outputs in such pipelines.
+
+    The pipeline result includes outputs that are not connected to any other component.
+    In a loop, a component can run several times. Previously, if a component produced an unconnected
+    output in an earlier run but not in its last run, that output remained in the pipeline result.
+
+    For example, consider a ``ConditionalRouter`` in a retry loop: on each retry, it sends the value
+    back into the loop and emits an unconnected ``reason`` output; on success, it sends the value
+    to the next component. After a retry followed by a success, the pipeline result still included
+    ``reason``, even though the router did not produce it in its last run.
+
+    Now, the pipeline result only includes outputs produced by each component in its last run.
+
+    If you need the unconnected output of an earlier run, such as ``reason`` in the example,
+    connect it to a component outside the loop, such as ``ListJoiner``, and read it from that component's output.

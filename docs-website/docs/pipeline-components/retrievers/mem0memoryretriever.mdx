@@ -117,7 +117,7 @@ pipeline.add_component(
 pipeline.add_component(
     "agent",
     Agent(
-        chat_generator=OpenAIChatGenerator(model="gpt-4o-mini"),
+        chat_generator=OpenAIChatGenerator(model="gpt-6-luna"),
         system_prompt=(
             "Use any system messages at the start of the conversation as long-term memory. "
             "Answer concisely."
