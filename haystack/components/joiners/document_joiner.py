@@ -221,17 +221,11 @@ class DocumentJoiner:
         return output
 
     def _validate_weights_length(self, document_lists: list[list[Document]]) -> None:
-        """
-        Raise a clear error when `weights` does not hold one entry per input list.
-
-        Only the join modes that use `weights` (`merge` and `reciprocal_rank_fusion`) call this. Without the
-        check, the mismatch surfaces as a bare `zip()` error that names neither the component nor the counts.
-        """
+        """Check that each input list has exactly one weight when weights are provided."""
         if self.weights is not None and document_lists and len(self.weights) != len(document_lists):
             raise ValueError(
-                f"DocumentJoiner received a `weights` list of length {len(self.weights)} for "
-                f"{len(document_lists)} document lists. The `weights` parameter must contain exactly one weight "
-                "per input list of documents."
+                "DocumentJoiner requires one weight per input list of documents. "
+                f"Expected {len(document_lists)}, got {len(self.weights)}."
             )
 
     def _merge(self, document_lists: list[list[Document]]) -> list[Document]:

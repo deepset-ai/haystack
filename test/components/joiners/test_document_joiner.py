@@ -203,26 +203,25 @@ class TestDocumentJoiner:
         assert len(output["documents"]) == 1
         assert output["documents"][0].score == 0.0
 
-    @pytest.mark.parametrize("join_mode", ["merge", "reciprocal_rank_fusion"])
-    @pytest.mark.parametrize("weights", [[0.5], [0.2, 0.3, 0.5]])
-    def test_run_with_mismatched_weights_length_raises(self, join_mode, weights):
-        # Regression: a weights list whose length differs from the number of input lists used to surface as a
-        # bare `zip()` error that named neither the component nor the counts.
-        joiner = DocumentJoiner(join_mode=join_mode, weights=weights)
-        documents_1 = [Document(content="a", score=1.0)]
-        documents_2 = [Document(content="b", score=2.0)]
-        with pytest.raises(
-            ValueError, match=rf"DocumentJoiner received a `weights` list of length {len(weights)} for 2 document lists"
-        ):
-            joiner.run([documents_1, documents_2])
-
     def test_run_with_mismatched_weights_length_ignored_for_concatenate(self):
-        # `weights` is documented as ignored for concatenate, so a length mismatch must not raise there.
         joiner = DocumentJoiner(join_mode="concatenate", weights=[0.5])
         documents_1 = [Document(content="a", score=1.0)]
         documents_2 = [Document(content="b", score=2.0)]
         output = joiner.run([documents_1, documents_2])
         assert len(output["documents"]) == 2
+
+    @pytest.mark.parametrize("join_mode", ["merge", "reciprocal_rank_fusion"])
+    @pytest.mark.parametrize("weights", [[0.5], [0.2, 0.3, 0.5]])
+    def test_run_with_mismatched_weights_length_raises(self, join_mode, weights):
+        joiner = DocumentJoiner(join_mode=join_mode, weights=weights)
+        documents_1 = [Document(content="a", score=1.0)]
+        documents_2 = [Document(content="b", score=2.0)]
+        message = (
+            r"^DocumentJoiner requires one weight per input list of documents\. "
+            rf"Expected 2, got {len(weights)}\.$"
+        )
+        with pytest.raises(ValueError, match=message):
+            joiner.run([documents_1, documents_2])
 
     def test_run_with_merge_join_mode_handles_zero_score(self):
         joiner = DocumentJoiner(join_mode="merge", weights=[0.5, 0.5])
