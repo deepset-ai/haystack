@@ -178,14 +178,13 @@ def _consume_continue_run(state: State) -> bool:
 
 def _get_model_exit_reason(messages: list[ChatMessage]) -> str | None:
     """
-    Return the exit reason for a terminal assistant reply without tool calls.
+    Return the exit reason for a terminal assistant reply.
 
-    Incomplete generation reasons take precedence over text so callers can distinguish a partial response from a
-    complete answer. An empty response without a recognized terminal reason does not trigger an exit, preserving the
-    Agent's recovery behavior for malformed tool calls that a Chat Generator discarded.
+    Incomplete generation reasons take precedence over tool calls and text so a truncated or filtered reply is not
+    treated as a complete tool-calling turn. An empty response without a recognized terminal reason does not trigger
+    an exit, preserving the Agent's recovery behavior for malformed tool calls that a Chat Generator discarded.
     """
-    # If the messages list is empty or the last message has tool calls, don't exit.
-    if not messages or any(message.tool_call for message in messages):
+    if not messages:
         return None
 
     last = messages[-1]
@@ -194,11 +193,15 @@ def _get_model_exit_reason(messages: list[ChatMessage]) -> str | None:
     if not last.is_from(ChatRole.ASSISTANT):
         return None
 
-    # If the finish reason on the last message is length or content_filter, exit with that reason.
+    # Incomplete generations stop even when the reply includes tool calls, which may be truncated.
     if last.meta.get("finish_reason") == _EXIT_REASON_LENGTH:
         return _EXIT_REASON_LENGTH
     if last.meta.get("finish_reason") == _EXIT_REASON_CONTENT_FILTER:
         return _EXIT_REASON_CONTENT_FILTER
+
+    # If any message has tool calls, don't exit.
+    if any(message.tool_call for message in messages):
+        return None
 
     # If the last message has text, exit with the text reason.
     if last.text:
@@ -951,10 +954,11 @@ class Agent:
             - "exit_reason": Why the Agent stopped, useful for routing the output downstream (e.g. with a
               `ConditionalRouter`). One of: `"text"` (the model returned a complete reply with no tool calls),
               `"length"` or `"content_filter"` (the model returned an incomplete reply, which may contain partial
-              text), the name of the tool that satisfied a tool exit condition (its result is the last tool message in
-              `messages` whose `tool_call_result.origin.tool_name` matches it, which may not be `last_message` when
-              the model called several tools at once), or `"max_agent_steps"` (the Agent hit `max_agent_steps` before
-              meeting an exit condition), or a custom reason a hook supplied through the `stop_run` state key.
+              text or unexecuted tool calls), the name of the tool that satisfied a tool exit condition (its result
+              is the last tool message in `messages` whose `tool_call_result.origin.tool_name` matches it, which may
+              not be `last_message` when the model called several tools at once), or `"max_agent_steps"` (the Agent
+              hit `max_agent_steps` before meeting an exit condition), or a custom reason a hook supplied through
+              the `stop_run` state key.
             - Additional keys from `state_schema` passed as inputs or set during the run.
         """
         kwargs = {key: value for key, value in kwargs.items() if value is not _InputOmitted}
@@ -1049,10 +1053,11 @@ class Agent:
             - "exit_reason": Why the Agent stopped, useful for routing the output downstream (e.g. with a
               `ConditionalRouter`). One of: `"text"` (the model returned a complete reply with no tool calls),
               `"length"` or `"content_filter"` (the model returned an incomplete reply, which may contain partial
-              text), the name of the tool that satisfied a tool exit condition (its result is the last tool message in
-              `messages` whose `tool_call_result.origin.tool_name` matches it, which may not be `last_message` when
-              the model called several tools at once), or `"max_agent_steps"` (the Agent hit `max_agent_steps` before
-              meeting an exit condition), or a custom reason a hook supplied through the `stop_run` state key.
+              text or unexecuted tool calls), the name of the tool that satisfied a tool exit condition (its result
+              is the last tool message in `messages` whose `tool_call_result.origin.tool_name` matches it, which may
+              not be `last_message` when the model called several tools at once), or `"max_agent_steps"` (the Agent
+              hit `max_agent_steps` before meeting an exit condition), or a custom reason a hook supplied through
+              the `stop_run` state key.
             - Additional keys from `state_schema` passed as inputs or set during the run.
         """
         kwargs = {key: value for key, value in kwargs.items() if value is not _InputOmitted}
@@ -1132,7 +1137,7 @@ class Agent:
             _record_llm_usage(state=exe_context.state, llm_messages=llm_messages)
             _record_context_tokens(state=exe_context.state, llm_messages=llm_messages)
 
-            # Stop when there are no tools, or the model produced a terminal reply without tool calls.
+            # Stop when there are no tools, or the model produced a terminal reply.
             model_exit_reason = _get_model_exit_reason(messages=llm_messages)
             if not current_tools or model_exit_reason is not None:
                 exe_context.counter += 1
@@ -1207,7 +1212,7 @@ class Agent:
             _record_llm_usage(state=exe_context.state, llm_messages=llm_messages)
             _record_context_tokens(state=exe_context.state, llm_messages=llm_messages)
 
-            # Stop when there are no tools, or the model produced a terminal reply without tool calls.
+            # Stop when there are no tools, or the model produced a terminal reply.
             model_exit_reason = _get_model_exit_reason(messages=llm_messages)
             if not current_tools or model_exit_reason is not None:
                 exe_context.counter += 1
