@@ -13,6 +13,7 @@ from haystack.components.agents import Agent
 from haystack.components.generators.chat import MockChatGenerator
 from haystack.components.joiners import BranchJoiner
 from haystack.core.component import component
+from haystack.core.component.types import GreedyVariadic
 from haystack.core.errors import PipelineConnectError, PipelineRuntimeError
 from haystack.core.pipeline import Pipeline
 from haystack.dataclasses import ChatMessage, ChatRole, Document
@@ -76,6 +77,15 @@ class ListChatMessageAcceptor:
 class OptionalListStrAcceptor:
     @component.output_types(result=list[str] | None)
     def run(self, query: str, texts: list[str] | None = None) -> dict[str, list[str] | None]:
+        return {"result": texts}
+
+
+@component
+class GreedyAndOptionalListStrAcceptor:
+    @component.output_types(result=list[str] | None)
+    def run(
+        self, trigger: GreedyVariadic[list[str] | None], texts: list[str] | None = None
+    ) -> dict[str, list[str] | None]:
         return {"result": texts}
 
 
@@ -645,6 +655,26 @@ class TestPipeline:
             "source": {"query": "q", "texts": ["retrieved"]},
             "receiver": {"query": "q", "texts": ["attachment"]},
         }
+        for data, expected in (
+            (without_attachment, None),
+            (with_attachment, ["attachment", "retrieved"]),
+            (without_attachment, None),
+        ):
+            result = await pipeline.run_async(data) if use_async else pipeline.run(data)
+            assert result == {"receiver": {"result": expected}}
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("use_async", [False, True])
+    async def test_connected_list_input_next_to_greedy_input_only_joins_external_values_for_one_run(self, use_async):
+        # `run_async()` runs a component whose greedy input is ready on its own, through a separate code path.
+        pipeline = Pipeline()
+        pipeline.add_component("source", OptionalListStrAcceptor())
+        pipeline.add_component("receiver", GreedyAndOptionalListStrAcceptor())
+        pipeline.connect("source.result", "receiver.trigger")
+        pipeline.connect("source.result", "receiver.texts")
+
+        without_attachment = {"source": {"query": "q"}}
+        with_attachment = {"source": {"query": "q", "texts": ["retrieved"]}, "receiver": {"texts": ["attachment"]}}
         for data, expected in (
             (without_attachment, None),
             (with_attachment, ["attachment", "retrieved"]),
