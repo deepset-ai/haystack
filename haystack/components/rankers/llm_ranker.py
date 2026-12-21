@@ -234,10 +234,10 @@ class LLMRanker:
         :returns:
             The deserialized component instance.
         """
-        init_params = data.get("init_parameters", {})
+        init_params = dict(data.get("init_parameters", {}))
         if init_params.get("chat_generator"):
             deserialize_chatgenerator_inplace(init_params, key="chat_generator")
-        return default_from_dict(cls, data)
+        return default_from_dict(cls, {**data, "init_parameters": init_params})
 
     @component.output_types(documents=list[Document])
     def run(self, query: str, documents: list[Document], top_k: int | None = None) -> dict[str, list[Document]]:
