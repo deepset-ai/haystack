@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    ``DocumentJoiner`` now raises a clear ``ValueError`` when ``weights`` does not contain exactly one weight
+    per input list of documents in the ``merge`` and ``reciprocal_rank_fusion`` join modes. Previously the
+    mismatch surfaced as a bare ``zip()`` error that named neither the component nor the counts.

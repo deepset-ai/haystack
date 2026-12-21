@@ -180,7 +180,9 @@ class DocumentJoiner:
             - `documents`: Merged list of Documents
 
         :raises ValueError:
-            If `top_k` is negative, or `merge_embeddings` encounters conflicting embeddings for the same document ID.
+            If `top_k` is negative, if `weights` does not contain exactly one weight per input list of documents
+            (for the `merge` and `reciprocal_rank_fusion` join modes), or if `merge_embeddings` encounters
+            conflicting embeddings for the same document ID.
         """
         documents = list(documents)
         output_documents = self.join_mode_function(documents)
@@ -218,6 +220,20 @@ class DocumentJoiner:
             output.append(doc_with_best_score)
         return output
 
+    def _validate_weights_length(self, document_lists: list[list[Document]]) -> None:
+        """
+        Raise a clear error when `weights` does not hold one entry per input list.
+
+        Only the join modes that use `weights` (`merge` and `reciprocal_rank_fusion`) call this. Without the
+        check, the mismatch surfaces as a bare `zip()` error that names neither the component nor the counts.
+        """
+        if self.weights is not None and document_lists and len(self.weights) != len(document_lists):
+            raise ValueError(
+                f"DocumentJoiner received a `weights` list of length {len(self.weights)} for "
+                f"{len(document_lists)} document lists. The `weights` parameter must contain exactly one weight "
+                "per input list of documents."
+            )
+
     def _merge(self, document_lists: list[list[Document]]) -> list[Document]:
         """
         Merge multiple lists of Documents and calculate a weighted sum of the scores of duplicate Documents.
@@ -225,6 +241,7 @@ class DocumentJoiner:
         # This check prevents a division by zero when no documents are passed
         if not document_lists:
             return []
+        self._validate_weights_length(document_lists)
 
         scores_map: dict = defaultdict(int)
         documents_map = {}
@@ -268,6 +285,7 @@ class DocumentJoiner:
         """
         Merge multiple lists of Documents and assign scores based on reciprocal rank fusion.
         """
+        self._validate_weights_length(document_lists)
         return _reciprocal_rank_fusion(document_lists, weights=self.weights)
 
     @staticmethod
