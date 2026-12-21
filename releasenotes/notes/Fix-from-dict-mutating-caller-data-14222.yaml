@@ -1,0 +1,9 @@
+---
+fixes:
+  - |
+    Fixed ``from_dict()`` mutating the caller's dictionary for components that take a
+    ``chat_generator`` (and for ``FallbackChatGenerator``). The serialized
+    ``chat_generator`` entry was replaced with a live component instance in place, so
+    the dictionary could no longer be serialized to JSON and a second ``from_dict()``
+    call on the same dictionary failed. ``from_dict()`` now works on a copy of the
+    init parameters and leaves the input dictionary unchanged.
