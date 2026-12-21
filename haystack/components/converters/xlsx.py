@@ -5,12 +5,16 @@
 import io
 import os
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
+from urllib.parse import quote
 
 from haystack import Document, component, logging
 from haystack.components.converters.utils import get_bytestream_from_source, normalize_metadata
 from haystack.dataclasses import ByteStream
 from haystack.lazy_imports import LazyImport
+
+if TYPE_CHECKING:
+    from openpyxl.worksheet.hyperlink import Hyperlink
 
 logger = logging.getLogger(__name__)
 
@@ -89,6 +93,7 @@ class XLSXToDocument:
             - `"markdown"`: `[text](url)`
             - `"plain"`: `text (url)`
             - `"none"`: Only the text is extracted, link addresses are ignored.
+            Links within the workbook show their location, such as `Details!A1`.
         :param store_full_path:
             If True, the full path of the file is stored in the metadata of the document.
             If False, only the file name is stored.
@@ -216,6 +221,16 @@ class XLSXToDocument:
             }
         return mapped_hyperlinks
 
+    def _hyperlink_destination(self, link: "Hyperlink | None") -> str | None:
+        if link is None:
+            return None
+        if link.target or not link.location:
+            return link.target
+        if self.link_format == "markdown":
+            # Encode spaces so the Markdown link stays valid.
+            return "#" + quote(link.location, safe="!$:'")
+        return link.location
+
     def _extract_tables(self, bytestream: ByteStream) -> tuple[list[str], list[dict]]:
         """
         Extract tables from an Excel file.
@@ -243,9 +258,10 @@ class XLSXToDocument:
                 cell_links: dict[tuple[int, int], str] = {}
                 for row in ws.iter_rows():
                     for cell in row:
-                        if cell.hyperlink and cell.hyperlink.target:
+                        destination = self._hyperlink_destination(cell.hyperlink)
+                        if destination:
                             # Store zero-based Excel coordinates; they are translated to filtered positions below.
-                            cell_links[(cell.row - 1, cell.column - 1)] = cell.hyperlink.target
+                            cell_links[(cell.row - 1, cell.column - 1)] = destination
                 hyperlinks_by_sheet[sheet_key] = cell_links
             if any(hyperlinks_by_sheet.values()) and any(key in self.read_excel_kwargs for key in _POSITION_KWARGS):
                 hyperlinks_by_sheet = self._map_hyperlinks_to_dataframe(wb, hyperlinks_by_sheet)

@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    ``XLSXToDocument`` now retains links to cells in the same workbook when
+    ``link_format`` is ``"plain"`` or ``"markdown"``.

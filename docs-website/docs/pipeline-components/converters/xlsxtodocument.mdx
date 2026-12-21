@@ -29,6 +29,8 @@ The `XLSXToDocument` component converts XLSX files into Haystack Documents wit
 
 To see the additional parameters that you can specify with the component initialization, check out the [API Reference](/reference/converters-api#xlsxtodocument).
 
+With `link_format="plain"` or `"markdown"`, a link to a cell in the same workbook shows its location, such as `Details!A1`.
+
 ### Missing values
 
 When neither `keep_default_na` nor `na_values` is supplied in `read_excel_kwargs`, `XLSXToDocument` uses `keep_default_na=False` and `na_values=[""]`. This preserves literal strings such as `"NA"`, `"N/A"`, `"NULL"`, and `"None"` while treating empty cells as missing. Missing values are rendered as blank cells unless you set `table_format_kwargs={"na_rep": "<missing>"}` for CSV or `table_format_kwargs={"missingval": "<missing>"}` for Markdown.

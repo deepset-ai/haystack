@@ -12,6 +12,7 @@ from typing import Any, Literal
 import pytest
 from openpyxl import Workbook
 from openpyxl.styles import Font
+from openpyxl.worksheet.hyperlink import Hyperlink
 
 from haystack.components.converters.xlsx import XLSXToDocument
 from haystack.dataclasses import ByteStream
@@ -263,6 +264,52 @@ class TestXLSXToDocument:
         else:
             assert "Click here (https://example.com)" in content
             assert "Docs (https://python.org)" in content
+
+    @pytest.mark.parametrize("table_format", ["csv", "markdown"])
+    @pytest.mark.parametrize(
+        ("link_format", "expected_cells"),
+        [
+            (
+                "markdown",
+                ["[Runbook](#Details!A1)", "[Escalation](#'Ops%20Details'!A1)", "[Docs](https://example.com/docs)"],
+            ),
+            ("plain", ["Runbook (Details!A1)", "Escalation ('Ops Details'!A1)", "Docs (https://example.com/docs)"]),
+            ("none", ["Runbook", "Escalation", "Docs"]),
+        ],
+    )
+    def test_same_workbook_hyperlink_locations(
+        self,
+        tmp_path: Path,
+        table_format: Literal["csv", "markdown"],
+        link_format: Literal["markdown", "plain", "none"],
+        expected_cells: list[str],
+    ) -> None:
+        workbook = Workbook()
+        sheet = workbook.active
+        assert sheet is not None
+        sheet.title = "Summary"
+        sheet.append(["Runbook", "Escalation", "Docs"])
+        sheet["A1"].hyperlink = Hyperlink(ref="A1", location="Details!A1")
+        sheet["B1"].hyperlink = Hyperlink(ref="B1", location="'Ops Details'!A1")
+        sheet["C1"].hyperlink = "https://example.com/docs"
+        workbook.create_sheet("Details")["A1"] = "Restart procedure"
+        workbook.create_sheet("Ops Details")["A1"] = "Escalation procedure"
+        path = tmp_path / "runbook.xlsx"
+        workbook.save(path)
+        workbook.close()
+
+        result = XLSXToDocument(sheet_name="Summary", table_format=table_format, link_format=link_format).run(
+            sources=[path]
+        )
+
+        assert len(result["documents"]) == 1
+        content = result["documents"][0].content
+        assert content is not None
+        if table_format == "csv":
+            cells = list(csv.reader(io.StringIO(content)))[-1][1:]
+        else:
+            cells = [cell.strip() for cell in content.splitlines()[-1].split("|")[2:-1]]
+        assert cells == expected_cells
 
     @pytest.mark.parametrize(
         ("read_excel_kwargs", "expected_content"),
