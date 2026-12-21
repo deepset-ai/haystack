@@ -86,7 +86,7 @@ class FallbackChatGenerator:
     def from_dict(cls, data: dict[str, Any]) -> FallbackChatGenerator:
         """Rebuild the component from a serialized representation, restoring nested chat generators."""
         # Reconstruct nested chat generators from their serialized dicts
-        init_params = data.get("init_parameters", {})
+        init_params = dict(data.get("init_parameters", {}))
         serialized = init_params.get("chat_generators") or []
         deserialized: list[Any] = []
         for g in serialized:
@@ -95,8 +95,7 @@ class FallbackChatGenerator:
             deserialize_component_inplace(holder, key="component")
             deserialized.append(holder["component"])
         init_params["chat_generators"] = deserialized
-        data["init_parameters"] = init_params
-        return default_from_dict(cls, data)
+        return default_from_dict(cls, {**data, "init_parameters": init_params})
 
     def warm_up(self) -> None:
         """Warm up all underlying chat generators."""
