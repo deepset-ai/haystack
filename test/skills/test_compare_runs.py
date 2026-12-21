@@ -2,37 +2,12 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-import importlib.util
 import json
-import sys
 from pathlib import Path
 
 import pytest
-
-_SCRIPTS = Path(__file__).resolve().parents[2] / "skills" / "langchain-to-haystack" / "scripts"
-
-
-def _load(name):
-    """Load a script of the skill once. The recorders import `behavior_record` by its name."""
-    if name not in sys.modules:
-        spec = importlib.util.spec_from_file_location(name, _SCRIPTS / f"{name}.py")
-        assert spec is not None and spec.loader is not None
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = module
-        spec.loader.exec_module(module)
-    return sys.modules[name]
-
-
-_record_module = _load("behavior_record")
-_compare_module = _load("compare_runs")
-Record = _record_module.Record
-message = _record_module.message
-tool = _record_module.tool
-tool_call = _record_module.tool_call
-RecordError = _compare_module.RecordError
-Status = _compare_module.Status
-compare_records = _compare_module.compare_records
-main = _compare_module.main
+from behavior_record import Record, message, tool, tool_call
+from compare_runs import RecordError, Status, compare_records, main
 
 _PARAMETERS = {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}
 _ONLY_SPACES = "only spaces or line breaks at the start or the end differ"
@@ -262,16 +237,6 @@ _DIFFERENCES = [
         },
     ),
     (
-        _other_tool_result,
-        {
-            "behavior": "tool_calls",
-            "where": "after model call 1",
-            "note": "`get_weather`, the result degrees differs",
-            "old": 12,
-            "new": "12",
-        },
-    ),
-    (
         _tool_fails_on_one_side,
         {
             "behavior": "tool_calls",
@@ -340,6 +305,46 @@ class TestStatuses:
         assert statuses[expected["behavior"]] == Status(scenario="E1", status="different", **expected)
         others = {behavior: item.status for behavior, item in statuses.items() if behavior != expected["behavior"]}
         assert others == {behavior: status for behavior, status in _SAME_RUN.items() if behavior in others}
+
+    def test_what_a_tool_function_gave_back_is_listed_and_not_counted_as_a_difference(self):
+        old, new = _pair(scenarios=("E1", "E2"))
+        _other_tool_result(old, new)
+        new["runs"][1]["tool_calls"][0] = {**new["runs"][1]["tool_calls"][0], "error": "KeyError: city"}
+        old["runs"][1]["tool_calls"][0] = {**old["runs"][1]["tool_calls"][0], "error": "ValueError: no such city"}
+        for record in (old, new):
+            del record["runs"][1]["tool_calls"][0]["result"]
+
+        comparison = compare_records(old, new)
+
+        assert not comparison.differs
+        assert {item.status for item in comparison.scenarios if item.behavior == "tool_calls"} == {"same"}
+        assert comparison.tool_results == [
+            {
+                "scenario": "E1",
+                "where": "after model call 1",
+                "tool": "get_weather",
+                "old": {"sky": "cloudy", "degrees": 12},
+                "new": {"sky": "cloudy", "degrees": "12"},
+            },
+            {
+                "scenario": "E2",
+                "where": "after model call 1",
+                "tool": "get_weather",
+                "old": "ValueError: no such city",
+                "new": "KeyError: city",
+            },
+        ]
+
+    def test_result_of_a_stand_in_in_a_replay_is_not_listed(self):
+        # In a replay, a stand-in of the new side gives back the text that the model of the old side read.
+        old, new = _pair(kind="model")
+        new["kind"] = "replay"
+        new["stand_ins"] = ["get_weather"]
+        new["runs"][0]["tool_calls"][0]["result"] = "Cloudy, 12 degrees"
+
+        comparison = compare_records(old, new)
+
+        assert (comparison.differs, comparison.tool_results) == (False, [])
 
     def test_every_difference_of_a_behavior_is_reported(self):
         old, new = _pair()
@@ -536,10 +541,11 @@ class TestRecordsThatCannotBeUsed:
         ):
             compare_records(new, old)
 
-    def test_records_of_runs_that_do_not_belong_together_are_refused(self):
+    @pytest.mark.parametrize("old_kind, new_kind", [("scripted", "replay"), ("replay", "replay"), ("model", "model")])
+    def test_records_of_runs_that_do_not_belong_together_are_refused(self, old_kind, new_kind):
         old, new = _pair()
-        new["kind"] = "replay"
-        with pytest.raises(RecordError, match="the old one is 'scripted' and the new one is 'replay'"):
+        old["kind"], new["kind"] = old_kind, new_kind
+        with pytest.raises(RecordError, match=f"the old one is '{old_kind}' and the new one is '{new_kind}'"):
             compare_records(old, new)
 
     def test_record_that_does_not_fit_the_format_is_refused_with_every_problem(self):
@@ -639,7 +645,15 @@ class TestCommandLine:
 
         assert main(["--json", *self._write(tmp_path, old, new)]) == 1
         printed = json.loads(capsys.readouterr().out)
-        assert sorted(printed) == ["only_in_new", "only_in_old", "scenarios", "stand_ins", "summary", "used_up"]
+        assert sorted(printed) == [
+            "only_in_new",
+            "only_in_old",
+            "scenarios",
+            "stand_ins",
+            "summary",
+            "tool_results",
+            "used_up",
+        ]
         assert printed["scenarios"][-1] == {
             "scenario": "E1",
             "behavior": "final_answer",
@@ -651,6 +665,29 @@ class TestCommandLine:
             "more": [],
             "as_in": "",
         }
+
+    def test_result_of_a_tool_function_that_differs_is_printed_below_the_scenarios(self, tmp_path, capsys):
+        old, new = _pair()
+        _other_tool_result(old, new)
+
+        assert main(self._write(tmp_path, old, new)) == 0
+        printed = capsys.readouterr().out
+        assert (
+            "\nWhat the function of a tool gave back differs. This is listed and not counted as a difference: "
+            'what the model read of it is compared under "messages of each model call".\n'
+            "E1: after model call 1, `get_weather`\n"
+            '    old: {"sky": "cloudy", "degrees": 12}\n'
+            '    new: {"sky": "cloudy", "degrees": "12"}\n'
+            "\nSummary\n"
+        ) in printed
+        assert "tool calls and their arguments: same\n" in printed
+
+    def test_exit_code_is_2_when_the_records_do_not_belong_together(self, tmp_path, capsys):
+        old, new = _pair()
+        old["kind"] = new["kind"] = "replay"
+
+        assert main(self._write(tmp_path, old, new)) == 2
+        assert capsys.readouterr().err.startswith("The records don't belong together: the old one is 'replay'")
 
     def test_exit_code_is_2_when_a_record_cannot_be_read(self, tmp_path, capsys):
         paths = self._write(tmp_path, *_pair())

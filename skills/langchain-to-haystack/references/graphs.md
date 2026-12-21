@@ -25,8 +25,10 @@ In step 1, write down with `file:line`:
 - how the graph is called: the first state, and the `config` (`recursion_limit`, `thread_id`)
 - what `compile(...)` gets: a `checkpointer`, `interrupt_before`, `interrupt_after`
 
-If the code sets no `recursion_limit`, a compiled graph allows 10,007 steps. For a workflow whose loops end by
-their own condition this is only a guard: leave it out of the spec.
+If the code sets no `recursion_limit`, the limit comes from the installed LangGraph: 25 graph steps with
+LangGraph 1.0.2, and 10,007 with LangGraph 1.3. "Limits" in `concept-mapping.md` says how to find it. If the loops
+of the workflow end by their own condition before that number, the limit is only a guard: leave it out of the spec.
+If a loop can reach it, the run ends with `GraphRecursionError` there: write that into the spec as `[inferred]`.
 
 Then decide with `agent-or-pipeline.md`: a loop of a model and its tools becomes an `Agent`, a fixed order of model
 calls becomes a `Pipeline`. For `checkpointer`, `interrupt`, `Send`, a subgraph or `graph.stream`, load `gaps.md`.

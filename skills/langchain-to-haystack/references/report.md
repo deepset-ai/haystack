@@ -63,6 +63,8 @@ write "Requirements" and "Technical decisions" once per spec.
 | Structured output | | | |
 | Final answer | | | |
 - Scenarios: <names>. Stand-ins: <tools>. Records: <folder>
+- The old code on a model: <its own model | <model ID> in the place of <model ID>, which is gone | no run of the
+  old code on a model: <reason> | the user said no>
 - Model ID and model parameters: <same, or what differs>
 - Not shown by this comparison: what the real model answers to the new code.
 

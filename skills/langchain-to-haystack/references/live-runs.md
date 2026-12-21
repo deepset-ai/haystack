@@ -10,7 +10,7 @@ real one.
 - What the user agreed to: the estimate is the limit of what you may spend
 - Limits for every run: a time limit per request and per example, one example at a time
 - One process per example, with a log: the two scripts, and how to count model calls and tokens
-- The old code on the model: the script for the run in step 3
+- The old code on the model: the script for the run in step 3, and which model it runs with
 - When to stop
 - What goes into the report
 
@@ -36,11 +36,15 @@ you may spend, for each of the two runs on its own:
   model and other arguments as the built code, plus the limits. For `OpenAIChatGenerator` and the OpenAI
   embedders, these are `timeout=60` and `max_retries=0`. For another ChatGenerator, look up its arguments for the
   timeout and the retries. Do the same for the embedders, and for every hook with a ChatGenerator of its own.
+  If the code sets a timeout for a request itself, that one holds, in the old code as in the code you built from
+  it: don't lower it for the check. A model that thinks for a long time can need it.
 - **A time limit for the whole example.** A request limit doesn't bound a loop with many calls. Run every example
   as a process of its own and stop it after a fixed time, as in the script below. Take the most model calls the
-  estimate allows, those of hooks included, times 60 seconds, the time limit of one request. Add the time that the
-  tools can take, or a slow tool stops a run that would have finished: for every tool call that reaches a
-  service, the time limit of that call, or 30 seconds if it has none. Take at least 120 seconds.
+  estimate allows, those of hooks included, times the time limit of one request: 60 seconds, or the timeout that
+  the code sets itself. A code that waits up to 300 seconds for a request needs 300 seconds per model call here,
+  or the limit of the example stops a run that the code would have finished. Add the time that the tools can
+  take, or a slow tool stops a run that would have finished: for every tool call that reaches a service, the
+  time limit of that call, or 30 seconds if it has none. Take at least 120 seconds.
 - **One example at a time,** the cheapest one first. Read its result before you start the next one.
 
 ## One process per example, with a log
@@ -160,13 +164,34 @@ recorder.write(here / "old-model.json", add=True)
   line that the script prints. If they are more than the estimate, stop after that example and tell the user. The
   time limit of the example is what stops a run that loops.
 - If the old code sets no timeout, a request can hang until the time limit of the example. Don't add one to the
-  old code.
+  old code. If it sets one, count the time limit of the example with it, see "Limits for every run".
 - An exception of the old code doesn't stop the script: the run ends as `error` and the line names the exception.
   Read it before you start the next example.
-- The model of the old code may be gone, see "Is the model still there?" in `chat-models.md`. Then the old code
-  runs with the model that the approved spec names, if it can be given that model without a change to its files,
-  for example through an environment variable or an argument. If it can't, don't run it: the report says that
-  the old code was not run on a model, and why.
+
+### Which model the old code runs with
+
+The old code runs with the model that its files name. If that model is gone, see "Is the model still there?" in
+`chat-models.md`, it runs with the model that the approved spec names. Give it that model in the first of these
+ways that works, and change no file of the old code:
+
+1. **The code already reads the model ID from outside:** an environment variable, an argument of the function
+   that your script calls, or a setting that the caller passes. Set it there, in your script only.
+2. **Your script builds the old code again,** the way the script of the scripted runs does: with the same model
+   class, the same other arguments, and the model ID of the spec. It puts what it built in the place of the old
+   one, for example `module.agent = create_agent(model=ChatOpenAI(model=MODEL_OF_THE_SPEC), ...)`.
+3. **Neither works.** The model class of the old code is too old for the model, the provider refuses a parameter
+   that this class always sends, or the provider answers that the model doesn't exist. The outcome then has a
+   name: **no run of the old code on a model.** Stop at the first such answer. Don't try a third model, another
+   model class or a newer package, and don't change the old code: each of these compares something else than the
+   old code.
+
+What follows from each way:
+
+- With way 1 or 2 and the model of the spec, the record shows the old code on a model that it was not written
+  for. Say so in the report, with both model IDs.
+- With "no run of the old code on a model", there is no replay. In the table "Compared with the old code", every
+  row of the column "On the replies of the real model" is `not compared`, with the reason. The scripted runs and
+  the run of the new code on the model are not touched by this.
 
 ## When to stop
 
@@ -190,3 +215,7 @@ the time, the number of model calls and the tokens. One more line for the run of
 and the number of model calls of each. Add the path of the log, the limits you set, and every example that did not run,
 with the reason. The limits belong to the check only: say that the code you built sets no timeout and no number of
 retries of its own, if the old code set none.
+
+Under "Compared with the old code", the line "The old code on a model" says which model the old code ran with:
+its own, the model of the spec in the place of one that is gone, or "no run of the old code on a model" with the
+reason, see "Which model the old code runs with".

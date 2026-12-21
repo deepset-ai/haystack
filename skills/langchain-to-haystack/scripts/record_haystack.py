@@ -25,14 +25,17 @@ Use it in a small script that builds the new agent or pipeline and runs the scen
 - ``recorder.generator()`` is a ``MockChatGenerator`` that answers with the replies of the scenario and writes down
   the messages and the tools of every call. It calls no real model.
 - ``recorder.stand_in(tool)`` gives a tool that the model reads the same about and that answers from the
-  ``tool_results`` of the scenario. ``recorder.watch(tool)`` runs the real tool. Both write the call down.
+  ``tool_results`` of the scenario. It runs no code of the tool. ``recorder.watch(tool)`` runs the real tool. Both
+  write the call down, with the arguments that the model can send.
 - To run on the replies that the old code got from a real model, use ``HaystackRecorder("replay")`` with the
-  scenarios that ``behavior_record.replay_scenarios`` makes from the record of the old code.
+  scenarios that ``behavior_record.replay_scenarios`` makes from the record of the old code. A stand-in then hands
+  the model the text that the model of the old code read as the result of the tool.
 
 The module needs ``haystack-ai`` 3.4.1 or later and ``behavior_record.py`` next to it.
 """
 
 import copy
+import functools
 import inspect
 import json
 from typing import Any
@@ -89,6 +92,8 @@ class HaystackRecorder(Recorder):
     :param limit_errors: The exception classes that the new code raises when it stops at its limit of steps, for
         example the error that its entry point raises for the exit reason ``max_agent_steps``. A run that ends with
         one of them counts as ``limit``, as a run of the old code does that ends with its limit error.
+    :param error_classes: Exception classes that are not built in, by the name that a ``{"raises": ...}`` entry of
+        a scenario uses for them under ``type``. Without it, such an entry raises a ``RuntimeError``.
     :raises ValueError: If ``kind`` is not one of the two values.
     """
 
@@ -98,6 +103,7 @@ class HaystackRecorder(Recorder):
         *,
         not_recorded: dict[str, str] | None = None,
         limit_errors: tuple[type[BaseException], ...] = (),
+        error_classes: dict[str, type[Exception]] | None = None,
     ) -> None:
         if kind not in ("scripted", "replay"):
             raise ValueError(
@@ -110,6 +116,7 @@ class HaystackRecorder(Recorder):
             made_with=f"haystack-ai {haystack.__version__}",
             not_recorded=not_recorded,
             limit_errors=limit_errors,
+            error_classes=error_classes,
         )
 
     def generator(self) -> MockChatGenerator:
@@ -129,7 +136,7 @@ class HaystackRecorder(Recorder):
         try:
             reply = run.next_reply()
             if is_scripted_failure(reply):
-                raise_scripted(reply)
+                raise_scripted(reply, self.error_classes)
         except Exception as error:
             # The scenario ran out, or it says that this model call fails.
             run.model_call(heard, given, error=describe(error))
@@ -167,63 +174,109 @@ class HaystackRecorder(Recorder):
             structured_output=result.get(structured_output_key) if structured_output_key else NOT_GIVEN,
         )
 
-    def stand_in(self, new_tool: Tool) -> Tool:
+    def stand_in(self, new_tool: Tool, *, as_text: bool | None = None) -> Tool:
         """
         Give a stand-in for a tool: the model reads the same about it, and it answers from the scenario.
 
-        The stand-in doesn't run the code of the tool. Every call takes the next entry that ``tool_results`` of the
-        active scenario has under the name of the tool, and goes into the record.
+        The stand-in runs no code of the tool: not its function, and not what a ``ComponentTool`` or another
+        subclass does to warm up. Every call takes the next entry that ``tool_results`` of the active scenario has
+        under the name of the tool, and goes into the record.
 
         :param new_tool: The tool.
+        :param as_text: Whether an entry of the scenario is the text that the model reads. The stand-in then hands
+            it to the model as it is, without the ``outputs_to_string`` of the tool, and writes nothing into the
+            state for ``outputs_to_state``. If ``False``, an entry is what the function of the tool gives back, and
+            the tool turns it into text and into state as it always does. Defaults to ``True`` in a replay, whose
+            entries are what the model of the old code read, and to ``False`` in scripted runs.
         :returns: The stand-in, to pass to the new code in the place of the tool.
         """
-        return self._wrapped(new_tool, real=False)
+        return self._wrapped(new_tool, real=False, as_text=self.record.kind == "replay" if as_text is None else as_text)
 
     def watch(self, new_tool: Tool) -> Tool:
         """
         Give a tool that runs as it is and writes every call down.
 
-        In a scenario that has ``tool_results`` for the tool, it answers from them like a stand-in. So one scenario
-        can make a tool fail that runs as it is in the others.
+        In a scripted run, a scenario that has ``tool_results`` for the tool makes it answer from them like a
+        stand-in. So one scenario can make a tool fail that runs as it is in the others. In a replay, a watched
+        tool always runs.
 
         :param new_tool: The tool.
         :returns: The watched tool, to pass to the new code in the place of the tool.
         """
         return self._wrapped(new_tool, real=True)
 
-    def _wrapped(self, new_tool: Tool, *, real: bool) -> Tool:
+    def _wrapped(self, new_tool: Tool, *, real: bool, as_text: bool = False) -> Tool:
         name, function, async_function = new_tool.name, new_tool.function, new_tool.async_function
         self.wrapped(name, real=real)
-        shape = inspect.signature(function or async_function)
+        target = function if function is not None else async_function
+        # What the model can send. Haystack adds the state and the values of `inputs_from_state` to a call.
+        sent = set(new_tool.parameters.get("properties") or {})
+        try:
+            # The signature of the function itself: a decorator can take arguments that the function below it
+            # doesn't take.
+            shape = inspect.signature(target, follow_wrapped=False)
+        except (TypeError, ValueError):
+            shape = None
 
-        def refuse(arguments: dict[str, Any]) -> None:
+        def refused(arguments: dict[str, Any]) -> TypeError | None:
             """
-            Let Python refuse arguments that the function of the tool doesn't take, before anything is written down.
+            Say whether Python refuses arguments that the function of the tool doesn't take.
 
             Haystack doesn't check the arguments of the model, so a missing or an extra one only fails when the
-            function is called. No code of the tool runs then, and the record should not show a call.
+            function is called. No code of the tool runs then, and the record shows no call.
             """
             try:
-                shape.bind(**arguments)
-            except TypeError:
-                if function is not None:
-                    function(**arguments)
-                raise
+                if shape is not None:
+                    shape.bind(**arguments)
+            except TypeError as error:
+                return error
+            return None
 
         def call(**arguments: Any) -> Any:
-            refuse(arguments)
-            if function is None or self.answers_from_scenario(name, real=real):
-                return self.stand_in_result(name, arguments)
-            return self.call_tool(name, arguments, lambda: function(**arguments))
+            from_scenario = function is None or self.answers_from_scenario(name, real=real)
+            error = refused(arguments)
+            if error is not None and from_scenario:
+                # A stand-in doesn't call the function, not even to get the error of Python itself.
+                raise error
+            if error is not None:
+                return function(**arguments)
+            recorded = {key: value for key, value in arguments.items() if key in sent}
+            if from_scenario:
+                return self.stand_in_result(name, recorded)
+            return self.call_tool(name, recorded, lambda: function(**arguments))
 
         async def call_async(**arguments: Any) -> Any:
-            refuse(arguments)
-            if async_function is None or self.answers_from_scenario(name, real=real):
-                return self.stand_in_result(name, arguments)
-            return await self.call_tool_async(name, arguments, lambda: async_function(**arguments))
+            from_scenario = async_function is None or self.answers_from_scenario(name, real=real)
+            error = refused(arguments)
+            if error is not None and from_scenario:
+                raise error
+            if error is not None:
+                return await async_function(**arguments)
+            recorded = {key: value for key, value in arguments.items() if key in sent}
+            if from_scenario:
+                return self.stand_in_result(name, recorded)
+            return await self.call_tool_async(name, recorded, lambda: async_function(**arguments))
 
+        # `functools.wraps` gives a wrapper the parameters of the function: Haystack reads them to hand the `State`
+        # to a parameter of that type.
+        if not real:
+            # A plain `Tool` and not a copy of the tool: a subclass such as `ComponentTool` warms up its component
+            # before a call, which is code of the tool.
+            stand_in = Tool(
+                name=name,
+                description=new_tool.description,
+                parameters=new_tool.parameters,
+                function=functools.wraps(target)(call),
+            )
+            # Set after the checks of `Tool`, which the tool itself has passed: they read the parameters of the
+            # function, and the function of a `ComponentTool` has none of its own.
+            stand_in.inputs_from_state = new_tool.inputs_from_state
+            if not as_text:
+                stand_in.outputs_to_string = new_tool.outputs_to_string
+                stand_in.outputs_to_state = new_tool.outputs_to_state
+            return stand_in
         # A copy and not `dataclasses.replace`: a subclass such as `ComponentTool` has another `__init__`.
-        wrapped = copy.copy(new_tool)
-        wrapped.function = call if function is not None or not real else None
-        wrapped.async_function = call_async if real and async_function is not None else None
-        return wrapped
+        watched = copy.copy(new_tool)
+        watched.function = functools.wraps(function)(call) if function is not None else None
+        watched.async_function = functools.wraps(async_function)(call_async) if async_function is not None else None
+        return watched

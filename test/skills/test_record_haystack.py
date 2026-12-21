@@ -2,42 +2,29 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-import importlib.util
+import functools
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
+from behavior_record import replay_scenarios
+from compare_runs import compare_records
 from pydantic import BaseModel
+from record_haystack import HaystackRecorder
 
 import haystack
-from haystack.components.agents import Agent
+from haystack import component
+from haystack.components.agents import Agent, State
 from haystack.dataclasses import ChatMessage
 from haystack.hooks.structured_output import StructuredOutputHook
-from haystack.tools import Tool
+from haystack.tools import ComponentTool, Tool
 
 _ROOT = Path(__file__).resolve().parents[2]
-_SCRIPTS = _ROOT / "skills" / "langchain-to-haystack" / "scripts"
 # Written by `record_langchain.py` with langchain 1.5.3: a `create_agent` with the system prompt, the tool and the
 # scenarios below, run on the scripted model.
 _OLD_RECORD = _ROOT / "test" / "test_files" / "json" / "langchain_weather_agent_record.json"
 
-
-def _load(name):
-    """Load a script of the skill once. The recorders import `behavior_record` by its name."""
-    if name not in sys.modules:
-        spec = importlib.util.spec_from_file_location(name, _SCRIPTS / f"{name}.py")
-        assert spec is not None and spec.loader is not None
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = module
-        spec.loader.exec_module(module)
-    return sys.modules[name]
-
-
-replay_scenarios = _load("behavior_record").replay_scenarios
-compare_records = _load("compare_runs").compare_records
-HaystackRecorder = _load("record_haystack").HaystackRecorder
 
 _SYSTEM_PROMPT = "You are a weather assistant."
 _PARAMETERS = {
@@ -83,9 +70,57 @@ async def _get_time_async(city: str) -> str:
     return f"09:00 in {city}"
 
 
-def _weather_tool():
+def _with_client(function):
+    """Hand a client to a tool function, as a decorator of a project does."""
+
+    @functools.wraps(function)
+    def wrapper(**arguments):
+        return function(client="the real client", **arguments)
+
+    return wrapper
+
+
+@_with_client
+def _get_time_with_client(city: str, client: str) -> str:
+    raise AssertionError("A stand-in must not run the tool.")
+
+
+def _remember_city(city: str, state: State) -> str:
+    state.set("city", city)
+    return f"Noted {city}."
+
+
+def _greet(city: str, user: str) -> str:
+    return f"Hello {user} in {city}."
+
+
+def _forecast_text(forecast: dict[str, Any]) -> str:
+    return f"{forecast['sky']}, {forecast['degrees']} degrees"
+
+
+@component
+class _Search:
+    """A component that says what ran of it."""
+
+    def __init__(self) -> None:
+        self.ran: list[str] = []
+
+    def warm_up(self) -> None:
+        self.ran.append("warm_up")
+
+    @component.output_types(documents=list[str])
+    def run(self, query: str) -> dict[str, list[str]]:
+        self.ran.append("run")
+        return {"documents": [f"A real document about {query}."]}
+
+
+def _weather_tool(**options):
     return Tool(
-        name="get_weather", description="Return the weather in a city.", parameters=_PARAMETERS, function=_get_weather
+        name="get_weather",
+        description="Return the weather in a city.",
+        parameters=_PARAMETERS,
+        function=_get_weather,
+        **options,
     )
 
 
@@ -232,14 +267,118 @@ class TestScriptedRuns:
 
         run = _record(HaystackRecorder("scripted"), [scenario], tmp_path)["runs"][0]
 
+        # The stand-in doesn't call the function, so the error is not word for word the one of the call.
         assert run["tool_calls"] == []
         assert run["model_calls"][1]["messages"][-1] == {
             "role": "tool",
             "text": "Failed to invoke Tool `get_weather` with parameters {'days': 2}. "
-            "Error: _get_weather() missing 1 required positional argument: 'city'",
+            "Error: missing a required argument: 'city'",
             "tool_call_id": "call_1_0",
             "error": True,
         }
+
+    def test_call_of_a_watched_tool_that_python_refuses_fails_with_the_error_of_the_call(self, tmp_path):
+        recorder = HaystackRecorder("scripted")
+        scenario = {
+            "name": "time",
+            "input": "What time is it?",
+            "replies": [{"tool_calls": [{"name": "get_time", "arguments": {}}]}, {"text": "Which city?"}],
+        }
+
+        run = _record(recorder, [scenario], tmp_path, tools=[recorder.watch(_time_tool(function=_get_time))])["runs"][0]
+
+        assert run["tool_calls"] == []
+        assert run["model_calls"][1]["messages"][-1]["text"] == (
+            "Failed to invoke Tool `get_time` with parameters {}. "
+            "Error: _get_time() missing 1 required positional argument: 'city'"
+        )
+
+    def test_stand_in_does_not_run_a_function_behind_a_decorator_that_adds_an_argument(self, tmp_path):
+        recorder = HaystackRecorder("scripted")
+        scenario = {
+            "name": "time",
+            "input": "What time is it in Berlin?",
+            "replies": [{"tool_calls": [{"name": "get_time", "arguments": {"city": "Berlin"}}]}, {"text": "09:00."}],
+            "tool_results": {"get_time": ["09:00 in Berlin"]},
+        }
+        stand_in = recorder.stand_in(_time_tool(function=_get_time_with_client))
+
+        run = _record(recorder, [scenario], tmp_path, tools=[stand_in])["runs"][0]
+
+        assert run["tool_calls"] == [
+            {"turn": 1, "name": "get_time", "arguments": {"city": "Berlin"}, "result": "09:00 in Berlin"}
+        ]
+        assert run["model_calls"][1]["messages"][-1]["text"] == "09:00 in Berlin"
+
+    def test_stand_in_of_a_component_tool_runs_nothing_of_the_component(self):
+        search = _Search()
+        search_tool = ComponentTool(
+            component=search,
+            name="search",
+            description="Search the documents.",
+            outputs_to_string={"source": "documents", "handler": " | ".join},
+            outputs_to_state={"documents": {"source": "documents"}},
+        )
+        recorder = HaystackRecorder("scripted")
+        stand_in = recorder.stand_in(search_tool)
+        agent = Agent(
+            chat_generator=recorder.generator(), tools=[stand_in], state_schema={"documents": {"type": list[str]}}
+        )
+        scenario: dict[str, Any] = {
+            "name": "search",
+            "input": "What is the weather in Berlin?",
+            "replies": [{"tool_calls": [{"name": "search", "arguments": {"query": "Berlin"}}]}, {"text": "Cloudy."}],
+            "tool_results": {"search": [{"documents": ["Berlin is cloudy.", "Berlin is cold."]}]},
+        }
+
+        with recorder.run(scenario) as run:
+            result = agent.run(messages=[ChatMessage.from_user(scenario["input"])])
+            recorder.finish_agent(result)
+
+        assert search.ran == []
+        assert type(stand_in) is Tool
+        assert stand_in.tool_spec == search_tool.tool_spec
+        # The stand-in turns its result into text and into state the way the tool does.
+        assert run.model_calls[1]["messages"][-1]["text"] == "Berlin is cloudy. | Berlin is cold."
+        assert result["documents"] == ["Berlin is cloudy.", "Berlin is cold."]
+        assert run.tool_calls[0]["arguments"] == {"query": "Berlin"}
+
+    def test_watched_tool_gets_the_state_and_what_haystack_takes_from_it(self):
+        parameters = {"properties": {"city": {"type": "string"}}, "required": ["city"], "type": "object"}
+        remember = Tool(name="remember", description="Remember a city.", parameters=parameters, function=_remember_city)
+        greet = Tool(
+            name="greet",
+            description="Greet the user.",
+            parameters=parameters,
+            function=_greet,
+            inputs_from_state={"user_name": "user"},
+        )
+        recorder = HaystackRecorder("scripted")
+        agent = Agent(
+            chat_generator=recorder.generator(),
+            tools=[recorder.watch(remember), recorder.watch(greet)],
+            state_schema={"city": {"type": str}, "user_name": {"type": str}},
+        )
+        calls = [
+            {"name": "remember", "arguments": {"city": "Berlin"}},
+            {"name": "greet", "arguments": {"city": "Berlin"}},
+        ]
+        scenario: dict[str, Any] = {
+            "name": "state",
+            "input": "I am in Berlin.",
+            "replies": [{"tool_calls": calls}, {"text": "Hello."}],
+        }
+
+        with recorder.run(scenario) as run:
+            result = agent.run(messages=[ChatMessage.from_user(scenario["input"])], user_name="Ada")
+            recorder.finish_agent(result)
+
+        assert result["city"] == "Berlin"
+        # The record has the arguments that the model can send, not the ones that Haystack adds.
+        assert sorted(run.tool_calls, key=lambda call: call["name"]) == [
+            {"turn": 1, "name": "greet", "arguments": {"city": "Berlin"}, "result": "Hello Ada in Berlin."},
+            {"turn": 1, "name": "remember", "arguments": {"city": "Berlin"}, "result": "Noted Berlin."},
+        ]
 
     def test_model_call_fails_the_way_the_scenario_says(self, tmp_path):
         scenario = {**_E1, "replies": [{"raises": "The provider is down.", "type": "ConnectionError"}]}
@@ -365,3 +504,35 @@ class TestAgainstTheOldCode:
             "failing-tool: on the new side, Scenario 'failing-tool' has 1 replies, and the code asked for one more."
         ]
         assert statuses["failing-tool", "exit"] == "not compared"
+
+    def test_stand_in_of_a_replay_hands_the_model_the_text_that_the_old_model_read(self, tmp_path):
+        # The new tool gives back an object and makes the text of it. The record of the old code has the text.
+        weather = _weather_tool(outputs_to_string={"handler": _forecast_text})
+        old = {**json.loads(_OLD_RECORD.read_text(encoding="utf-8")), "kind": "model"}
+        old["runs"] = [run for run in old["runs"] if run["scenario"] == "E1"]
+        scripted = {**_E1, "tool_results": {"get_weather": [{"sky": "Cloudy", "degrees": 12}]}}
+
+        recorders = HaystackRecorder("replay"), HaystackRecorder("scripted")
+        replay = _record(recorders[0], replay_scenarios([_E1], old), tmp_path, tools=[recorders[0].stand_in(weather)])
+        on_a_scenario = _record(recorders[1], [scripted], tmp_path, tools=[recorders[1].stand_in(weather)])
+
+        assert replay["runs"][0]["tool_calls"][0]["result"] == "Cloudy, 12 degrees"
+        assert on_a_scenario["runs"][0]["tool_calls"][0]["result"] == {"sky": "Cloudy", "degrees": 12}
+        for record in (replay, on_a_scenario):
+            assert record["runs"][0]["model_calls"][1]["messages"][-1]["text"] == "Cloudy, 12 degrees"
+        comparison = compare_records(old, replay)
+        assert {item.status for item in comparison.scenarios if item.behavior == "messages"} == {"same"}
+        assert comparison.tool_results == []
+
+    def test_watched_tool_runs_in_a_replay_that_has_a_result_for_it(self, tmp_path):
+        recorder = HaystackRecorder("replay")
+        scenario = {
+            "name": "time",
+            "input": "What time is it in Berlin?",
+            "replies": [{"tool_calls": [{"name": "get_time", "arguments": {"city": "Berlin"}}]}, {"text": "09:00."}],
+            "tool_results": {"get_time": ["What the old model read."]},
+        }
+
+        run = _record(recorder, [scenario], tmp_path, tools=[recorder.watch(_time_tool(function=_get_time))])["runs"][0]
+
+        assert run["tool_calls"][0]["result"] == "09:00 in Berlin"

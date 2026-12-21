@@ -38,7 +38,7 @@ A scenario file is JSON::
   ``{"raises": "..."}`` makes the model call fail with that message.
 - ``tool_results`` has the results of stand-in tools, by tool name and in the order of the calls. An entry
   ``{"raises": "..."}`` makes the stand-in fail with that message. ``"type"`` next to it names a built-in
-  exception, such as ``"ValueError"``.
+  exception, such as ``"ValueError"``, or a class that the recorder got as ``error_classes``.
 - ``extra`` is free data for the script that runs the scenario, for example the answers to an approval.
 """
 
@@ -58,11 +58,27 @@ FORMAT = 1
 SIDES = ("old", "new")
 KINDS = ("scripted", "model", "replay")
 EXITS = ("finished", "limit", "error")
+ROLES = ("system", "user", "assistant", "tool")
+# The behaviors that `compare_runs.py` gives a status for, with the words that it prints for them.
+BEHAVIORS = {
+    "system_prompt": "system prompt",
+    "tool_names": "tool names",
+    "tool_descriptions": "tool descriptions",
+    "tool_parameters": "tool parameters",
+    "messages": "messages of each model call",
+    "model_calls": "number of model calls",
+    "tool_calls": "tool calls and their arguments",
+    "exit": "exit reason",
+    "structured_output": "structured output",
+    "final_answer": "final answer",
+}
 
 _SCENARIO_KEYS = {"name", "input", "replies", "tool_results", "extra"}
 _REPLY_KEYS = {"text", "tool_calls", "structured", "raises", "type"}
 _ERROR_LENGTH = 300
 _DIGEST_LENGTH = 80
+# How deep `plain` follows a value into its parts. Deeper than this, a value holds itself.
+_DEPTH = 50
 NOT_GIVEN: Any = object()
 
 
@@ -97,13 +113,17 @@ def _reply_problems(reply: Any, where: str) -> list[str]:
         for number, call in enumerate(calls, 1):
             ok = (
                 isinstance(call, dict)
-                and set(call) == {"name", "arguments"}
+                and {"name", "arguments"} <= set(call) <= {"name", "arguments", "id"}
                 and isinstance(call["name"], str)
                 and bool(call["name"])
                 and isinstance(call["arguments"], dict)
+                and isinstance(call.get("id", ""), str)
             )
             if not ok:
-                problems.append(f"{where}, tool call {number}: a tool call has a 'name' and an 'arguments' object")
+                problems.append(
+                    f"{where}, tool call {number}: a tool call has a 'name' and an 'arguments' object, "
+                    "and no other key but an 'id'"
+                )
     return problems
 
 
@@ -116,8 +136,8 @@ def _scenario_problems(scenario: Any, where: str) -> list[str]:
     if "input" not in scenario:
         problems.append(f"{where}: 'input' is missing")
     replies = scenario.get("replies")
-    if not isinstance(replies, list) or not replies:
-        problems.append(f"{where}: 'replies' is a list with at least one reply")
+    if not isinstance(replies, list):
+        problems.append(f"{where}: 'replies' is the list of the replies, which is empty for code that calls no model")
     else:
         for number, reply in enumerate(replies, 1):
             problems.extend(_reply_problems(reply, f"{where}, reply {number}"))
@@ -174,6 +194,24 @@ def load_scenarios(path: str | Path) -> list[dict[str, Any]]:
     return list(data["scenarios"])
 
 
+def inner_error(error: BaseException) -> BaseException:
+    """
+    Give the error that an exception group holds.
+
+    Code that runs tasks side by side, as the client of an MCP server does, raises a group that only says how many
+    errors it holds.
+
+    :param error: The exception.
+    :returns: The first exception in the group, as deep as the groups go. Any other exception is given back as it
+        is.
+    """
+    held = getattr(error, "exceptions", None)
+    while isinstance(held, (list, tuple)) and held and isinstance(held[0], BaseException):
+        error = held[0]
+        held = getattr(error, "exceptions", None)
+    return error
+
+
 def describe(error: BaseException, *, cause: bool = False) -> str:
     """
     Give an exception as the text that a record holds for it.
@@ -181,28 +219,43 @@ def describe(error: BaseException, *, cause: bool = False) -> str:
     :param error: The exception.
     :param cause: Also name the exception that this one was raised from. A framework often wraps the error of the
         code in an error of its own.
-    :returns: The name of its class and its message on one line, shortened if it is long.
+    :returns: The name of its class and its message on one line, shortened if it is long. An exception group also
+        names the first error that it holds.
     """
-    message = " ".join(str(error).split())
+    # `str` of a `KeyError` puts its key in quotes, so a replay that raises it from this text would add them twice.
+    key_only = isinstance(error, KeyError) and len(error.args) == 1 and isinstance(error.args[0], str)
+    message = " ".join((error.args[0] if key_only else str(error)).split())
     if len(message) > _ERROR_LENGTH:
         message = message[:_ERROR_LENGTH] + "..."
     text = f"{type(error).__name__}: {message}" if message else type(error).__name__
+    held = inner_error(error)
+    if held is not error:
+        text += f" (the first one: {describe(held)})"
     if cause and error.__cause__ is not None:
         text += f" (from {describe(error.__cause__)})"
     return text
 
 
-def raise_scripted(entry: dict[str, Any]) -> None:
+def raise_scripted(entry: dict[str, Any], classes: dict[str, type[Exception]] | None = None) -> None:
     """
     Raise the exception that a ``{"raises": ...}`` entry of a scenario asks for.
 
-    :param entry: The entry, with the message under ``raises`` and, if given, a built-in exception under ``type``.
-    :raises Exception: The built-in exception that ``type`` names, or a ``RuntimeError``.
+    :param entry: The entry, with the message under ``raises`` and, if given, the name of an exception class under
+        ``type``.
+    :param classes: Exception classes that are not built in, by the name that ``type`` uses for them.
+    :raises Exception: The exception that ``type`` names, with the message of the entry. A ``RuntimeError`` if
+        ``type`` is missing, names no known exception, or names one that can't be made from a message alone, such
+        as ``UnicodeDecodeError``.
     """
-    raised = getattr(builtins, str(entry.get("type", "RuntimeError")), None)
+    name = str(entry.get("type", "RuntimeError"))
+    raised = (classes or {}).get(name) or getattr(builtins, name, None)
     if not (isinstance(raised, type) and issubclass(raised, Exception)):
         raised = RuntimeError
-    raise raised(entry["raises"])
+    try:
+        error = raised(entry["raises"])
+    except Exception:
+        error = RuntimeError(entry["raises"])
+    raise error
 
 
 def is_scripted_failure(entry: Any) -> bool:
@@ -215,46 +268,65 @@ def is_scripted_failure(entry: Any) -> bool:
     return isinstance(entry, dict) and "raises" in entry and set(entry) <= {"raises", "type"}
 
 
-def _dumped(value: Any) -> Any:
+def _fields(value: Any) -> Any:
     """Give the fields of a Pydantic model or of a dataclass. Any other value is given back as it is."""
+    if isinstance(value, (dict, type)):
+        return value
     for method in ("model_dump", "dict"):
         dump = getattr(value, method, None)
-        if callable(dump) and not isinstance(value, (dict, type)):
-            return dump()
-    if dataclasses.is_dataclass(value) and not isinstance(value, type):
-        return dataclasses.asdict(value)
+        if callable(dump):
+            try:
+                return dump()
+            except Exception:  # noqa: S112 - a model that can't be dumped is written with `repr`, like any object
+                continue
+    if dataclasses.is_dataclass(value):
+        # Not `dataclasses.asdict`: it copies every value, and an object of a framework often can't be copied.
+        return {item.name: getattr(value, item.name, None) for item in dataclasses.fields(value)}
     return value
+
+
+def _written(value: Any) -> str:
+    try:
+        return repr(value)
+    except Exception:
+        return f"<{type(value).__name__}>"
+
+
+def _plain(value: Any, depth: int) -> Any:
+    value = _fields(value) if depth < _DEPTH else _written(value)
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if isinstance(value, dict):
+        return {str(key): _plain(item, depth + 1) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(item, depth + 1) for item in value]
+    if isinstance(value, (set, frozenset)):
+        return sorted((_plain(item, depth + 1) for item in value), key=repr)
+    return _written(value)
 
 
 def plain(value: Any) -> Any:
     """
-    Turn a value into something that JSON can hold.
+    Turn a value into something that JSON can hold. It never raises, whatever the value is.
 
     :param value: An argument or a result of a tool, or any other value of a run.
     :returns: The value itself if it is JSON already. A tuple or a set becomes a list, a Pydantic model or a
         dataclass becomes an object with its fields, and any other object becomes the text that ``repr`` gives
         for it.
     """
-    value = _dumped(value)
-    if value is None or isinstance(value, (str, int, float, bool)):
-        return value
-    if isinstance(value, dict):
-        return {str(key): plain(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [plain(item) for item in value]
-    if isinstance(value, (set, frozenset)):
-        return sorted((plain(item) for item in value), key=repr)
-    return repr(value)
+    return _plain(value, 0)
 
 
-def _is_data(value: Any) -> bool:
-    value = _dumped(value)
+def _is_data(value: Any, depth: int = 0) -> bool:
+    if depth >= _DEPTH:
+        return False
+    value = _fields(value)
     if value is None or isinstance(value, (str, int, float, bool)):
         return True
     if isinstance(value, dict):
-        return all(_is_data(item) for item in value.values())
+        return all(_is_data(item, depth + 1) for item in value.values())
     if isinstance(value, (list, tuple, set, frozenset)):
-        return all(_is_data(item) for item in value)
+        return all(_is_data(item, depth + 1) for item in value)
     return False
 
 
@@ -263,8 +335,9 @@ def data_arguments(arguments: dict[str, Any]) -> dict[str, Any]:
     Keep the arguments of a tool function that are data.
 
     A framework can hand a tool function more than the model sent: its state, a configuration, a manager for
-    callbacks. Such an argument is an object of the framework and is left out, so that a record only holds what can
-    be compared.
+    callbacks. The recorders keep the arguments that the tool names in its parameters, which are the ones that the
+    model can send. This function is the guard behind them: an argument that is an object of the framework is left
+    out, so that a record only holds what can be compared.
 
     :param arguments: The arguments as the function got them, by name.
     :returns: The arguments that are text, numbers, lists and objects of these, a Pydantic model or a dataclass.
@@ -328,10 +401,13 @@ class Run:
     One run of one scenario: hands out the scripted replies and results, and collects what the code did.
 
     :param scenario: The scenario of the run.
+    :param error_classes: Exception classes that are not built in, by the name that a ``{"raises": ...}`` entry
+        uses for them under ``type``.
     """
 
-    def __init__(self, scenario: dict[str, Any]) -> None:
+    def __init__(self, scenario: dict[str, Any], *, error_classes: dict[str, type[Exception]] | None = None) -> None:
         self.scenario = scenario
+        self.error_classes = dict(error_classes or {})
         self.name: str = scenario["name"]
         self.model_calls: list[dict[str, Any]] = []
         self.tool_calls: list[dict[str, Any]] = []
@@ -383,7 +459,7 @@ class Run:
         :param tool_name: The name of the tool.
         :returns: The result, as it stands in the scenario.
         :raises ScriptUsedUpError: If the code calls the tool more often than the scenario has results for it.
-        :raises Exception: If the entry is ``{"raises": ...}``: the built-in exception that ``"type"`` names, or a
+        :raises Exception: If the entry is ``{"raises": ...}``: the exception that ``"type"`` names, or a
             ``RuntimeError``, with the message of the entry.
         """
         results = self._results.get(tool_name, [])
@@ -396,7 +472,7 @@ class Run:
         self._results_taken[tool_name] = taken + 1
         result = results[taken]
         if is_scripted_failure(result):
-            raise_scripted(result)
+            raise_scripted(result, self.error_classes)
         return result
 
     def model_call(
@@ -427,7 +503,7 @@ class Run:
         Write down one call of a tool function.
 
         :param name: The name of the tool.
-        :param arguments: The arguments as the function got them.
+        :param arguments: The arguments that the model can send, as the function got them.
         :param result: What the function gave back.
         :param error: The class and the message of the exception, if the function failed.
 
@@ -519,14 +595,16 @@ class Record:
         self.watched: list[str] = []
         self.runs: list[Run] = []
 
-    def start(self, scenario: dict[str, Any]) -> Run:
+    def start(self, scenario: dict[str, Any], *, error_classes: dict[str, type[Exception]] | None = None) -> Run:
         """
         Start the run of one scenario.
 
         :param scenario: The scenario.
+        :param error_classes: Exception classes that are not built in, by the name that a ``{"raises": ...}`` entry
+            of the scenario uses for them under ``type``.
         :returns: The run, which hands out the replies and collects what the code does.
         """
-        run = Run(scenario)
+        run = Run(scenario, error_classes=error_classes)
         self.runs.append(run)
         return run
 
@@ -586,6 +664,8 @@ class Recorder:
         output.
     :param limit_errors: The exception classes that the code raises when it stops at its limit of steps. A run that
         ends with one of them counts as ``limit``, not as ``error``.
+    :param error_classes: Exception classes that are not built in, by the name that a ``{"raises": ...}`` entry of
+        a scenario uses for them under ``type``. Without it, such an entry raises a ``RuntimeError``.
     """
 
     def __init__(
@@ -597,8 +677,10 @@ class Recorder:
         not_recorded: dict[str, str] | None = None,
         structured_output_tools: list[str] | None = None,
         limit_errors: tuple[type[BaseException], ...] = (),
+        error_classes: dict[str, type[Exception]] | None = None,
     ) -> None:
         self.limit_errors = tuple(limit_errors)
+        self.error_classes = dict(error_classes or {})
         self.record = Record(
             side, kind, made_with=made_with, not_recorded=not_recorded, structured_output_tools=structured_output_tools
         )
@@ -610,9 +692,11 @@ class Recorder:
         Say how a run ended that raised an exception.
 
         :param error: The exception.
-        :returns: ``limit`` if the exception is one of ``limit_errors``, otherwise ``error``.
+        :returns: ``limit`` if the exception is one of ``limit_errors``, or an exception group that holds one,
+            otherwise ``error``.
         """
-        return "limit" if isinstance(error, self.limit_errors) else "error"
+        held = inner_error(error)
+        return "limit" if isinstance(error, self.limit_errors) or isinstance(held, self.limit_errors) else "error"
 
     def wrapped(self, name: str, *, real: bool) -> None:
         """
@@ -632,10 +716,12 @@ class Recorder:
 
         :param name: The name of the tool.
         :param real: ``True`` for a watched tool, ``False`` for a stand-in.
-        :returns: ``True`` for a stand-in, and for a watched tool in a scenario that has ``tool_results`` for it.
-            So one scenario can make a tool fail that runs as it is in the others.
+        :returns: ``True`` for a stand-in. Also for a watched tool in a scripted run, if the scenario has
+            ``tool_results`` for it: so one scenario can make a tool fail that runs as it is in the others. In a
+            run on a real model and in a replay, a watched tool always runs.
         """
-        return not real or (self.current is not None and self.current.has_results(name))
+        scripted = self.record.kind == "scripted" and self.current is not None and self.current.has_results(name)
+        return not real or scripted
 
     @contextmanager
     def run(self, scenario: dict[str, Any]) -> Iterator[Run]:
@@ -648,7 +734,7 @@ class Recorder:
         :param scenario: The scenario.
         :returns: The run.
         """
-        current = self.record.start(scenario)
+        current = self.record.start(scenario, error_classes=self.error_classes)
         self.current = current
         try:
             yield current
@@ -693,7 +779,7 @@ class Recorder:
         Run a tool function and write the call down.
 
         :param name: The name of the tool.
-        :param arguments: The arguments as the function got them.
+        :param arguments: The arguments that the model can send, as the function got them.
         :param function: Runs the tool function with these arguments.
         :returns: What the function gave back. Its exception is passed on.
         """
@@ -714,7 +800,7 @@ class Recorder:
         Run an async tool function and write the call down.
 
         :param name: The name of the tool.
-        :param arguments: The arguments as the function got them.
+        :param arguments: The arguments that the model can send, as the function got them.
         :param function: Runs the tool function with these arguments.
         :returns: What the function gave back. Its exception is passed on.
         """
@@ -733,7 +819,7 @@ class Recorder:
         Give the next result that the scenario has for a stand-in tool, and write the call down.
 
         :param name: The name of the tool.
-        :param arguments: The arguments as the stand-in got them.
+        :param arguments: The arguments that the model can send, as the stand-in got them.
         :returns: The result of the scenario. A ``{"raises": ...}`` entry is raised as an exception.
         """
         run = self.active_run()
@@ -753,34 +839,171 @@ class Recorder:
         self.record.write(path, add=add)
 
 
-def _results_of_functions(run: dict[str, Any]) -> dict[str, list[Any]]:
-    """Collect what each tool function gave back in a recorded run, by tool name and in the order of the calls."""
-    results: dict[str, list[Any]] = {}
-    for call in run["tool_calls"]:
-        if "error" in call:
-            kind, _, text = call["error"].partition(": ")
-            entry: Any = {"raises": text, "type": kind}
-        else:
-            entry = call["result"]
-        results.setdefault(call["name"], []).append(entry)
-    return results
+def _message_problems(message: Any, where: str) -> list[str]:
+    if not isinstance(message, dict) or message.get("role") not in ROLES or not isinstance(message.get("text"), str):
+        return [f"{where}: a message has a 'role' ({', '.join(ROLES)}) and a 'text'"]
+    return _call_problems(message.get("tool_calls") or [], where)
 
 
-def _results_in_messages(run: dict[str, Any]) -> dict[str, list[Any]]:
-    """Collect what the model read as the result of each tool call, by tool name and in the order of the calls."""
+def _call_problems(calls: Any, where: str) -> list[str]:
+    ok = isinstance(calls, list) and all(
+        isinstance(call, dict) and isinstance(call.get("name"), str) and isinstance(call.get("arguments"), dict)
+        for call in calls
+    )
+    return [] if ok else [f"{where}: a tool call has a 'name' and an 'arguments' object"]
+
+
+def _run_problems(run: Any, where: str) -> list[str]:
+    if not isinstance(run, dict) or not isinstance(run.get("scenario"), str) or not run.get("scenario"):
+        return [f"{where}: a run is an object with the name of its 'scenario'"]
+    where = f"run '{run['scenario']}'"
+    problems = []
+    if run.get("exit") not in EXITS:
+        problems.append(f"{where}: 'exit' is one of {', '.join(EXITS)}")
+    tool_calls = run.get("tool_calls")
+    problems.extend(_call_problems(tool_calls, f"{where}, 'tool_calls'"))
+    if isinstance(tool_calls, list) and not all(
+        isinstance(call.get("turn", 0), int) for call in tool_calls if isinstance(call, dict)
+    ):
+        problems.append(f"{where}, 'tool_calls': 'turn' is the number of model calls before the call")
+    model_calls = run.get("model_calls")
+    if not isinstance(model_calls, list):
+        return [*problems, f"{where}: 'model_calls' is a list"]
+    for number, call in enumerate(model_calls, 1):
+        here = f"{where}, model call {number}"
+        if not isinstance(call, dict) or not isinstance(call.get("messages"), list):
+            problems.append(f"{here}: a model call has a list of 'messages'")
+            continue
+        for index, message in enumerate(call["messages"], 1):
+            problems.extend(_message_problems(message, f"{here}, message {index}"))
+        tools = call.get("tools")
+        if tools is not None and not (
+            isinstance(tools, list)
+            and all(isinstance(tool, dict) and isinstance(tool.get("name"), str) for tool in tools)
+        ):
+            problems.append(f"{here}: 'tools' is null or a list of tools with a 'name'")
+        reply = call.get("reply")
+        if reply is not None and not isinstance(reply, dict):
+            problems.append(f"{here}: 'reply' is an object")
+            continue
+        problems.extend(_call_problems((reply or {}).get("tool_calls") or [], f"{here}, reply"))
+    return problems
+
+
+def check_record(data: Any) -> list[str]:
+    """
+    Check the content of a record.
+
+    :param data: The parsed JSON of the record.
+    :returns: One sentence per problem. The list is empty if the record can be used.
+    """
+    if not isinstance(data, dict):
+        return ["a record is an object"]
+    if data.get("format") != FORMAT:
+        return [f"'format' is {FORMAT}"]
+    problems = []
+    if data.get("side") not in SIDES:
+        problems.append(f"'side' is one of {', '.join(SIDES)}")
+    if data.get("kind") not in KINDS:
+        problems.append(f"'kind' is one of {', '.join(KINDS)}")
+    not_recorded = data.get("not_recorded") or {}
+    if not isinstance(not_recorded, dict):
+        problems.append("'not_recorded' is an object with a reason per behavior")
+    else:
+        unknown = sorted(set(not_recorded) - set(BEHAVIORS))
+        if unknown:
+            problems.append(f"'not_recorded' names no behavior: {', '.join(unknown)}")
+    for key in ("structured_output_tools", "stand_ins", "watched"):
+        names_of_tools = data.get(key) or []
+        if not isinstance(names_of_tools, list) or not all(isinstance(name, str) for name in names_of_tools):
+            problems.append(f"'{key}' is a list of tool names")
+    runs = data.get("runs")
+    if not isinstance(runs, list):
+        return [*problems, "'runs' is a list"]
+    names: set[str] = set()
+    for number, run in enumerate(runs, 1):
+        problems.extend(_run_problems(run, f"run {number}"))
+        name = run.get("scenario") if isinstance(run, dict) else None
+        if isinstance(name, str) and name in names:
+            problems.append(f"run '{name}': the scenario has two runs")
+        if isinstance(name, str):
+            names.add(name)
+    return problems
+
+
+def _failure(error: str) -> dict[str, Any]:
+    """Give the text that a record holds for an exception as the entry of a scenario that raises it again."""
+    kind, _, text = error.partition(": ")
+    return {"raises": text, "type": kind}
+
+
+def _calls_of_functions(asked: list[dict[str, Any]], ran: list[dict[str, Any]]) -> list[dict[str, Any] | None]:
+    """
+    Find the call of a tool function that belongs to each tool call of the model.
+
+    The calls that are found are taken out of ``ran``. A record has no ID for the call of a function. So a tool
+    call of the model first gets the call of the same tool with the same arguments. One that is left then gets the
+    next call of its tool, because a framework can change an argument on the way. One that is still left did not
+    reach its function.
+    """
+    found: list[dict[str, Any] | None] = [None] * len(asked)
+    for same_arguments in (True, False):
+        for index, call in enumerate(asked):
+            if found[index] is not None:
+                continue
+            wanted = json.dumps(call["arguments"], sort_keys=True)
+            for done in ran:
+                if done["name"] == call["name"] and (
+                    not same_arguments or json.dumps(done["arguments"], sort_keys=True) == wanted
+                ):
+                    found[index] = done
+                    ran.remove(done)
+                    break
+    return found
+
+
+def _replayed_results(run: dict[str, Any], wrapped: set[str], left_out: list[str]) -> dict[str, list[Any]]:
+    """
+    Collect what the stand-ins of a replay give back, by tool name and in the order in which the model asked.
+
+    The calls of one reply can run side by side, and a record has the calls of the functions in the order in which
+    they ended. The order in which the model asked is the one that the other side calls its tools in.
+    """
     answers: dict[str, dict[str, Any]] = {}
     for call in run["model_calls"]:
         for item in call["messages"]:
-            if item["role"] == "tool" and item.get("tool_call_id") and item["tool_call_id"] not in answers:
-                answers[item["tool_call_id"]] = item
+            answered = item.get("tool_call_id")
+            if item["role"] == "tool" and isinstance(answered, str) and answered not in answers:
+                answers[answered] = item
+    by_turn: dict[int, list[dict[str, Any]]] = {}
+    for done in run["tool_calls"]:
+        by_turn.setdefault(done.get("turn", 0), []).append(done)
     results: dict[str, list[Any]] = {}
-    for call in run["model_calls"]:
-        for asked in (call.get("reply") or {}).get("tool_calls") or []:
-            answer = answers.get(asked.get("id"))
-            if answer is None:
+    for turn in range(len(run["model_calls"]) + 1):
+        ran = by_turn.get(turn, [])
+        reply = run["model_calls"][turn - 1].get("reply") if turn else None
+        asked_calls = [call for call in (reply or {}).get("tool_calls") or [] if call["name"] not in left_out]
+        found = _calls_of_functions(asked_calls, ran)
+        for index, asked in enumerate(asked_calls):
+            name, done = asked["name"], found[index]
+            answer = answers.get(asked["id"]) if isinstance(asked.get("id"), str) else None
+            if name in wrapped and done is None:
+                # The call did not reach the function of the tool, for example because the user rejected it.
                 continue
-            entry: Any = {"raises": answer["text"]} if answer.get("error") else answer["text"]
-            results.setdefault(asked["name"], []).append(entry)
+            if done is not None and "error" in done:
+                entry: Any = _failure(done["error"])
+            elif answer is not None:
+                entry = {"raises": answer["text"]} if answer.get("error") else answer["text"]
+            elif done is not None:
+                # The run ended before a model read the result.
+                entry = done.get("result")
+            else:
+                continue
+            results.setdefault(name, []).append(entry)
+        # What is left was called by the code and not by the model, so no message has its result.
+        for done in ran:
+            entry = _failure(done["error"]) if "error" in done else done.get("result")
+            results.setdefault(done["name"], []).append(entry)
     return results
 
 
@@ -789,7 +1012,17 @@ def _replayed_reply(reply: dict[str, Any], structured_output_tools: list[str]) -
     calls = reply.get("tool_calls") or []
     if len(calls) == 1 and calls[0]["name"] in structured_output_tools:
         return {"structured": calls[0]["arguments"]}
-    return reply
+    replayed: dict[str, Any] = {"text": reply.get("text") or ""}
+    if calls:
+        replayed["tool_calls"] = [
+            {
+                **({"id": call["id"]} if isinstance(call.get("id"), str) else {}),
+                "name": call["name"],
+                "arguments": call["arguments"],
+            }
+            for call in calls
+        ]
+    return replayed
 
 
 def replay_scenarios(scenarios: list[dict[str, Any]], record: dict[str, Any]) -> list[dict[str, Any]]:
@@ -797,26 +1030,33 @@ def replay_scenarios(scenarios: list[dict[str, Any]], record: dict[str, Any]) ->
     Turn the runs of a record into scenarios, so that other code can run on the replies of that record.
 
     Use it for the record of the old code on a real model: the new code then runs on the replies that the model
-    gave to the old code, and its stand-in tools give back what the tools of the old code gave back.
+    gave to the old code, and its stand-in tools give back what the model of the old code read as the result of
+    each tool call. The result of a tool is that text and not what the function of the old tool gave back: the
+    tool of the new code can give back another kind of value for the same text.
 
-    If the tools of the old code were wrapped with ``watch``, the results are what the tool functions gave back,
-    and a failed call becomes a ``{"raises": ...}`` entry with the class and the message of its exception. If they
-    were not, the record only has what the model read as the result of a tool call. The stand-ins then give back
-    that text, so the replay can't show whether the new code turns the result of a tool into the same text. A run
-    that a failing tool stopped has no result for that call at all.
+    The results stand in the order in which the model asked for the calls. If the tools of the old code were
+    wrapped with ``watch``, the record also says which calls reached the function of a tool and which of them
+    failed: a failed call becomes a ``{"raises": ...}`` entry with the class and the message of its exception, and
+    a call that did not reach the function gets no entry. If they were not wrapped, every tool call that a message
+    answers gets an entry, and one that the old framework marks as an error becomes a ``{"raises": ...}`` entry
+    with the text of that message.
 
     :param scenarios: The scenarios that the record was made with. The inputs are taken from them.
     :param record: The parsed JSON of the record.
     :returns: One scenario per run of the record, with the replies and the tool results of that run. A reply that
-        calls a tool which the old framework adds for a structured output becomes a ``structured`` reply.
+        calls a tool which the old framework adds for a structured output becomes a ``structured`` reply. The
+        scenarios fit the format of a scenario file.
     :raises ScenarioError: If the record is not in the format of this module, or has a run for a scenario that
         ``scenarios`` doesn't have.
     """
-    if not isinstance(record, dict) or record.get("format") != FORMAT or not isinstance(record.get("runs"), list):
-        raise ScenarioError(f"The record is not in format {FORMAT}.")
+    problems = check_record(record)
+    if problems:
+        raise ScenarioError("The record can't be used: " + "; ".join(problems))
     by_name = {scenario["name"]: scenario for scenario in scenarios}
     structured_output_tools = record.get("structured_output_tools") or []
-    watched = "tool_calls" not in (record.get("not_recorded") or {})
+    # The tools whose functions the record has the calls of.
+    wrapped = {*(record.get("watched") or []), *(record.get("stand_ins") or [])}
+    wrapped.update(done["name"] for run in record["runs"] for done in run["tool_calls"])
     replayed = []
     for run in record["runs"]:
         source = by_name.get(run["scenario"])
@@ -830,7 +1070,7 @@ def replay_scenarios(scenarios: list[dict[str, Any]], record: dict[str, Any]) ->
                 for call in run["model_calls"]
                 if call.get("reply")
             ],
-            "tool_results": _results_of_functions(run) if watched else _results_in_messages(run),
+            "tool_results": _replayed_results(run, wrapped, structured_output_tools),
         }
         if "extra" in source:
             scenario["extra"] = source["extra"]

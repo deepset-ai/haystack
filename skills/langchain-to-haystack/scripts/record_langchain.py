@@ -24,7 +24,8 @@ Use it in a small script that builds the old agent, workflow or chain and runs t
 - ``recorder.model()`` is a chat model that answers with the replies of the scenario and writes down the messages
   and the tools of every call. It calls no real model.
 - ``recorder.stand_in(tool)`` gives a tool that the model reads the same about and that answers from the
-  ``tool_results`` of the scenario. ``recorder.watch(tool)`` runs the real tool. Both write the call down.
+  ``tool_results`` of the scenario. ``recorder.watch(tool)`` runs the real tool. Both write the call down, with the
+  arguments that the model can send.
 - For runs on a real model, use ``LangChainRecorder("model")``, leave the model of the code as it is and pass
   ``recorder.listener()`` as a callback: ``agent.invoke(..., config={"callbacks": [recorder.listener()]})``.
 
@@ -40,9 +41,19 @@ import inspect
 import json
 from collections.abc import Callable
 from importlib import metadata
-from typing import Any
+from typing import Any, NamedTuple
 
-from behavior_record import NOT_GIVEN, Recorder, describe, is_scripted_failure, message, raise_scripted, tool, tool_call
+from behavior_record import (
+    NOT_GIVEN,
+    Recorder,
+    describe,
+    inner_error,
+    is_scripted_failure,
+    message,
+    raise_scripted,
+    tool,
+    tool_call,
+)
 
 try:
     from langchain_core.callbacks import BaseCallbackHandler
@@ -58,9 +69,10 @@ except ImportError:
     from langchain.tools.base import BaseTool
 
 try:
+    from langchain_core.tools import tool as as_langchain_tool
     from langchain_core.utils.function_calling import convert_to_openai_tool
 except ImportError:
-    convert_to_openai_tool = None
+    as_langchain_tool = convert_to_openai_tool = None
 
 # What LangChain and LangGraph give back as the answer when an agent stops at its limit of steps.
 _LIMIT_TEXTS = (
@@ -79,8 +91,11 @@ _ROLES = {
 }
 # Parts of a message that are not text and have their own place in the record, or none.
 _LEFT_OUT_BLOCKS = ("tool_use", "tool_call", "thinking", "redacted_thinking", "reasoning")
-# Arguments that LangChain itself hands to a tool function.
-_FRAMEWORK_ARGUMENTS = ("run_manager", "callbacks", "config")
+# Arguments that LangChain itself hands to a tool function under these names. They are only looked at when the
+# installed LangChain can't say what the model can send to a tool.
+_FRAMEWORK_ARGUMENTS = ("run_manager", "callbacks")
+# The one argument that LangChain shows the model for a tool without a schema.
+_ONE_TEXT = {"__arg1"}
 _AI_HAS_TOOL_CALLS = "tool_calls" in (getattr(AIMessage, "model_fields", None) or getattr(AIMessage, "__fields__", {}))
 _MODEL_TOOLS = "a real model class can send the tools in another form, so they are compared on scripted runs"
 
@@ -206,8 +221,41 @@ def _tools(bound: Any) -> list[dict[str, Any]]:
     return given
 
 
-def _bound(function: Any, args: tuple[Any, ...], kwargs: dict[str, Any]) -> dict[str, Any]:
-    """Give the arguments of a call by name, without the ones that LangChain itself hands to a tool function."""
+class _Wrapping(NamedTuple):
+    """What the wrapper of a tool function knows about its tool."""
+
+    name: str
+    # `True` for a tool that runs as it is, `False` for a stand-in.
+    real: bool
+    # The arguments that the model can send. `None` if the installed LangChain can't say.
+    sent: set[str] | None
+    # Whether the function gives back a pair of content and artifact.
+    pair: bool
+
+
+def _sent_names(old_tool: Any, function: Any) -> set[str] | None:
+    """
+    Name the arguments that the model can send to a tool: the ones that LangChain shows the model.
+
+    LangChain can hand a tool function more: the ID of the tool call, the state of the graph, a ``ToolRuntime``, a
+    configuration. It leaves these out of what the model reads, so they are left out of the record too.
+    """
+    if convert_to_openai_tool is None:
+        return None
+    try:
+        # An agent makes a tool of a function before it shows it to the model.
+        shown = convert_to_openai_tool(as_langchain_tool(old_tool) if inspect.isroutine(old_tool) else old_tool)
+        names = set((shown.get("function", shown).get("parameters") or {}).get("properties") or {})
+        if names == _ONE_TEXT:
+            # LangChain hands that one text to the function as its first argument.
+            names = set(list(inspect.signature(function).parameters)[:1])
+    except Exception:
+        return None
+    return names
+
+
+def _bound(function: Any, args: tuple[Any, ...], kwargs: dict[str, Any], sent: set[str] | None) -> dict[str, Any]:
+    """Give the arguments of a call by name, and of them the ones that the model can send."""
     try:
         signature = inspect.signature(function)
         arguments = dict(signature.bind(*args, **kwargs).arguments)
@@ -216,7 +264,21 @@ def _bound(function: Any, args: tuple[Any, ...], kwargs: dict[str, Any]) -> dict
     for parameter in signature.parameters.values():
         if parameter.kind is inspect.Parameter.VAR_KEYWORD and isinstance(arguments.get(parameter.name), dict):
             arguments.update(arguments.pop(parameter.name))
-    return {name: value for name, value in arguments.items() if name not in _FRAMEWORK_ARGUMENTS}
+    if sent is None:
+        return {name: value for name, value in arguments.items() if name not in _FRAMEWORK_ARGUMENTS}
+    return {name: value for name, value in arguments.items() if name in sent}
+
+
+def _as_pair(result: Any) -> tuple[Any, Any]:
+    """
+    Give an entry of a scenario as the pair that a tool with ``response_format="content_and_artifact"`` gives back.
+
+    The model reads the content only. So an entry is the content, and the artifact is ``None``, unless the entry
+    names both as ``{"content": ..., "artifact": ...}``.
+    """
+    if isinstance(result, dict) and set(result) == {"content", "artifact"}:
+        return result["content"], result["artifact"]
+    return result, None
 
 
 def _copied(old_tool: Any, update: dict[str, Any]) -> Any:
@@ -325,6 +387,9 @@ class LangChainRecorder(Recorder):
     :param not_recorded: What this record can't say, as a reason per behavior.
     :param limit_errors: Exception classes of the project that mean "stopped at the limit of steps". The
         ``GraphRecursionError`` of LangGraph always counts as that.
+    :param error_classes: Exception classes that are not built in, by the name that a ``{"raises": ...}`` entry of
+        a scenario uses for them under ``type``, for example ``{"ToolException": ToolException}``. Without it,
+        such an entry raises a ``RuntimeError``.
     :raises ValueError: If ``kind`` or ``form`` is not one of its values.
     """
 
@@ -336,6 +401,7 @@ class LangChainRecorder(Recorder):
         structured_output_tools: list[str] | None = None,
         not_recorded: dict[str, str] | None = None,
         limit_errors: tuple[type[BaseException], ...] = (),
+        error_classes: dict[str, type[Exception]] | None = None,
     ) -> None:
         if kind not in ("scripted", "model"):
             raise ValueError(
@@ -350,6 +416,7 @@ class LangChainRecorder(Recorder):
             not_recorded=not_recorded,
             structured_output_tools=structured_output_tools,
             limit_errors=limit_errors,
+            error_classes=error_classes,
         )
         self.form = form
         self._listener = _Listener(self)
@@ -385,11 +452,12 @@ class LangChainRecorder(Recorder):
         Say how a run ended that raised an exception.
 
         :param error: The exception.
-        :returns: ``limit`` for the ``GraphRecursionError`` of LangGraph and for one of ``limit_errors``, otherwise
-            ``error``.
+        :returns: ``limit`` for the ``GraphRecursionError`` of LangGraph and for one of ``limit_errors``, also
+            inside an exception group, otherwise ``error``.
         """
-        if any(cls.__name__ == "GraphRecursionError" for cls in type(error).__mro__):
-            return "limit"
+        for raised in (error, inner_error(error)):
+            if any(cls.__name__ == "GraphRecursionError" for cls in type(raised).__mro__):
+                return "limit"
         return super().exit_of(error)
 
     def finish(
@@ -433,7 +501,7 @@ class LangChainRecorder(Recorder):
         try:
             reply = run.next_reply()
             if is_scripted_failure(reply):
-                raise_scripted(reply)
+                raise_scripted(reply, self.error_classes)
         except Exception as error:
             # The scenario ran out, or it says that this model call fails.
             run.model_call(heard, given, error=describe(error))
@@ -489,7 +557,9 @@ class LangChainRecorder(Recorder):
         Give a stand-in for a tool: the model reads the same about it, and it answers from the scenario.
 
         The stand-in doesn't run the code of the tool. Every call takes the next entry that ``tool_results`` of the
-        active scenario has under the name of the tool, and goes into the record.
+        active scenario has under the name of the tool, and goes into the record. For a tool with
+        ``response_format="content_and_artifact"``, an entry is the content that the model reads, and the artifact
+        is ``None``. An entry ``{"content": ..., "artifact": ...}`` sets both.
 
         :param old_tool: A function that the old code passes as a tool, a tool made with ``@tool``,
             ``StructuredTool`` or ``Tool(...)``, or an instance of a tool class with a ``_run`` method.
@@ -502,8 +572,9 @@ class LangChainRecorder(Recorder):
         """
         Give a tool that runs as it is and writes every call down.
 
-        In a scenario that has ``tool_results`` for the tool, it answers from them like a stand-in. So one scenario
-        can make a tool fail that runs as it is in the others.
+        In a scripted run, a scenario that has ``tool_results`` for the tool makes it answer from them like a
+        stand-in. So one scenario can make a tool fail that runs as it is in the others. In a run on the real
+        model, a watched tool always runs.
 
         :param old_tool: A function that the old code passes as a tool, a tool made with ``@tool``,
             ``StructuredTool`` or ``Tool(...)``, or an instance of a tool class with a ``_run`` method.
@@ -515,59 +586,63 @@ class LangChainRecorder(Recorder):
     def _wrapped(self, old_tool: Any, *, real: bool) -> Any:
         if inspect.isroutine(old_tool):
             self.wrapped(old_tool.__name__, real=real)
+            about = _Wrapping(old_tool.__name__, real, _sent_names(old_tool, old_tool), pair=False)
             wrap = self._async if inspect.iscoroutinefunction(old_tool) and real else self._sync
-            return wrap(old_tool.__name__, old_tool, old_tool, real=real)
+            return wrap(old_tool, old_tool, about)
         name = getattr(old_tool, "name", None)
         if name:
             self.wrapped(name, real=real)
+        pair = getattr(old_tool, "response_format", None) == "content_and_artifact"
         function, coroutine = getattr(old_tool, "func", None), getattr(old_tool, "coroutine", None)
         if name and (function is not None or coroutine is not None):
+            about = _Wrapping(name, real, _sent_names(old_tool, function or coroutine), pair)
             if not real:
-                return _copied(
-                    old_tool, {"func": self._sync(name, None, function or coroutine, real=False), "coroutine": None}
-                )
+                return _copied(old_tool, {"func": self._sync(None, function or coroutine, about), "coroutine": None})
             update = {
-                "func": self._sync(name, function, function, real=True) if function is not None else None,
-                "coroutine": self._async(name, coroutine, coroutine, real=True) if coroutine is not None else None,
+                "func": self._sync(function, function, about) if function is not None else None,
+                "coroutine": self._async(coroutine, coroutine, about) if coroutine is not None else None,
             }
             return _copied(old_tool, update)
         if name and hasattr(old_tool, "_run"):
-            return self._wrapped_class(old_tool, name, real=real)
+            about = _Wrapping(name, real, _sent_names(old_tool, old_tool._run), pair)
+            return self._wrapped_class(old_tool, about)
         raise TypeError(
             f"Can't wrap {type(old_tool).__name__}. Write the stand-in yourself and call "
             "'recorder.stand_in_result(name, arguments)' in it."
         )
 
-    def _wrapped_class(self, old_tool: Any, name: str, *, real: bool) -> Any:
+    def _wrapped_class(self, old_tool: Any, about: _Wrapping) -> Any:
         """Wrap a tool that is an instance of a class with a ``_run`` method, as the tools of LangChain's library."""
         run = old_tool._run
         # The methods go on the copy itself, where they come before the ones of its class.
-        update = {"_run": self._sync(name, run, run, real=real)}
-        if not real:
+        update = {"_run": self._sync(run, run, about)}
+        if not about.real:
             # Without this, an async run would still reach the real `_arun` of the class.
-            update["_arun"] = self._async(name, None, run, real=False)
+            update["_arun"] = self._async(None, run, about)
         elif getattr(type(old_tool), "_arun", None) is not getattr(BaseTool, "_arun", None):
-            update["_arun"] = self._async(name, old_tool._arun, old_tool._arun, real=True)
+            update["_arun"] = self._async(old_tool._arun, old_tool._arun, about)
         return _copied(old_tool, update)
 
-    def _sync(self, name: str, function: Any, shape: Any, *, real: bool) -> Any:
+    def _sync(self, function: Any, shape: Any, about: _Wrapping) -> Any:
         """Give a function with the signature and the docstring of ``shape`` that writes every call down."""
 
         def call(*args: Any, **kwargs: Any) -> Any:
-            arguments = _bound(shape, args, kwargs)
-            if self.answers_from_scenario(name, real=real):
-                return self.stand_in_result(name, arguments)
-            return self.call_tool(name, arguments, lambda: function(*args, **kwargs))
+            arguments = _bound(shape, args, kwargs, about.sent)
+            if self.answers_from_scenario(about.name, real=about.real):
+                result = self.stand_in_result(about.name, arguments)
+                return _as_pair(result) if about.pair else result
+            return self.call_tool(about.name, arguments, lambda: function(*args, **kwargs))
 
         return functools.wraps(shape)(call)
 
-    def _async(self, name: str, function: Any, shape: Any, *, real: bool) -> Any:
+    def _async(self, function: Any, shape: Any, about: _Wrapping) -> Any:
         """Give an async function with the signature and the docstring of ``shape`` that writes every call down."""
 
         async def call(*args: Any, **kwargs: Any) -> Any:
-            arguments = _bound(shape, args, kwargs)
-            if self.answers_from_scenario(name, real=real):
-                return self.stand_in_result(name, arguments)
-            return await self.call_tool_async(name, arguments, lambda: function(*args, **kwargs))
+            arguments = _bound(shape, args, kwargs, about.sent)
+            if self.answers_from_scenario(about.name, real=about.real):
+                result = self.stand_in_result(about.name, arguments)
+                return _as_pair(result) if about.pair else result
+            return await self.call_tool_async(about.name, arguments, lambda: function(*args, **kwargs))
 
         return functools.wraps(shape)(call)

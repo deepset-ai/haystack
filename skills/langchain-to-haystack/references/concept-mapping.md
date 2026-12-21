@@ -18,7 +18,8 @@ uses that feature.
 - Human approval
 - Limits: from `recursion_limit` to `max_agent_steps`
 - Tool call limits
-- Scripted runs that are safe (always): stand-ins for tools, dummy keys, modules that work at import
+- Scripted runs that are safe (always): stand-ins for tools, dummy keys, `.env` files, modules that work at
+  import
 - Trying the agent without a model (always): `MockChatGenerator`, for step 6
 - Trying the old agent without a model (always): the scripted model of this skill, for steps 1 and 3
 - MCP
@@ -284,11 +285,28 @@ What to write into the spec: the number of model calls that the old limit allows
   graph steps.
 - After `Command(resume=...)` the count starts again, so each part of a run has its own limit. In Haystack an
   approval doesn't split the run. Ask the user in the spec which limit the whole run should get.
-- If the old code sets no limit, `create_agent` allows 9,999 graph steps, which is about 5,000 model calls. Write
-  that into the spec as `[inferred]`, and add an open question which limit the new agent should get. The default
-  is to leave `max_agent_steps` unset, which is 100.
-- The exact number can be off by one at the edges. If it matters, or if you can't work it out, measure it: run the
-  old agent with a scripted fake model that always calls a tool, and count the model calls until it stops.
+- If the old code sets no limit, the limit comes from the installed packages, and it is not the same in every
+  version. Don't take it from this file: find it in the environment of the old code.
+
+  | Installed | `create_agent` | A graph that sets no limit |
+  |---|---|---|
+  | LangChain 1.0.3 with LangGraph 1.0.2 | sets none, so the limit of the graph holds | 25 graph steps |
+  | LangChain 1.5.3 with LangGraph 1.3.0, LangChain 1.6.0 with LangGraph 1.3.3 | sets 9,999 graph steps | 10,007 graph steps |
+
+  `grep -n recursion_limit <site-packages>/langchain/agents/factory.py` shows what `create_agent` sets, and
+  `grep -rn LANGGRAPH_DEFAULT_RECURSION_LIMIT <site-packages>/langgraph` shows the limit of a graph, next to the
+  environment variable that changes it. For an agent, one scripted run shows the limit that holds: a tool
+  function with a parameter `config: RunnableConfig` gets it as `config["recursion_limit"]`.
+- A limit of 25 graph steps stops an agent of `create_agent` at its 13th model call, whose tool calls no longer
+  run. That is a limit like one that the code sets: write the number of model calls into the spec as `[inferred]`.
+  A limit in the thousands is no limit in practice: 9,999 graph steps are about 5,000 model calls. Write that into
+  the spec as `[inferred]`, and add an open question which limit the new agent should get. The default is to leave
+  `max_agent_steps` unset, which is 100.
+- Measure the number of model calls, don't only work it out: it can be off by one at the edges, and a middleware
+  changes it. Run the old agent with the scripted model and a scenario that always calls a tool, see "Trying the
+  old agent without a model", and count the model calls until it stops. The scenario for the limit in step 3 is
+  that run, and the comparison of step 6 then shows whether the new agent stops after the same number. Only a
+  limit in the thousands is read and not measured.
 - A text that names the old limit, such as an error message with the number of graph steps in it, no longer fits
   when the limit is a number of model calls. Add an open question about the new text.
 - These bullets are for `recursion_limit`. For `ModelCallLimitMiddleware`, read in the installed package what it
@@ -350,14 +368,25 @@ sub-agent with a model of its own, and the code that a module runs when it is im
 run, of the old code and of the new code:
 
 1. **Set the keys of the providers to dummy values** in the environment of the run, for example
-   `OPENAI_API_KEY=dummy`. A call that slips through then fails and costs nothing. A `.env` loader such as
-   `load_dotenv()` does not replace a variable that is already set.
-2. **Give every tool that writes, sends or costs money a stand-in.** That is a tool that changes data, sends a
+   `OPENAI_API_KEY=dummy`. A call that slips through then fails and costs nothing.
+2. **Keep `.env` files out of the run.** `load_dotenv()` does not replace a variable that is already set, but it
+   adds every other one of the file: the key of a second provider or of a search service, or the variables that
+   turn on tracing, such as `LANGSMITH_TRACING` with its key. A tool then reaches its service with a real key,
+   and the run is sent to the tracing service. Called without a path, `load_dotenv()` looks for a `.env` file in
+   the folder of the code and in every folder above it, so it also finds one outside the repository.
+   - Set `PYTHON_DOTENV_DISABLED=1` in the environment of the run, before the first import of the project.
+     python-dotenv then loads nothing. Checked with version 1.2.4.
+   - An older python-dotenv doesn't know the variable. If
+     `grep -c PYTHON_DOTENV_DISABLED <site-packages>/dotenv/main.py` prints 0, also put
+     `import dotenv; dotenv.load_dotenv = lambda *args, **kwargs: False` before that import.
+   - Code that reads a `.env` file in another way, such as a settings class with `env_file=".env"`, still reads
+     it. Give the variables that it reads dummy values in the environment: they come before the file.
+3. **Give every tool that writes, sends or costs money a stand-in.** That is a tool that changes data, sends a
    message, calls a paid service or reaches a system of the user. Take them from the inventory of step 1. A tool
    that only reads data inside the project can run as it is. If you can't tell, use a stand-in.
-3. **Script every other model too:** the ChatGenerator of a hook, of a sub-agent and of a tool that calls a model,
+4. **Script every other model too:** the ChatGenerator of a hook, of a sub-agent and of a tool that calls a model,
    and every embedder, see "Trying the search without an embedding model" in `document-search.md`.
-4. **Look at what a module does at import** before you import it. If it builds an index, calls a model or
+5. **Look at what a module does at import** before you import it. If it builds an index, calls a model or
    connects to a service there, replace what it calls before the import, as below.
 
 For the runs of the behavior check, `recorder.stand_in(tool)` makes the stand-in on both sides, see
@@ -395,6 +424,9 @@ with patch("langchain_openai.OpenAIEmbeddings", FakeEmbeddings):
   stay. The records of the two sides show it: `compare_runs.py` compares what the model gets for every tool.
 - A tool can have a second function for async runs: `async_function` in Haystack, `coroutine` in LangChain. An
   async run takes that one. So set it to `None`, as above, or `run_async` and `ainvoke` still run the real tool.
+- For a `ComponentTool`, make a plain `Tool` with its `name`, `description` and `parameters` and the stand-in as
+  its function. `dataclasses.replace` doesn't take a `ComponentTool`, and a copy of it with another function still
+  warms up the real component before a call.
 - `got` has the arguments of every call. Use it to check what the tool would have got, for example after an
   approval that edits them.
 - Give the stand-in the same result on both sides, so that the messages of the old and the new run can be

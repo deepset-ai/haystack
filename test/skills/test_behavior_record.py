@@ -4,38 +4,27 @@
 
 import copy
 import dataclasses
-import importlib.util
 import json
-import sys
-from pathlib import Path
+import threading
 
+import behavior_record
 import pytest
-
-_SCRIPTS = Path(__file__).resolve().parents[2] / "skills" / "langchain-to-haystack" / "scripts"
-
-
-def _load(name):
-    """Load a script of the skill once. The recorders import `behavior_record` by its name."""
-    if name not in sys.modules:
-        spec = importlib.util.spec_from_file_location(name, _SCRIPTS / f"{name}.py")
-        assert spec is not None and spec.loader is not None
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = module
-        spec.loader.exec_module(module)
-    return sys.modules[name]
-
-
-_module = _load("behavior_record")
-Record = _module.Record
-Recorder = _module.Recorder
-Run = _module.Run
-ScenarioError = _module.ScenarioError
-ScriptUsedUpError = _module.ScriptUsedUpError
-load_scenarios = _module.load_scenarios
-message = _module.message
-replay_scenarios = _module.replay_scenarios
-tool = _module.tool
-tool_call = _module.tool_call
+from behavior_record import (
+    Record,
+    Recorder,
+    Run,
+    ScenarioError,
+    ScriptUsedUpError,
+    check_scenarios,
+    describe,
+    load_scenarios,
+    message,
+    plain,
+    raise_scripted,
+    replay_scenarios,
+    tool,
+    tool_call,
+)
 
 _SCENARIO = {
     "name": "E1",
@@ -53,6 +42,18 @@ _SCENARIO = {
 class _Forecast:
     city: str
     degrees: int
+
+
+@dataclasses.dataclass
+class _Runtime:
+    """An object as a framework hands it to a tool function: it holds what can't be copied."""
+
+    state: dict
+    lock: object = dataclasses.field(default_factory=threading.Lock, repr=False)
+
+
+class _ToolError(Exception):
+    """An exception class of a framework, which is not built in."""
 
 
 def _write(tmp_path, change=None):
@@ -76,7 +77,11 @@ class TestScenarioFile:
             (lambda data: data["scenarios"][0].update(reply=[]), "scenario 'E1': unknown key 'reply'"),
             (lambda data: data["scenarios"][0].pop("name"), "scenario 1: 'name' is missing"),
             (lambda data: data["scenarios"][0].pop("input"), "scenario 'E1': 'input' is missing"),
-            (lambda data: data["scenarios"][0].update(replies=[]), "'replies' is a list with at least one reply"),
+            (lambda data: data["scenarios"][0].pop("replies"), "scenario 'E1': 'replies' is the list of the replies"),
+            (
+                lambda data: data["scenarios"][0]["replies"][0]["tool_calls"][0].update(id=1),
+                "tool call 1: a tool call has a 'name' and an 'arguments' object, and no other key but an 'id'",
+            ),
             (
                 lambda data: data["scenarios"][0]["replies"].append({"content": "Cloudy."}),
                 "scenario 'E1', reply 3: unknown key 'content'",
@@ -99,6 +104,16 @@ class TestScenarioFile:
     def test_file_that_does_not_fit_the_format_is_refused(self, tmp_path, change, problem):
         with pytest.raises(ScenarioError, match=problem):
             load_scenarios(_write(tmp_path, change))
+
+    def test_scenario_can_have_no_reply_and_a_tool_call_can_have_its_id(self, tmp_path):
+        def change(data):
+            data["scenarios"][0]["replies"][0]["tool_calls"][0]["id"] = "call_1"
+            data["scenarios"].append({"name": "E2", "input": "Index the handbook.", "replies": []})
+
+        scenarios = load_scenarios(_write(tmp_path, change))
+
+        assert scenarios[0]["replies"][0]["tool_calls"][0]["id"] == "call_1"
+        assert scenarios[1]["replies"] == []
 
     def test_every_problem_of_a_file_is_named(self, tmp_path):
         def change(data):
@@ -145,6 +160,10 @@ class TestRun:
             ({"raises": "The service is down."}, RuntimeError),
             ({"raises": "The service is down.", "type": "ValueError"}, ValueError),
             ({"raises": "The service is down.", "type": "print"}, RuntimeError),
+            # It is not built in, and no class was given for it.
+            ({"raises": "The service is down.", "type": "ToolException"}, RuntimeError),
+            # It can't be made from a message alone.
+            ({"raises": "The service is down.", "type": "UnicodeDecodeError"}, RuntimeError),
         ],
     )
     def test_entry_that_raises_makes_the_stand_in_fail(self, entry, raised):
@@ -152,6 +171,19 @@ class TestRun:
         with pytest.raises(raised, match="The service is down.") as error:
             run.next_result("get_weather")
         assert type(error.value) is raised
+        assert str(error.value) == "The service is down."
+
+    def test_entry_can_raise_an_exception_class_that_the_recorder_got(self):
+        recorder = Recorder("old", "scripted", error_classes={"ToolException": _ToolError})
+        entry = {"raises": "The service is down.", "type": "ToolException"}
+
+        with recorder.run({**_SCENARIO, "tool_results": {"get_weather": [entry]}}) as run:
+            with pytest.raises(_ToolError, match="The service is down."):
+                recorder.stand_in_result("get_weather", {"city": "Berlin"})
+            with pytest.raises(_ToolError):
+                raise_scripted(entry, run.error_classes)
+
+        assert run.tool_calls[0]["error"] == "_ToolError: The service is down."
 
     def test_reply_that_raises_is_a_reply_of_a_scenario(self, tmp_path):
         failing = {"raises": "The provider is down.", "type": "ConnectionError"}
@@ -358,13 +390,40 @@ class TestRecorder:
             "(from ValueError: The draft is empty.)"
         )
 
+    def test_error_inside_an_exception_group_is_named(self):
+        recorder = Recorder("old", "scripted")
+
+        with recorder.run(_SCENARIO) as run:
+            closed = ConnectionError("The MCP server closed the stream.")
+            raise ExceptionGroup("unhandled errors in a TaskGroup", [ExceptionGroup("in a task", [closed])])
+
+        assert run.to_dict()["exit_detail"] == (
+            "ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception) "
+            "(the first one: ConnectionError: The MCP server closed the stream.)"
+        )
+
+    def test_error_of_a_missing_key_is_written_so_that_a_replay_raises_the_same_error(self):
+        recorder = Recorder("old", "model")
+        with recorder.run(_SCENARIO) as run:
+            with pytest.raises(KeyError):
+                recorder.call_tool("get_weather", {"city": "Atlantis"}, lambda: {"Berlin": "Cloudy"}["Atlantis"])
+        entry = replay_scenarios([_SCENARIO], recorder.record.to_dict())[0]["tool_results"]["get_weather"][0]
+
+        assert run.tool_calls[0]["error"] == "KeyError: Atlantis"
+        assert entry == {"raises": "Atlantis", "type": "KeyError"}
+        with pytest.raises(KeyError) as error:
+            raise_scripted(entry)
+        assert describe(error.value) == "KeyError: Atlantis"
+
     def test_error_that_the_code_raises_at_its_limit_ends_a_run_as_limit(self):
         recorder = Recorder("new", "scripted", limit_errors=(TimeoutError,))
 
         with recorder.run(_SCENARIO) as run:
             raise TimeoutError("The agent did not finish within 5 model calls.")
+        with recorder.run({**_SCENARIO, "name": "E2"}) as in_a_group:
+            raise ExceptionGroup("unhandled errors in a TaskGroup", [TimeoutError("The agent did not finish.")])
 
-        assert run.to_dict()["exit"] == "limit"
+        assert (run.to_dict()["exit"], in_a_group.to_dict()["exit"]) == ("limit", "limit")
 
     def test_watched_tool_answers_from_a_scenario_that_has_results_for_it(self):
         recorder = Recorder("new", "scripted")
@@ -377,6 +436,34 @@ class TestRecorder:
             ]
 
         assert from_scenario == [True, False, True]
+
+    @pytest.mark.parametrize("side, kind", [("old", "model"), ("new", "replay")])
+    def test_watched_tool_always_runs_on_a_real_model_and_in_a_replay(self, side, kind):
+        recorder = Recorder(side, kind)
+
+        with recorder.run(_SCENARIO):
+            from_scenario = [
+                recorder.answers_from_scenario("get_weather", real=True),
+                recorder.answers_from_scenario("get_weather", real=False),
+            ]
+
+        assert from_scenario == [False, True]
+
+    def test_value_that_cannot_be_copied_or_written_never_stops_a_record(self):
+        class Broken:
+            def model_dump(self):
+                raise ValueError("This model can't be dumped.")
+
+            def __repr__(self):
+                raise ValueError("This object can't be written.")
+
+        itself: list = []
+        itself.append(itself)
+        runtime = _Runtime(state={"city": "Berlin"})
+
+        assert plain(runtime) == {"state": {"city": "Berlin"}, "lock": repr(runtime.lock)}
+        assert plain({"broken": Broken()}) == {"broken": "<Broken>"}
+        assert json.dumps(plain(itself))
 
     def test_record_names_the_tools_that_ran_as_stand_ins_and_the_watched_ones(self):
         recorder = Recorder("old", "scripted")
@@ -404,7 +491,7 @@ class TestDigest:
             run.next_reply()
         recorder.write(tmp_path / "old.json")
 
-        assert _module.main([str(tmp_path / "old.json")]) == 0
+        assert behavior_record.main([str(tmp_path / "old.json")]) == 0
         assert capsys.readouterr().out.splitlines() == [
             str(tmp_path / "old.json"),
             "old side, scripted runs, langchain 1.5.3",
@@ -418,15 +505,15 @@ class TestDigest:
     def test_digest_of_a_file_that_is_no_record_gives_exit_code_2(self, tmp_path, capsys):
         (tmp_path / "old.json").write_text("not json", encoding="utf-8")
 
-        assert _module.main([str(tmp_path / "old.json")]) == 2
+        assert behavior_record.main([str(tmp_path / "old.json")]) == 2
         assert "can't read the record" in capsys.readouterr().err
 
 
 class TestReplay:
     @staticmethod
-    def _record(**options):
+    def _record(*, watched=True):
         """The record of a run in which the model asks for the weather of two cities and gets one error."""
-        record = Record("old", "model", structured_output_tools=["Forecast"], **options)
+        record = Record("old", "model", structured_output_tools=["Forecast"])
         run = record.start(_SCENARIO)
         asked = [tool_call("get_weather", {"city": "Atlantis"}, "a"), tool_call("get_weather", {"city": "Berlin"}, "b")]
         final = [tool_call("Forecast", {"city": "Berlin", "degrees": 12}, "c")]
@@ -437,16 +524,21 @@ class TestReplay:
             message("tool", "Error: unknown city", tool_call_id="a", error=True),
         ]
         run.model_call(history[:1], None, reply={"text": "One moment.", "tool_calls": asked})
-        run.tool_call("get_weather", {"city": "Berlin"}, result={"sky": "cloudy", "degrees": 12})
-        run.tool_call("get_weather", {"city": "Atlantis"}, error="ValueError: unknown city")
+        if watched:
+            # The two calls ran side by side, and the second one ended first.
+            record.watched.append("get_weather")
+            run.tool_call("get_weather", {"city": "Berlin"}, result={"sky": "cloudy", "degrees": 12})
+            run.tool_call("get_weather", {"city": "Atlantis"}, error="ValueError: unknown city")
         run.model_call(history, None, reply={"text": "", "tool_calls": final})
         run.finish("finished", structured_output={"city": "Berlin", "degrees": 12})
         return record.to_dict(), asked
 
-    def test_runs_of_a_record_become_scenarios_with_what_the_tool_functions_gave_back(self):
+    def test_runs_of_a_record_become_scenarios_with_what_the_model_read_in_the_order_it_asked(self):
         record, asked = self._record()
 
-        assert replay_scenarios([_SCENARIO], record) == [
+        replayed = replay_scenarios([_SCENARIO], record)
+
+        assert replayed == [
             {
                 "name": "E1",
                 "input": "What is the weather in Berlin?",
@@ -455,18 +547,63 @@ class TestReplay:
                     {"structured": {"city": "Berlin", "degrees": 12}},
                 ],
                 "tool_results": {
-                    "get_weather": [{"sky": "cloudy", "degrees": 12}, {"raises": "unknown city", "type": "ValueError"}]
+                    "get_weather": [{"raises": "unknown city", "type": "ValueError"}, "Cloudy, 12 degrees"]
                 },
                 "extra": {"answers": ["approve"]},
             }
         ]
+        assert check_scenarios({"format": 1, "scenarios": replayed}) == []
 
     def test_record_without_tool_calls_gives_what_the_model_read_as_the_results(self):
-        record, _ = self._record(not_recorded={"tool_calls": "no tool was wrapped"})
+        record, _ = self._record(watched=False)
 
         results = replay_scenarios([_SCENARIO], record)[0]["tool_results"]
 
         assert results == {"get_weather": [{"raises": "Error: unknown city"}, "Cloudy, 12 degrees"]}
+
+    def test_call_that_did_not_reach_the_function_of_a_watched_tool_gets_no_result(self):
+        record = Record("old", "model")
+        record.watched.append("delete_file")
+        run = record.start(_SCENARIO)
+        asked = [tool_call("delete_file", {"path": "a.txt"}, "a"), tool_call("delete_file", {"path": "b.txt"}, "b")]
+        history = [
+            message("user", "Delete both files."),
+            message("assistant", "", tool_calls=asked),
+            message("tool", "The user rejected this call.", tool_call_id="a", error=False),
+            message("tool", "Deleted b.txt", tool_call_id="b", error=False),
+        ]
+        run.model_call(history[:1], None, reply={"text": "", "tool_calls": asked})
+        run.tool_call("delete_file", {"path": "b.txt"}, result=True)
+        run.model_call(history, None, reply={"text": "One file is deleted.", "tool_calls": []})
+        run.finish("finished", final_answer="One file is deleted.")
+
+        replayed = replay_scenarios([_SCENARIO], record.to_dict())
+
+        assert replayed[0]["tool_results"] == {"delete_file": ["Deleted b.txt"]}
+        assert replayed[0]["replies"][1] == {"text": "One file is deleted."}
+
+    def test_call_that_no_model_read_the_result_of_gives_what_the_function_gave_back(self):
+        record = Record("old", "model")
+        run = record.start(_SCENARIO)
+        # The code calls the search itself, before the model. The last tool ends the run.
+        run.tool_call("search", {"query": "weather"}, result=["Berlin is cloudy."])
+        asked = [tool_call("hand_over", {"to": "support"}, "a")]
+        run.model_call([message("user", "Help.")], None, reply={"text": "", "tool_calls": asked})
+        run.tool_call("hand_over", {"to": "support"}, result={"ticket": 7})
+        run.finish("finished")
+
+        results = replay_scenarios([_SCENARIO], record.to_dict())[0]["tool_results"]
+
+        assert results == {"search": [["Berlin is cloudy."]], "hand_over": [{"ticket": 7}]}
+
+    def test_run_without_a_reply_becomes_a_scenario_without_replies(self):
+        record = Record("old", "model")
+        record.start(_SCENARIO).finish("error", detail="ConnectionError: The provider is down.")
+
+        replayed = replay_scenarios([_SCENARIO], record.to_dict())
+
+        assert (replayed[0]["replies"], replayed[0]["tool_results"]) == ([], {})
+        assert check_scenarios({"format": 1, "scenarios": replayed}) == []
 
     def test_record_with_a_run_of_an_unknown_scenario_is_refused(self):
         record = Record("old", "model")
@@ -474,6 +611,16 @@ class TestReplay:
         with pytest.raises(ScenarioError, match="has a run for the scenario 'E9', which is not given"):
             replay_scenarios([_SCENARIO], record.to_dict())
 
-    def test_record_in_another_format_is_refused(self):
-        with pytest.raises(ScenarioError, match="The record is not in format 1."):
-            replay_scenarios([_SCENARIO], {"format": 2, "runs": []})
+    @pytest.mark.parametrize(
+        "record, problem",
+        [
+            ({"format": 2, "runs": []}, "The record can't be used: 'format' is 1"),
+            (
+                {"format": 1, "side": "old", "kind": "model", "runs": [{"scenario": "E1", "exit": "finished"}]},
+                "run 'E1': 'model_calls' is a list",
+            ),
+        ],
+    )
+    def test_record_that_does_not_fit_the_format_is_refused(self, record, problem):
+        with pytest.raises(ScenarioError, match=problem):
+            replay_scenarios([_SCENARIO], record)

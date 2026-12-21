@@ -27,11 +27,16 @@ The script evens out only how things are written: the IDs of tool calls become t
 order of the keys of an object doesn't count. It never decides that a difference is fine. ``42`` and ``42.0`` are
 different, and so are two texts that differ only in a space at the end.
 
+"Tool calls and their arguments" is about the calls: which tool ran after which model call, with which arguments
+of the model, and whether it failed. What the function of a tool gave back is not part of it, because the tools of
+the two frameworks give back values of other kinds for the same text. The script lists such results below the
+scenarios, and what the model read of them is compared under "messages of each model call".
+
 The exit code is 1 if a behavior differs, a scenario is in only one of the records, or the code asked for more
 replies or tool results than a scenario has. It is 2 if a record can't be used, and 0 otherwise. With ``--json``
 the result is printed as JSON, with every value in full.
 
-The script needs only the standard library and runs on Python 3.9 and later.
+The script needs only the standard library and ``behavior_record.py`` next to it. It runs on Python 3.9 and later.
 """
 
 from __future__ import annotations
@@ -45,27 +50,19 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-BEHAVIORS = {
-    "system_prompt": "system prompt",
-    "tool_names": "tool names",
-    "tool_descriptions": "tool descriptions",
-    "tool_parameters": "tool parameters",
-    "messages": "messages of each model call",
-    "model_calls": "number of model calls",
-    "tool_calls": "tool calls and their arguments",
-    "exit": "exit reason",
-    "structured_output": "structured output",
-    "final_answer": "final answer",
-}
+try:
+    from behavior_record import BEHAVIORS, check_record
+except ImportError:
+    # With `python -I` or `python -P`, the folder of this script is not on the path.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from behavior_record import BEHAVIORS, check_record
+
 SAME = "same"
 DIFFERENT = "different"
 NOT_COMPARED = "not compared"
 
-_FORMAT = 1
-_SIDES = ("old", "new")
-_KINDS = {"scripted": "scripted", "model": "replay"}
-_ROLES = ("system", "user", "assistant", "tool")
-_EXITS = ("finished", "limit", "error")
+# The kind of the record of the new side that belongs to each kind of the record of the old side.
+_PARTNER = {"scripted": "scripted", "model": "replay"}
 _NOT_THERE = "(not there)"
 _ONLY_SPACES = "only spaces or line breaks at the start or the end differ"
 _NO_TOOLS = "no model call has the tools of both sides"
@@ -131,6 +128,9 @@ class Comparison:
     only_in_new: list[str] = field(default_factory=list)
     used_up: list[str] = field(default_factory=list)
     stand_ins: dict[str, list[str]] = field(default_factory=dict)
+    # Calls of tool functions that gave back another value, or failed with another error, on the two sides. They are
+    # listed and not counted: each has `scenario`, `where`, `tool`, `old` and `new`.
+    tool_results: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def differs(self) -> bool:
@@ -159,6 +159,9 @@ class _Pair:
     new: dict[str, Any]
     reasons: dict[str, str]
     left_out: dict[str, list[str]]
+    # The tools whose results say nothing: in a replay, a stand-in of the new side gives back what the old side read.
+    replayed: list[str] = field(default_factory=list)
+    tool_results: list[dict[str, Any]] = field(default_factory=list)
 
     def status(self, behavior: str, status: str, **details: Any) -> Status:
         return Status(scenario=self.scenario, behavior=behavior, status=status, **details)
@@ -460,7 +463,11 @@ def _calls_without_partner(calls: list[dict[str, Any]], others: list[dict[str, A
 
 
 def _tool_call_differences(old: dict[str, Any], new: dict[str, Any]) -> list[tuple[str, Any, Any]]:
-    """Say how two calls of a tool function differ: a note for every difference, and the value of each side."""
+    """
+    Say how two calls of a tool function differ: a note for every difference, and the value of each side.
+
+    What the function gave back, and the error that it failed with, are not looked at here: see ``_other_result``.
+    """
     name = old["name"]
     found = [
         (f"`{name}`, argument {path}", old_value, new_value)
@@ -469,11 +476,19 @@ def _tool_call_differences(old: dict[str, Any], new: dict[str, Any]) -> list[tup
     if ("error" in old) != ("error" in new):
         side = "old" if "error" in old else "new"
         note = f"`{name}`, only the {side} side failed"
-        return [*found, (note, old.get("error", old.get("result")), new.get("error", new.get("result")))]
-    key = "error" if "error" in old else "result"
-    for path, old_value, new_value in _differences(old.get(key), new.get(key)):
-        found.append((f"`{name}`, the {f'{key} {path}' if path else key} differs", old_value, new_value))
+        found.append((note, old.get("error", old.get("result")), new.get("error", new.get("result"))))
     return found
+
+
+def _other_result(pair: _Pair, where: str, old: dict[str, Any], new: dict[str, Any]) -> None:
+    """Note a call of a tool function that both sides made and that ended with another value or another error."""
+    if ("error" in old) != ("error" in new) or old["name"] in pair.replayed:
+        return
+    key = "error" if "error" in old else "result"
+    if _canonical(old.get(key)) != _canonical(new.get(key)):
+        pair.tool_results.append(
+            {"scenario": pair.scenario, "where": where, "tool": old["name"], "old": old.get(key), "new": new.get(key)}
+        )
 
 
 def _compare_tool_calls(pair: _Pair) -> Status:
@@ -498,6 +513,7 @@ def _compare_tool_calls(pair: _Pair) -> Status:
         place = f"after model call {old_pairs[index].get('turn', 0)}"
         for note, old_value, new_value in _tool_call_differences(old_pairs[index], new_pairs[index]):
             found.append(_Found(place=place, note=note, old=old_value, new=new_value))
+        _other_result(pair, place, old_pairs[index], new_pairs[index])
     return pair.result("tool_calls", found, note=f"{len(old_calls)} on each side")
 
 
@@ -599,7 +615,7 @@ def compare_records(old: dict[str, Any], new: dict[str, Any]) -> Comparison:
             raise RecordError(f"The {name} record can't be used: " + "; ".join(problems))
         if record["side"] != side:
             raise RecordError(f"The {name} record is the record of the {record['side']} side. Give the old one first.")
-    if _KINDS[old["kind"]] != new["kind"]:
+    if _PARTNER.get(old["kind"]) != new["kind"]:
         raise RecordError(
             f"The records don't belong together: the old one is '{old['kind']}' and the new one is '{new['kind']}'. "
             "Compare 'scripted' with 'scripted', and 'model' with 'replay'."
@@ -615,6 +631,7 @@ def compare_records(old: dict[str, Any], new: dict[str, Any]) -> Comparison:
         for side, record in (("old", old), ("new", new))
         if record.get("structured_output_tools")
     }
+    replayed = list(new.get("stand_ins") or []) if new["kind"] == "replay" else []
     old_runs = {run["scenario"]: run for run in old["runs"]}
     new_runs = {run["scenario"]: run for run in new["runs"]}
 
@@ -632,7 +649,15 @@ def compare_records(old: dict[str, Any], new: dict[str, Any]) -> Comparison:
     for name, old_run in old_runs.items():
         if name not in new_runs:
             continue
-        pair = _Pair(scenario=name, old=old_run, new=new_runs[name], reasons=reasons, left_out=left_out)
+        pair = _Pair(
+            scenario=name,
+            old=old_run,
+            new=new_runs[name],
+            reasons=reasons,
+            left_out=left_out,
+            replayed=replayed,
+            tool_results=comparison.tool_results,
+        )
         ran_out = [side for side, run in (("old", old_run), ("new", new_runs[name])) if run.get("used_up")]
         for behavior, compare in _COMPARE.items():
             if behavior in reasons:
@@ -652,85 +677,6 @@ def compare_records(old: dict[str, Any], new: dict[str, Any]) -> Comparison:
             _summary(behavior, [item for item in comparison.scenarios if item.behavior == behavior])
         )
     return comparison
-
-
-def _message_problems(message: Any, where: str) -> list[str]:
-    if not isinstance(message, dict) or message.get("role") not in _ROLES or not isinstance(message.get("text"), str):
-        return [f"{where}: a message has a 'role' ({', '.join(_ROLES)}) and a 'text'"]
-    return _call_problems(message.get("tool_calls") or [], where)
-
-
-def _call_problems(calls: Any, where: str) -> list[str]:
-    ok = isinstance(calls, list) and all(
-        isinstance(call, dict) and isinstance(call.get("name"), str) and isinstance(call.get("arguments"), dict)
-        for call in calls
-    )
-    return [] if ok else [f"{where}: a tool call has a 'name' and an 'arguments' object"]
-
-
-def _run_problems(run: Any, where: str) -> list[str]:
-    if not isinstance(run, dict) or not isinstance(run.get("scenario"), str) or not run.get("scenario"):
-        return [f"{where}: a run is an object with the name of its 'scenario'"]
-    where = f"run '{run['scenario']}'"
-    problems = []
-    if run.get("exit") not in _EXITS:
-        problems.append(f"{where}: 'exit' is one of {', '.join(_EXITS)}")
-    problems.extend(_call_problems(run.get("tool_calls"), f"{where}, 'tool_calls'"))
-    model_calls = run.get("model_calls")
-    if not isinstance(model_calls, list):
-        return [*problems, f"{where}: 'model_calls' is a list"]
-    for number, call in enumerate(model_calls, 1):
-        here = f"{where}, model call {number}"
-        if not isinstance(call, dict) or not isinstance(call.get("messages"), list):
-            problems.append(f"{here}: a model call has a list of 'messages'")
-            continue
-        for index, message in enumerate(call["messages"], 1):
-            problems.extend(_message_problems(message, f"{here}, message {index}"))
-        tools = call.get("tools")
-        if tools is not None and not (
-            isinstance(tools, list)
-            and all(isinstance(tool, dict) and isinstance(tool.get("name"), str) for tool in tools)
-        ):
-            problems.append(f"{here}: 'tools' is null or a list of tools with a 'name'")
-        problems.extend(_call_problems((call.get("reply") or {}).get("tool_calls") or [], f"{here}, reply"))
-    return problems
-
-
-def check_record(data: Any) -> list[str]:
-    """
-    Check the content of a record.
-
-    :param data: The parsed JSON of the record.
-    :returns: One sentence per problem. The list is empty if the record can be used.
-    """
-    if not isinstance(data, dict):
-        return ["a record is an object"]
-    if data.get("format") != _FORMAT:
-        return [f"'format' is {_FORMAT}"]
-    problems = []
-    if data.get("side") not in _SIDES:
-        problems.append(f"'side' is one of {', '.join(_SIDES)}")
-    if data.get("kind") not in (*_KINDS, *_KINDS.values()):
-        problems.append("'kind' is one of scripted, model, replay")
-    unknown = sorted(set(data.get("not_recorded") or {}) - set(BEHAVIORS))
-    if unknown:
-        problems.append(f"'not_recorded' names no behavior: {', '.join(unknown)}")
-    for key in ("structured_output_tools", "stand_ins", "watched"):
-        names_of_tools = data.get(key) or []
-        if not isinstance(names_of_tools, list) or not all(isinstance(name, str) for name in names_of_tools):
-            problems.append(f"'{key}' is a list of tool names")
-    runs = data.get("runs")
-    if not isinstance(runs, list):
-        return [*problems, "'runs' is a list"]
-    names: set[str] = set()
-    for number, run in enumerate(runs, 1):
-        problems.extend(_run_problems(run, f"run {number}"))
-        name = run.get("scenario") if isinstance(run, dict) else None
-        if isinstance(name, str) and name in names:
-            problems.append(f"run '{name}': the scenario has two runs")
-        if isinstance(name, str):
-            names.add(name)
-    return problems
 
 
 def load_record(path: Path) -> dict[str, Any]:
@@ -786,6 +732,17 @@ def _print_text(comparison: Comparison, old: dict[str, Any], new: dict[str, Any]
         print("\nA scenario ran out. Give it more replies or results, or find out why this side asks for more:")
         for problem in comparison.used_up:
             print(problem)
+    if comparison.tool_results:
+        print(
+            "\nWhat the function of a tool gave back differs. This is listed and not counted as a difference: "
+            'what the model read of it is compared under "messages of each model call".'
+        )
+        for item in comparison.tool_results[:_SHOWN_DIFFERENCES]:
+            print(f"{item['scenario']}: {item['where']}, `{item['tool']}`")
+            print(f"    old: {_shown(item['old'], item['new'])}")
+            print(f"    new: {_shown(item['new'], item['old'])}")
+        if len(comparison.tool_results) > _SHOWN_DIFFERENCES:
+            print(f"and {len(comparison.tool_results) - _SHOWN_DIFFERENCES} more (--json prints all of them)")
     print("\nSummary")
     for item in comparison.summary:
         print(item)

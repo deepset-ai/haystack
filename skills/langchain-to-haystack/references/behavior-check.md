@@ -21,7 +21,8 @@ does, `scripts/record_haystack.py` what the new code does, and `scripts/compare_
 - A **scenario** is one run to try: an input, the replies of the model in order, and the results that stand-in
   tools give back. Both sides run the same scenarios, so the model says the same on both sides.
 - A **record** is what one side did in these runs: the messages and the tools of every model call, every call of a
-  tool function with its arguments and its result, how the run ended, the structured output and the final answer.
+  tool function with the arguments that the model can send and with its result, how the run ended, the structured
+  output and the final answer.
 - `compare_runs.py` reads the record of the old side and the record of the new side, and prints one status per
   behavior: `same`, `different` or `not compared`.
 
@@ -82,7 +83,11 @@ One JSON file per spec:
 - **`tool_results`** has what the stand-in tools give back, by the name of the tool and in the order of its calls.
   `{"raises": "...", "type": "ValueError"}` makes the stand-in fail with that built-in exception, and without `type`
   with a `RuntimeError`. Take the class that the code of the tool raises: LangChain treats some classes
-  differently.
+  differently. For a class that is not built in, such as `ToolException`, give the recorder the class under that
+  name: `LangChainRecorder("scripted", error_classes={"ToolException": ToolException})`. On the new side, give
+  `HaystackRecorder` the class that the new tool raises, under the same name. A name that a recorder doesn't know
+  raises a `RuntimeError`.
+- **Code that calls no model,** such as the part that fills an index, gets a scenario with `"replies": []`.
 - **`extra`** is free data for your scripts, for example `{"answers": ["approve", "reject"]}` for an approval.
 - The replies and the results are handed out in order and never twice. If the code asks for more than the scenario
   has, the run stops there and `compare_runs.py` names the scenario. Either the scenario is too short, or one side
@@ -103,6 +108,7 @@ import os
 import sys
 
 os.environ["OPENAI_API_KEY"] = "dummy"
+os.environ["PYTHON_DOTENV_DISABLED"] = "1"
 sys.path.insert(0, ".")
 sys.path.insert(0, "<skill directory>/scripts")
 
@@ -137,13 +143,22 @@ Run it with the Python of the old code:
   agent without a model" in `concept-mapping.md`. For a chain, see "Trying an old chain without a model" in
   `legacy-langchain.md`. If the code has several models, call `recorder.model()` for each: they share the replies
   in the order in which the code calls them.
+- **The keys and the `.env` file:** the two lines at the top are rules 1 and 2 of "Scripted runs that are safe"
+  in `concept-mapping.md`. They stand before the first import of the project.
 - **The tools:** wrap every tool, because the record only has the calls of wrapped tools.
   `recorder.stand_in(tool)` doesn't run the tool and answers from `tool_results`: use it for every tool that
   writes, sends, costs money or reaches a service. `recorder.watch(tool)` runs the tool as it is: use it for a tool
-  that only reads data inside the project. In a scenario that has `tool_results` for a watched tool, it answers
-  from them like a stand-in. So one scenario can make a tool fail that runs as it is in the others. The model
-  reads the same about both as about the tool itself. Both take a function, a tool made with `@tool`,
-  `StructuredTool` or `Tool(...)`, and an instance of a tool class, such as the tools of LangChain's library.
+  that only reads data inside the project. In a scripted run, a scenario that has `tool_results` for a watched
+  tool makes it answer from them like a stand-in. So one scenario can make a tool fail that runs as it is in the
+  others. The model reads the same about both as about the tool itself. Both take a function, a tool made with
+  `@tool`, `StructuredTool` or `Tool(...)`, and an instance of a tool class, such as the tools of LangChain's
+  library.
+- **The arguments of a tool call** go into the record as the function got them, but only the ones that the model
+  can send. What LangChain adds to a call is left out on purpose: the ID of the tool call, the state of the graph,
+  a `ToolRuntime`, a configuration. The new side leaves out what Haystack adds.
+- **A tool with `response_format="content_and_artifact"`,** as `langchain-mcp-adapters` makes them for the tools
+  of an MCP server: an entry of `tool_results` is the content, which is what the model reads, and the artifact is
+  `None`. To set both, write the entry as `{"content": "...", "artifact": ...}`.
 - **The run:** what the code does inside `with recorder.run(scenario):` goes into the record. An exception ends the
   run as `error`, or as `limit` if it is the `GraphRecursionError` of LangGraph, and the next scenario runs. If
   the code raises an error of its own at its limit, name the class:
@@ -191,6 +206,7 @@ import os
 import sys
 
 os.environ["OPENAI_API_KEY"] = "dummy"
+os.environ["PYTHON_DOTENV_DISABLED"] = "1"
 os.environ["HAYSTACK_TELEMETRY_ENABLED"] = "False"
 sys.path.insert(0, ".")
 sys.path.insert(0, "<skill directory>/scripts")
@@ -220,6 +236,15 @@ Run it with the Python of the new code:
   `recorder.generator()` for every ChatGenerator: they share the replies in the order of the calls.
 - **The tools:** wrap the same tools the same way as on the old side. A tool is a stand-in on both sides or on
   none. `Agent.run` takes the wrapped tools as `tools=...`, so the agent itself stays as you built it.
+- **A stand-in runs no code of the tool.** It is a plain `Tool` with the name, the description and the parameters
+  of the tool. So a `ComponentTool` doesn't warm up its component, and nothing connects to a service. A watched
+  tool runs as it is, with the `State` and the values that Haystack takes from the state.
+- **When the two tools give back another kind of value,** one entry of `tool_results` can't serve both sides. The
+  old tool may give back a text, and the new one an object that `outputs_to_string` turns into that text. Then
+  make the stand-in of the new side with `recorder.stand_in(tool, as_text=True)`: an entry is then the text that
+  the model reads, and the stand-in hands it over as it is. It skips the `outputs_to_string` of the tool and
+  writes nothing into the state for `outputs_to_state`. Say in the report that no run has shown how the new tool
+  makes its text.
 - **Call the code the way the project does,** as on the old side. If the callers go through a function of the new
   module, call that function, and put the scripted parts into the agent that it uses:
   `module.agent.chat_generator = recorder.generator()` and `module.agent.tools = [recorder.stand_in(...), ...]`.
@@ -267,7 +292,7 @@ tool names: same
 | tool names, tool descriptions, tool parameters | what the model gets for every tool, in every model call |
 | messages of each model call | the role, the text, the tool calls and the tool results of every message after the system prompt |
 | number of model calls | how often each side called the model |
-| tool calls and their arguments | what every wrapped tool function got, and what it gave back or raised |
+| tool calls and their arguments | which wrapped tool ran after which model call, with which arguments of the model, and whether it failed |
 | exit reason | `finished`, `limit` or `error`. The line also has what each framework itself says. |
 | structured output | the value, for runs that have one |
 | final answer | the text that your scripts passed as the answer |
@@ -282,6 +307,11 @@ tool names: same
   different, and so are two texts that differ in a space at the end.
 - "A scenario ran out" at the end of the output means that a side asked for more replies or more results of a tool
   than the scenario has. The end of that run is then not compared.
+- "What the function of a tool gave back differs" lists the calls whose function gave back another value, or
+  failed with another error, on the two sides. It is not counted as a difference: the tools of the two frameworks
+  give back other kinds of values for the same text. What the model read of a result is compared under "messages
+  of each model call". Read the list, and name an entry in the report if the new code uses that value in another
+  place, such as the state.
 - The exit code is 0 if nothing differs, 1 if something differs, a scenario is in only one record or a scenario
   ran out, and 2 if a record can't be used. It is no pass or fail: a difference that may stay keeps it at 1.
 
@@ -308,7 +338,9 @@ with the difference.
 Two differences stand in no other file:
 
 - **The text of a tool message after a failed call.** Each framework writes the error for the model in its own
-  words. Name it in the report.
+  words. Name it in the report. For arguments that the function of a tool doesn't take, the text of a stand-in
+  of the new side ends with "missing a required argument: 'city'", where the tool itself says
+  "get_weather() missing 1 required positional argument: 'city'": a stand-in never calls the function.
 - **An agent that reads its actions from the text of the model has no tools on the old side.** They stand in its
   prompt. Say in the report that the tools and the messages of such an agent can't be compared.
 
@@ -337,10 +369,13 @@ recorder.write(sys.argv[3], add=True)
 
 - The code keeps its real model. `recorder.listener()` only listens: pass it where the code is called. Old chains
   take it as `chain.run(..., callbacks=[recorder.listener()])`.
-- The tools run for real, so there is no stand-in. `recorder.watch(tool)` writes down what every tool function
-  gave back, and the replay then gives the new tools the same. If you can't put the watched tools into the old
-  code without changing how it is built, leave the tools as they are. The replay then only has the text that the
-  model read as the result of a tool.
+- The tools run for real, so there is no stand-in. In a run on the model, a watched tool always runs, also in a
+  scenario that has `tool_results` for it. `recorder.watch(tool)` writes down which calls reached the function of
+  a tool, and which of them failed with which exception. The replay needs that: a call that the user rejected, or
+  that LangChain refused for its arguments, then gets no result, and a failed call fails again with the same
+  class and message. If you can't put the watched tools into the old code without changing how it is built,
+  leave the tools as they are. The replay then takes every tool message as the result of a call that ran, and a
+  message that LangChain marks as an error as a call that failed with that text.
 - A tool that writes or sends something does so in this run. Say that in the estimate at the stop of step 2, or
   leave that example out.
 - Run one example per process, with a time limit and a log, the way `live-runs.md` says. `add=True` keeps the runs
@@ -360,10 +395,21 @@ with open(sys.argv[2], encoding="utf-8") as record:
 tools = [recorder.stand_in(get_weather), recorder.stand_in(get_time)]
 ```
 
-The rest of the script is the same as for the scripted runs. Every tool is a stand-in here: it gives back what the
-tool of the old side gave back. Then compare:
+The rest of the script is the same as for the scripted runs. Every tool is a stand-in here. Then compare:
 `python -B <skill directory>/scripts/compare_runs.py <folder>/old-model.json <folder>/new-replay.json`.
 
+- A stand-in of a replay hands the model the text that the model of the old code read as the result of that tool
+  call, as it is. It skips the `outputs_to_string` of the new tool and writes nothing into the state for
+  `outputs_to_state`: the record has the text of the old tool, not the kind of value that the new tool gives back.
+  So the replay shows what the new code does with the same conversation, not how the new tool makes its text.
+- The results stand in the order in which the model asked for the calls, also when the calls of one reply ran
+  side by side on the old side.
+- If a later part of the new code reads what a tool writes into the state, a stand-in can't serve it. For a tool
+  that only reads data inside the project, use `recorder.watch(tool)`: in a replay, a watched tool always runs.
+  For any other tool, say in the report that this part was not replayed.
+- A call that failed on the old side fails in the replay with the same message. If its class is not built in,
+  it fails as a `RuntimeError`, unless you give the recorder a class for the name:
+  `HaystackRecorder("replay", error_classes={"ToolException": WeatherError})`.
 - `messages of each model call: same` means: with the same replies, the new code sends the model the same
   conversation at every call. Then the model has the same to go on as with the old code.
 - "A scenario ran out" on the new side means that the new code asks the model once more than the old code did, for
@@ -383,7 +429,8 @@ tool of the old side gave back. Then compare:
 - **A reply that is cut off or filtered, and tool arguments that are not valid JSON.** The model class handles
   them, and a scripted model stands in for the model class.
 - **What the caller prints or logs.** Only the answer that your scripts pass is compared.
-- **The real code of a tool that ran as a stand-in,** and an embedder or a search, see `document-search.md`.
+- **The real code of a tool that ran as a stand-in,** and an embedder or a search, see `document-search.md`. In a
+  replay this includes how the new tool turns its result into text and what it writes into the state.
 - **Model calls that run side by side.** Their order can change from run to run. Script such a case so that the
   order doesn't matter, or name the difference in the order in the report.
 - **Parts of a message that are not text.** An image or a file is written down as `[image]` or `[file]`.

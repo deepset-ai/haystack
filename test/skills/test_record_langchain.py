@@ -2,36 +2,22 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-import importlib.util
-import sys
-from pathlib import Path
+import dataclasses
+import threading
+from typing import Annotated, Any
 
 import pytest
 
 # LangChain is not a test dependency of Haystack, so these tests only run where it is installed, for example in the
-# environment of a LangChain project: `python -m pytest --noconftest -c /dev/null test/skills/test_record_langchain.py`.
+# environment of a LangChain project. There, leave out the settings and the `conftest.py` files of Haystack, except
+# the one of this folder: `python -m pytest -c /dev/null --confcutdir=test/skills test/skills/test_record_langchain.py`.
 pytest.importorskip("langchain_core")
 
+from behavior_record import ScriptUsedUpError  # noqa: E402
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage  # noqa: E402
-from langchain_core.tools import BaseTool, tool  # noqa: E402
+from langchain_core.tools import BaseTool, InjectedToolArg, InjectedToolCallId, Tool, ToolException, tool  # noqa: E402
 from langchain_core.utils.function_calling import convert_to_openai_tool  # noqa: E402
-
-_SCRIPTS = Path(__file__).resolve().parents[2] / "skills" / "langchain-to-haystack" / "scripts"
-
-
-def _load(name):
-    """Load a script of the skill once. The recorders import `behavior_record` by its name."""
-    if name not in sys.modules:
-        spec = importlib.util.spec_from_file_location(name, _SCRIPTS / f"{name}.py")
-        assert spec is not None and spec.loader is not None
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = module
-        spec.loader.exec_module(module)
-    return sys.modules[name]
-
-
-ScriptUsedUpError = _load("behavior_record").ScriptUsedUpError
-LangChainRecorder = _load("record_langchain").LangChainRecorder
+from record_langchain import LangChainRecorder  # noqa: E402
 
 _WEATHER_CALL = {"name": "get_weather", "arguments": {"city": "Berlin", "days": 2}}
 _E1 = {
@@ -57,8 +43,42 @@ def get_time(city: str) -> str:
     return f"09:00 in {city}"
 
 
+def search(query: str, config: dict) -> str:
+    """Search with a configuration."""
+    return f"Found {query}."
+
+
+@dataclasses.dataclass
+class Session:
+    """An object as an agent hands it to a tool function: it holds what can't be copied."""
+
+    lock: Any = dataclasses.field(default_factory=threading.Lock)
+
+
+@tool
+def book_trip(
+    city: str, tool_call_id: Annotated[str, InjectedToolCallId], session: Annotated[Any, InjectedToolArg]
+) -> str:
+    """Book a trip to a city."""
+    return f"Booked {city} with {tool_call_id}."
+
+
+@tool(response_format="content_and_artifact")
+def search_documents(query: str) -> tuple[str, list[dict[str, int]]]:
+    """Search the documents."""
+    raise AssertionError("A stand-in must not run the tool.")
+
+
 class GraphRecursionError(RecursionError):
     """Has the name of the exception that LangGraph raises at its limit of steps."""
+
+
+class TimeTool(BaseTool):
+    name: str = "get_time"
+    description: str = "Return the time in a city."
+
+    def _run(self, city: str, run_manager: Any = None) -> str:
+        return f"09:00 in {city}"
 
 
 class WeatherTool(BaseTool):
@@ -170,6 +190,69 @@ class TestScriptedModel:
         ]
         assert (recorder.record.stand_ins, recorder.record.watched) == ([], ["get_time"])
 
+    def test_call_is_written_down_without_what_langchain_hands_to_the_function(self):
+        recorder = LangChainRecorder("scripted")
+        booking, time_of_day = recorder.watch(book_trip), recorder.watch(TimeTool())
+        call = {
+            "name": "book_trip",
+            "args": {"city": "Berlin", "session": Session()},
+            "id": "call_7",
+            "type": "tool_call",
+        }
+
+        with recorder.run(_E1) as run:
+            booked = booking.invoke(call)
+            time_of_day.invoke({"city": "Berlin"})
+
+        # The ID of the tool call, the session and the `run_manager` are not arguments of the model.
+        assert booked.content == "Booked Berlin with call_7."
+        assert run.tool_calls == [
+            {"turn": 0, "name": "book_trip", "arguments": {"city": "Berlin"}, "result": "Booked Berlin with call_7."},
+            {"turn": 0, "name": "get_time", "arguments": {"city": "Berlin"}, "result": "09:00 in Berlin"},
+        ]
+
+    def test_argument_of_the_model_is_written_down_under_the_name_that_the_function_has_for_it(self):
+        recorder = LangChainRecorder("scripted")
+        one_text = recorder.watch(Tool(name="get_time", func=get_time, description="Return the time in a city."))
+
+        with recorder.run(_E1) as run:
+            # `config` is the name of an argument of LangChain, and here it is one of the model.
+            recorder.watch(search)("weather", config={"top": 3})
+            # A tool without a schema takes one text.
+            one_text.invoke("Berlin")
+
+        assert [(call["name"], call["arguments"]) for call in run.tool_calls] == [
+            ("search", {"query": "weather", "config": {"top": 3}}),
+            ("get_time", {"city": "Berlin"}),
+        ]
+
+    @pytest.mark.parametrize(
+        "entry, artifact", [("2 documents", None), ({"content": "2 documents", "artifact": [{"id": 1}]}, [{"id": 1}])]
+    )
+    def test_stand_in_of_a_tool_with_an_artifact_gives_the_content_of_the_scenario(self, entry, artifact):
+        recorder = LangChainRecorder("scripted")
+        stand_in = recorder.stand_in(search_documents)
+        call = {"name": "search_documents", "args": {"query": "weather"}, "id": "call_1", "type": "tool_call"}
+
+        with recorder.run({**_E1, "tool_results": {"search_documents": [entry]}}) as run:
+            result = stand_in.invoke(call)
+
+        assert (result.content, result.artifact) == ("2 documents", artifact)
+        assert run.tool_calls[0]["result"] == entry
+
+    def test_stand_in_raises_an_exception_class_of_langchain_that_the_recorder_got(self):
+        recorder = LangChainRecorder("scripted", error_classes={"ToolException": ToolException})
+        stand_in = recorder.stand_in(tool(get_weather))
+        failing = {"raises": "The service is down.", "type": "ToolException"}
+
+        with (
+            recorder.run({**_E1, "tool_results": {"get_weather": [failing]}}) as run,
+            pytest.raises(ToolException, match="The service is down."),
+        ):
+            stand_in.invoke({"city": "Berlin"})
+
+        assert run.tool_calls[0]["error"] == "ToolException: The service is down."
+
     def test_model_call_fails_the_way_the_scenario_says(self):
         recorder = LangChainRecorder("scripted")
         scenario = {**_E1, "replies": [{"raises": "The provider is down.", "type": "ConnectionError"}]}
@@ -251,6 +334,8 @@ class TestEndOfARun:
             raise ValueError("The service is down.")
         with recorder.run({**_E1, "name": "limit"}) as stopped:
             raise GraphRecursionError("Recursion limit of 5 reached.\nFor troubleshooting, see the docs.")
+        with recorder.run({**_E1, "name": "limit-in-a-group"}) as in_a_group:
+            raise ExceptionGroup("unhandled errors in a TaskGroup", [GraphRecursionError("Recursion limit reached.")])
 
         assert (failed.to_dict()["exit"], failed.to_dict()["exit_detail"]) == (
             "error",
@@ -260,6 +345,7 @@ class TestEndOfARun:
             "limit",
             "GraphRecursionError: Recursion limit of 5 reached. For troubleshooting, see the docs.",
         )
+        assert in_a_group.to_dict()["exit"] == "limit"
 
 
 class TestRunsOnARealModel:
@@ -280,6 +366,16 @@ class TestRunsOnARealModel:
             }
         ]
         assert sorted(recorder.record.not_recorded) == ["tool_descriptions", "tool_names", "tool_parameters"]
+
+    def test_watched_tool_runs_also_when_the_scenario_has_a_result_for_it(self):
+        recorder = LangChainRecorder("model")
+        watched = recorder.watch(tool(get_time))
+
+        with recorder.run({**_E1, "tool_results": {"get_time": ["A result for the scripted runs."]}}) as run:
+            result = watched.invoke({"city": "Berlin"})
+
+        assert result == "09:00 in Berlin"
+        assert run.tool_calls[0]["result"] == "09:00 in Berlin"
 
     def test_scripted_model_and_listener_belong_to_one_kind_of_record_each(self):
         with pytest.raises(ValueError, match="A record of kind 'model' runs on the real model."):
