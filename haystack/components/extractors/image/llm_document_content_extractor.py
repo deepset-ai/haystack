@@ -243,10 +243,10 @@ class LLMDocumentContentExtractor:
         :returns:
             An instance of the component.
         """
-        init_params = data.get("init_parameters", {})
+        init_params = dict(data.get("init_parameters", {}))
         deserialize_chatgenerator_inplace(init_params, key="chat_generator")
 
-        return default_from_dict(cls, data)
+        return default_from_dict(cls, {**data, "init_parameters": init_params})
 
     @staticmethod
     def _validate_prompt_no_variables(prompt: str) -> None:
