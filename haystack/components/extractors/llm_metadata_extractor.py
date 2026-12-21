@@ -265,8 +265,9 @@ class LLMMetadataExtractor:
             An instance of the component.
         """
 
-        deserialize_chatgenerator_inplace(data["init_parameters"], key="chat_generator")
-        return default_from_dict(cls, data)
+        init_params = dict(data.get("init_parameters", {}))
+        deserialize_chatgenerator_inplace(init_params, key="chat_generator")
+        return default_from_dict(cls, {**data, "init_parameters": init_params})
 
     def _prepare_prompts(
         self, documents: list[Document], expanded_range: list[int] | None = None
