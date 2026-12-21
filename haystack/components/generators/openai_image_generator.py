@@ -2,7 +2,6 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-import os
 from typing import Any, Literal
 
 from openai import AsyncOpenAI, OpenAI
@@ -11,9 +10,11 @@ from openai.types.image import Image
 from haystack import component, default_from_dict, default_to_dict, logging
 from haystack.utils import Secret
 from haystack.utils.http_client import init_http_client
-from haystack.utils.misc import _warn_if_using_openai_env_vars
 
 logger = logging.getLogger(__name__)
+
+_DEFAULT_TIMEOUT = 30.0
+_DEFAULT_MAX_RETRIES = 5
 
 
 @component
@@ -42,8 +43,8 @@ class OpenAIImageGenerator:
         api_key: Secret = Secret.from_env_var("OPENAI_API_KEY"),
         api_base_url: str | None = None,
         organization: str | None = None,
-        timeout: float | None = None,
-        max_retries: int | None = None,
+        timeout: float | None = _DEFAULT_TIMEOUT,
+        max_retries: int | None = _DEFAULT_MAX_RETRIES,
         http_client_kwargs: dict[str, Any] | None = None,
     ) -> None:
         """
@@ -60,13 +61,11 @@ class OpenAIImageGenerator:
         :param api_base_url: An optional base URL.
         :param organization: The Organization ID, defaults to `None`.
         :param timeout:
-            Timeout for OpenAI Client calls. If not set, it is inferred from the `OPENAI_TIMEOUT` environment variable
-            or set to 30.
-            Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
+            Timeout for OpenAI client calls, in seconds.
+            Defaults to 30, including when set to `None`.
         :param max_retries:
-            Maximum retries to establish contact with OpenAI if it returns an internal error. If not set, it is inferred
-            from the `OPENAI_MAX_RETRIES` environment variable or set to 5.
-            Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
+            Maximum number of retries for failed OpenAI client calls.
+            Defaults to 5, including when set to `None`.
         :param http_client_kwargs:
             A dictionary of keyword arguments to configure a custom `httpx.Client`or `httpx.AsyncClient`.
             For more information, see the [HTTPX documentation](https://www.python-httpx.org/api/#client).
@@ -91,11 +90,8 @@ class OpenAIImageGenerator:
         self.async_client: AsyncOpenAI | None = None
 
     def _client_kwargs(self) -> dict[str, Any]:
-        timeout = self.timeout if self.timeout is not None else float(os.environ.get("OPENAI_TIMEOUT", "30.0"))
-        max_retries = (
-            self.max_retries if self.max_retries is not None else int(os.environ.get("OPENAI_MAX_RETRIES", "5"))
-        )
-        _warn_if_using_openai_env_vars(timeout=self.timeout, max_retries=self.max_retries)
+        timeout = self.timeout if self.timeout is not None else _DEFAULT_TIMEOUT
+        max_retries = self.max_retries if self.max_retries is not None else _DEFAULT_MAX_RETRIES
         return {
             "api_key": self.api_key.resolve_value(),
             "organization": self.organization,
