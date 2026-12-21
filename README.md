@@ -88,7 +88,7 @@
 | haystack/components/joiners/\_\_init\_\_.py                                |        5 |        0 |    100% |           |
 | haystack/components/joiners/answer\_joiner.py                              |       57 |        1 |     98% |       164 |
 | haystack/components/joiners/branch.py                                      |       21 |        0 |    100% |           |
-| haystack/components/joiners/document\_joiner.py                            |      131 |        0 |    100% |           |
+| haystack/components/joiners/document\_joiner.py                            |      136 |        0 |    100% |           |
 | haystack/components/joiners/list\_joiner.py                                |       25 |        0 |    100% |           |
 | haystack/components/joiners/string\_joiner.py                              |        8 |        0 |    100% |           |
 | haystack/components/preprocessors/\_\_init\_\_.py                          |        5 |        0 |    100% |           |
@@ -153,7 +153,7 @@
 | haystack/core/pipeline/component\_checks.py                                |       66 |        0 |    100% |           |
 | haystack/core/pipeline/descriptions.py                                     |        6 |        0 |    100% |           |
 | haystack/core/pipeline/draw.py                                             |      193 |       15 |     92% |148, 151, 154, 156, 164, 168-175, 302, 312 |
-| haystack/core/pipeline/pipeline.py                                         |      332 |        9 |     97% |174, 181, 432, 575, 610, 977, 982, 1016, 1092 |
+| haystack/core/pipeline/pipeline.py                                         |      332 |       11 |     97% |174, 181, 432, 575, 610, 974-978, 982, 1016, 1092 |
 | haystack/core/pipeline/utils.py                                            |       74 |        1 |     99% |       215 |
 | haystack/core/serialization.py                                             |      129 |        6 |     95% |76, 100, 247, 334, 350-351 |
 | haystack/core/serialization\_security.py                                   |      147 |        0 |    100% |           |
@@ -286,7 +286,7 @@
 | haystack/utils/type\_serialization.py                                      |      144 |        6 |     96% |106, 108, 260-261, 269, 285 |
 | haystack/utils/url\_validation.py                                          |        4 |        0 |    100% |           |
 | haystack/version.py                                                        |        5 |        2 |     60% |      9-10 |
-| **TOTAL**                                                                  | **19600** |  **583** | **97%** |           |
+| **TOTAL**                                                                  | **19605** |  **585** | **97%** |           |
 
 
 ## Setup coverage badge
