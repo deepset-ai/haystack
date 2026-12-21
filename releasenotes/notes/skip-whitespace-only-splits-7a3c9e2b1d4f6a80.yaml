@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    ``DocumentSplitter`` now drops a document whose content contains only whitespace when
+    ``skip_empty_documents=True``, instead of returning a chunk holding only spaces or newlines.
