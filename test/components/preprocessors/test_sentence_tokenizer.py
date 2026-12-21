@@ -144,6 +144,11 @@ def test_quote_spans_regex():
     assert len(matches9) == 1
     assert matches9[0].group() == "'I like the dogs'"
 
+    # inch marks after digits are not opening double quotes
+    text10 = 'The 27" monitor broke. The 32" model arrived.'
+    matches10 = list(QUOTE_SPANS_RE.finditer(text10))
+    assert len(matches10) == 0
+
 
 @pytest.mark.parametrize(
     "text",
@@ -261,6 +266,19 @@ def test_split_sentences_splits_across_contractions() -> None:
         "We left early.",
         "It's late now.",
         "They didn't come.",
+    ]
+
+
+def test_split_sentences_splits_across_inch_marks() -> None:
+    # inch marks attached to digits must not open a double-quote span that joins sentences
+    text = 'The 27" monitor broke. The 32" model arrived. It fits well.'
+    splitter = SentenceSplitter(language="en")
+    sentences = splitter.split_sentences(text)
+
+    assert [sentence["sentence"].rstrip() for sentence in sentences] == [
+        'The 27" monitor broke.',
+        'The 32" model arrived.',
+        "It fits well.",
     ]
 
 
