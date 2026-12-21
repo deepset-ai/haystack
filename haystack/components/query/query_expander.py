@@ -193,11 +193,11 @@ class QueryExpander:
         :param data: Dictionary with serialized data.
         :return: Deserialized component.
         """
-        init_params = data.get("init_parameters", {})
+        init_params = dict(data.get("init_parameters", {}))
 
         deserialize_chatgenerator_inplace(init_params, key="chat_generator")
 
-        return default_from_dict(cls, data)
+        return default_from_dict(cls, {**data, "init_parameters": init_params})
 
     @component.output_types(queries=list[str])
     def run(self, query: str, n_expansions: int | None = None) -> dict[str, list[str]]:
