@@ -179,6 +179,22 @@ class TestCacheChecker:
         results = checker.run(items=["https://example.com/1"])
         assert results == {"hits": [fresh_doc], "misses": []}
 
+    def test_run_with_ttl_naive_local_timestamp_is_hit(self, in_memory_doc_store):
+        fresh_doc = Document(content="doc1", meta={"url": "https://example.com/1", "cached_at": datetime.now()})
+        in_memory_doc_store.write_documents([fresh_doc])
+        checker = CacheChecker(in_memory_doc_store, cache_field="url", ttl=timedelta(hours=1))
+        results = checker.run(items=["https://example.com/1"])
+        assert results == {"hits": [fresh_doc], "misses": []}
+
+    def test_run_with_ttl_naive_local_iso_string_is_hit(self, in_memory_doc_store):
+        fresh_doc = Document(
+            content="doc1", meta={"url": "https://example.com/1", "cached_at": datetime.now().isoformat()}
+        )
+        in_memory_doc_store.write_documents([fresh_doc])
+        checker = CacheChecker(in_memory_doc_store, cache_field="url", ttl=timedelta(hours=1))
+        results = checker.run(items=["https://example.com/1"])
+        assert results == {"hits": [fresh_doc], "misses": []}
+
     def test_run_without_ttl_ignores_time_field(self, in_memory_doc_store):
         # backward compatibility: no ttl configured means entries never expire, regardless of cached_at
         old_doc = Document(
@@ -231,15 +247,11 @@ class TestCacheChecker:
     def test_build_filters_with_ttl(self):
         mocked_docstore_class = document_store_class("MockedDocumentStore")
         checker = CacheChecker(mocked_docstore_class(), cache_field="url", ttl=timedelta(hours=1))
-        now = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 
-        assert checker._build_filters("https://example.com/1", now) == {
-            "operator": "AND",
-            "conditions": [
-                {"field": "url", "operator": "==", "value": "https://example.com/1"},
-                {"field": "meta.cached_at", "operator": ">=", "value": (now - timedelta(hours=1)).isoformat()},
-                {"field": "meta.cached_at", "operator": "<=", "value": now.isoformat()},
-            ],
+        assert checker._build_filters("https://example.com/1") == {
+            "field": "url",
+            "operator": "==",
+            "value": "https://example.com/1",
         }
 
     def test_run_with_ttl_stale_and_fresh_copies(self, in_memory_doc_store):
