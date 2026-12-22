@@ -706,6 +706,20 @@ class TestDOCXToDocument:
         assert content.index("BEFORE") < content.index("COVER TITLE") < content.index("NESTED FIELD")
         assert content.index("NESTED FIELD") < content.index("AFTER")
 
+    def test_run_reads_text_inside_a_content_control_in_a_table_cell(self):
+        """A content control inside a table cell keeps its text, like one in the body."""
+        table_xml = (
+            "<w:tbl {ns}><w:tr>"
+            "<w:tc><w:p><w:r><w:t>Customer</w:t></w:r></w:p></w:tc>"
+            "<w:tc><w:sdt><w:sdtContent><w:p><w:r><w:t>ACME GmbH</w:t></w:r></w:p></w:sdtContent></w:sdt></w:tc>"
+            "</w:tr></w:tbl>"
+        )
+        docx_bytes = _docx_with_block(table_xml, "")
+
+        output = DOCXToDocument(table_format=DOCXTableFormat.CSV).run(sources=[ByteStream(data=docx_bytes)])
+
+        assert "Customer,ACME GmbH" in output["documents"][0].content
+
     def test_run_reads_a_table_inside_a_content_control(self):
         table_xml = (
             "<w:tbl><w:tr>"

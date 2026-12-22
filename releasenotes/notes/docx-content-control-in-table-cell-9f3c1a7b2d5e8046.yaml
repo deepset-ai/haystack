@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    ``DOCXToDocument`` now reads the text of a block-level content control (``w:sdt``) that sits directly in a table
+    cell. Such a cell used to come out empty, even though the same control in the document body was read. Cells are now
+    read the same way as the body, so a template field inside a table keeps its text.
