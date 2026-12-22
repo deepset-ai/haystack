@@ -144,6 +144,104 @@ def test_super_component_named_default_gets_its_own_mermaid_class():
     assert 'legend_0["default"]:::sc_0' in text
 
 
+def test_super_component_expansion_disambiguates_duplicate_internal_names():
+    inner_first = Pipeline()
+    inner_first.add_component("double", Double())
+    inner_second = Pipeline()
+    inner_second.add_component("double", Double())
+
+    pipe = Pipeline()
+    pipe.add_component("first", SuperComponent(pipeline=inner_first))
+    pipe.add_component("second", SuperComponent(pipeline=inner_second))
+    pipe.connect("first.value", "second.value")
+
+    graph, super_component_mapping = pipe._merge_super_component_pipelines()
+    text = _to_mermaid_text(graph, {}, super_component_mapping=super_component_mapping)
+
+    assert sorted(graph.nodes) == ["double", "second.double"]
+    assert super_component_mapping == {"double": "first", "second.double": "second"}
+    assert graph.nodes["double"]["instance"] is inner_first.get_component("double")
+    assert graph.nodes["second.double"]["instance"] is inner_second.get_component("double")
+    assert list(graph.edges()) == [("double", "second.double")]
+    assert graph.has_edge("double", "second.double", key="value/value")
+    assert '["<b>double</b>' in text
+    assert '["<b>second.double</b>' in text
+    assert 'legend_0["first"]:::sc_0' in text
+    assert 'legend_1["second"]:::sc_1' in text
+
+
+def test_super_component_expansion_preserves_internal_edges_on_collision():
+    inner_first = Pipeline()
+    inner_first.add_component("step1", Double())
+    inner_first.add_component("step2", Double())
+    inner_first.connect("step1.value", "step2.value")
+
+    inner_second = Pipeline()
+    inner_second.add_component("step1", Double())
+    inner_second.add_component("step2", Double())
+    inner_second.connect("step1.value", "step2.value")
+
+    pipe = Pipeline()
+    pipe.add_component("first", SuperComponent(pipeline=inner_first))
+    pipe.add_component("second", SuperComponent(pipeline=inner_second))
+    pipe.connect("first.value", "second.value")
+
+    graph, super_component_mapping = pipe._merge_super_component_pipelines()
+    text = _to_mermaid_text(graph, {}, super_component_mapping=super_component_mapping)
+
+    assert sorted(graph.nodes) == ["second.step1", "second.step2", "step1", "step2"]
+    assert super_component_mapping == {
+        "step1": "first",
+        "step2": "first",
+        "second.step1": "second",
+        "second.step2": "second",
+    }
+    assert sorted(graph.edges()) == [("second.step1", "second.step2"), ("step1", "step2"), ("step2", "second.step1")]
+    assert graph.has_edge("step2", "second.step1", key="value/value")
+    assert '["<b>second.step1</b>' in text
+    assert '["<b>second.step2</b>' in text
+    assert 'legend_0["first"]:::sc_0' in text
+    assert 'legend_1["second"]:::sc_1' in text
+
+
+def test_super_component_expansion_preserves_outer_node_with_same_name():
+    inner = Pipeline()
+    inner.add_component("double", Double())
+
+    pipe = Pipeline()
+    pipe.add_component("double", Double())
+    pipe.add_component("wrapper", SuperComponent(pipeline=inner))
+    pipe.connect("double.value", "wrapper.value")
+
+    graph, super_component_mapping = pipe._merge_super_component_pipelines()
+    text = _to_mermaid_text(graph, {}, super_component_mapping=super_component_mapping)
+
+    assert sorted(graph.nodes) == ["double", "wrapper.double"]
+    assert super_component_mapping == {"wrapper.double": "wrapper"}
+    assert list(graph.edges()) == [("double", "wrapper.double")]
+    assert '["<b>wrapper.double</b>' in text
+    assert 'legend_0["wrapper"]:::sc_0' in text
+
+
+def test_super_component_expansion_when_internal_node_matches_super_component_name():
+    inner = Pipeline()
+    inner.add_component("double", Double())
+
+    pipe = Pipeline()
+    pipe.add_component("source", AddFixedValue(add=1))
+    pipe.add_component("double", SuperComponent(pipeline=inner))
+    pipe.connect("source.result", "double.value")
+
+    graph, super_component_mapping = pipe._merge_super_component_pipelines()
+    text = _to_mermaid_text(graph, {}, super_component_mapping=super_component_mapping)
+
+    assert sorted(graph.nodes) == ["double.double", "source"]
+    assert super_component_mapping == {"double.double": "double"}
+    assert list(graph.edges()) == [("source", "double.double")]
+    assert '["<b>double.double</b>' in text
+    assert 'legend_0["double"]:::sc_0' in text
+
+
 def test_to_mermaid_text_does_not_edit_graph():
     pipe = Pipeline()
     pipe.add_component("comp1", AddFixedValue(add=3))
