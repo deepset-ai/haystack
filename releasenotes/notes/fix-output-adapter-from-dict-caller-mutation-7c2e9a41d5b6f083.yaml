@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    ``OutputAdapter.from_dict`` no longer modifies the dictionary passed to it. Before, the dictionary could not
+    be dumped to JSON or YAML afterwards, and loading it a second time failed.

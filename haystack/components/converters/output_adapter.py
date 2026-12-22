@@ -175,7 +175,8 @@ class OutputAdapter:
         :returns:
             The deserialized component.
         """
-        init_params = data.get("init_parameters", {})
+        # Copy so deserialized values are not written back into the caller's dictionary.
+        init_params = dict(data.get("init_parameters", {}))
 
         # `unsafe=True` swaps the Jinja sandbox for a NativeEnvironment that executes arbitrary code.
         # Honor it from serialized data only when the whole pipeline is being loaded in unsafe mode;
@@ -201,4 +202,4 @@ class OutputAdapter:
                 name: deserialize_callable(filter_func) if filter_func else None
                 for name, filter_func in custom_filters.items()
             }
-        return default_from_dict(cls, data)
+        return default_from_dict(cls, {**data, "init_parameters": init_params})

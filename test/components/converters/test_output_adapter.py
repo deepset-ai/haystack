@@ -132,6 +132,23 @@ class TestOutputAdapter:
         # invoke the custom filter to check if it is deserialized correctly
         assert deserialized_adapter.custom_filters["custom_filter"]("test") == "TEST"
 
+    def test_from_dict_does_not_mutate_caller_data(self):
+        adapter = OutputAdapter(
+            template="{{ documents[0].content|custom_filter }}",
+            output_type=list[str],
+            custom_filters={"custom_filter": custom_filter_to_sede},
+        )
+        adapter_dict = adapter.to_dict()
+        snapshot = json.loads(json.dumps(adapter_dict))
+        with _deserialization_context(unsafe=True):
+            first = OutputAdapter.from_dict(adapter_dict)
+            # the same dict must still be serializable and reusable
+            assert adapter_dict == snapshot
+            json.dumps(adapter_dict)
+            second = OutputAdapter.from_dict(adapter_dict)
+        assert first.output_type == second.output_type == list[str]
+        assert first.custom_filters == second.custom_filters == {"custom_filter": custom_filter_to_sede}
+
     # OutputAdapter can be serialized to a dictionary and deserialized along with multiple custom filters
     def test_sede_with_multiple_custom_filters(self):
         # NOTE: filters need to be declared in a namespace visible to the deserialization function
