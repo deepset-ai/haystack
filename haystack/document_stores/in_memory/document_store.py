@@ -563,7 +563,7 @@ class InMemoryDocumentStore:
         return docs
 
     @_synchronized
-    def write_documents(self, documents: list[Document], policy: DuplicatePolicy = DuplicatePolicy.NONE) -> int:
+    def write_documents(self, documents: list[Document], policy: DuplicatePolicy | str = DuplicatePolicy.NONE) -> int:
         """
         Refer to the DocumentStore.write_documents() protocol documentation.
 
@@ -575,6 +575,20 @@ class InMemoryDocumentStore:
             or any(not isinstance(doc, Document) for doc in documents)
         ):
             raise ValueError("Please provide a list of Documents.")
+
+        if isinstance(policy, str):
+            try:
+                policy = DuplicatePolicy(policy.lower())
+            except ValueError:
+                raise ValueError(
+                    f"Invalid duplicate policy: {policy!r}. Valid values are: "
+                    f"{', '.join(repr(member.value) for member in DuplicatePolicy)}."
+                ) from None
+        elif not isinstance(policy, DuplicatePolicy):
+            raise TypeError(
+                f"Invalid duplicate policy: {policy!r}. Please provide a DuplicatePolicy value, "
+                f"for example DuplicatePolicy.FAIL."
+            )
 
         if policy == DuplicatePolicy.NONE:
             policy = DuplicatePolicy.FAIL
@@ -1057,7 +1071,7 @@ class InMemoryDocumentStore:
         )
 
     async def write_documents_async(
-        self, documents: list[Document], policy: DuplicatePolicy = DuplicatePolicy.NONE
+        self, documents: list[Document], policy: DuplicatePolicy | str = DuplicatePolicy.NONE
     ) -> int:
         """
         Refer to the DocumentStore.write_documents() protocol documentation.

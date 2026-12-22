@@ -109,6 +109,30 @@ class TestDocumentWriter:
         result = writer.run(documents=documents)
         assert result["documents_written"] == 0
 
+    def test_string_policy_is_coerced(self, in_memory_doc_store):
+        # A string policy must not silently overwrite duplicates or crash to_dict().
+        writer = DocumentWriter(in_memory_doc_store, policy="skip")
+        assert writer.policy == DuplicatePolicy.SKIP
+        assert writer.to_dict()["init_parameters"]["policy"] == "SKIP"
+        assert DocumentWriter.from_dict(writer.to_dict()).policy == DuplicatePolicy.SKIP
+
+        documents = [Document(content="This is the text of a document.")]
+        assert writer.run(documents=documents)["documents_written"] == 1
+        assert writer.run(documents=documents)["documents_written"] == 0
+
+    def test_run_string_policy_override_is_coerced(self, in_memory_doc_store):
+        writer = DocumentWriter(in_memory_doc_store)
+        documents = [Document(content="This is the text of a document.")]
+        assert writer.run(documents=documents)["documents_written"] == 1
+        assert writer.run(documents=documents, policy="skip")["documents_written"] == 0
+
+    def test_invalid_policy_raises(self, in_memory_doc_store):
+        with pytest.raises(ValueError, match="Invalid duplicate policy"):
+            DocumentWriter(in_memory_doc_store, policy="bogus")
+        writer = DocumentWriter(in_memory_doc_store)
+        with pytest.raises(ValueError, match="Invalid duplicate policy"):
+            writer.run(documents=[Document(content="text")], policy="bogus")
+
     def test_close(self):
         closable_document_store = Mock(spec=["close"])
         writer = DocumentWriter(document_store=closable_document_store)
