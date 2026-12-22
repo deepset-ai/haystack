@@ -99,6 +99,7 @@ class TestTypeCoercion:
             ([1, 2, 3], "[1, 2, 3]"),
             ({"key": "value"}, '{"key": "value"}'),
             ({"query": "東京の天気"}, '{"query": "東京の天気"}'),
+            ({"query": "東京 \ud83d"}, '{"query": "東京 \\ud83d"}'),
             (NonSerializableClass(), "NonSerializableClass"),
             (
                 Document(id="1", content="text"),

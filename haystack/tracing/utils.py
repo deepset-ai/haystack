@@ -31,7 +31,8 @@ def coerce_tag_value(value: Any) -> bool | str | int | float:
     try:
         # do that with-in try-except because who knows what kind of objects are being passed
         serializable = _serializable_value(value=value, use_placeholders=True)
-        return json.dumps(serializable, ensure_ascii=False)
+        # Lone surrogates can't be encoded as UTF-8, so escape them and keep other non-ASCII text readable
+        return json.dumps(serializable, ensure_ascii=False).encode("utf-8", "backslashreplace").decode("utf-8")
     except Exception as error:
         logger.debug("Failed to coerce tag value to string: {error}", error=error)
 
