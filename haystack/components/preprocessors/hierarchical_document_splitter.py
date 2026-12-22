@@ -145,9 +145,12 @@ class HierarchicalDocumentSplitter:
                 if len(child_docs) == 1:
                     next_level_nodes.append(doc)
                     continue
-                # the splitter counts pages and offsets from the start of `doc`, not of the original document
+                # The splitter counts offsets from the start of `doc`, not of the original document.
+                # It does keep `doc`'s page number as the starting page, but a non-root `doc` already
+                # counts the page breaks it opens with in that number, so take them back off to avoid
+                # counting them again in its children.
                 is_root = doc.meta["__level"] == 0
-                page_offset = 0 if is_root else doc.meta["page_number"] - 1 - _leading_page_breaks(doc.content or "")
+                page_offset = 0 if is_root else -_leading_page_breaks(doc.content or "")
                 idx_offset = 0 if is_root else doc.meta["split_idx_start"]
                 for child_doc in child_docs:
                     child_doc = self._add_meta_data(child_doc)

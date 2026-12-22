@@ -11,7 +11,7 @@ import numpy as np
 
 from haystack import Document, component, logging
 from haystack.components.embedders.types import DocumentEmbedder
-from haystack.components.preprocessors._page_numbers import _leading_page_breaks
+from haystack.components.preprocessors._page_numbers import _leading_page_breaks, _starting_page_offset
 from haystack.components.preprocessors.sentence_tokenizer import Language, SentenceSplitter
 from haystack.core.serialization import component_to_dict, default_from_dict, default_to_dict
 from haystack.utils.async_utils import _execute_component_async, _gather_tasks_with_cancel
@@ -546,7 +546,7 @@ class EmbeddingBasedDocumentSplitter:
         # Track page number and character offset across splits.
         # Chunks are contiguous substrings of the original text (all joins are pure string concatenation),
         # so the character offset is simply accumulated by adding the length of each chunk.
-        current_page = 1
+        current_page = 1 + _starting_page_offset(original_doc.meta.get("page_number"))
         current_char_pos = 0
 
         for i, split_text in enumerate(splits):

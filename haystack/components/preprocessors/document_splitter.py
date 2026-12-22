@@ -10,7 +10,7 @@ from typing import Any, Literal
 from more_itertools import windowed
 
 from haystack import Document, component, logging
-from haystack.components.preprocessors._page_numbers import _leading_page_breaks
+from haystack.components.preprocessors._page_numbers import _leading_page_breaks, _starting_page_offset
 from haystack.components.preprocessors.sentence_tokenizer import Language, SentenceSplitter, nltk_imports
 from haystack.core.serialization import default_from_dict, default_to_dict
 from haystack.lazy_imports import LazyImport
@@ -468,7 +468,9 @@ class DocumentSplitter:
 
         for i, (txt, split_idx) in enumerate(zip(text_splits, splits_start_idxs, strict=True)):
             copied_meta = deepcopy(meta)
-            copied_meta["page_number"] = splits_pages[i] + _leading_page_breaks(txt)
+            copied_meta["page_number"] = (
+                splits_pages[i] + _leading_page_breaks(txt) + _starting_page_offset(meta.get("page_number"))
+            )
             copied_meta["split_id"] = i
             copied_meta["split_idx_start"] = split_idx
             doc = Document(content=txt, meta=copied_meta)

@@ -204,6 +204,19 @@ def test_run_split_by_dot_count_page_breaks_split_unit_char() -> None:
     assert documents[6].meta["split_idx_start"] == text.index(documents[6].content)
 
 
+def test_page_number_starts_from_input_document_page():
+    splitter = RecursiveDocumentSplitter(split_length=10, split_overlap=0, separators=[" "])
+    pages = [
+        Document(content="alpha beta gamma\f", meta={"page_number": 1}),
+        Document(content="delta epsilon zeta\f", meta={"page_number": 2}),
+        Document(content="eta theta iota", meta={"page_number": 3}),
+    ]
+
+    chunks = splitter.run(documents=pages)["documents"]
+
+    assert [chunk.meta["page_number"] for chunk in chunks] == [1, 2, 3]
+
+
 def test_run_split_by_word_count_page_breaks_split_unit_char():
     splitter = RecursiveDocumentSplitter(split_length=19, split_overlap=0, separators=[" "], split_unit="char")
     text = "This is some text. \f This text is on another page. \f This is the last pag3."
