@@ -86,6 +86,43 @@ class TestAgentResultToString:
             "\n\n[The Agent's response was stopped by a content filter, so this result may be incomplete.]"
         )
 
+    def test_exit_reason_tool_selects_matching_tool_message(self):
+        submit_msg = ChatMessage.from_tool(
+            tool_result="SUBMITTED:$84", origin=ToolCall(id="1", tool_name="submit_answer", arguments={"answer": "$84"})
+        )
+        audit_msg = ChatMessage.from_tool(
+            tool_result="AUDITED:completed",
+            origin=ToolCall(id="2", tool_name="record_audit", arguments={"event": "completed"}),
+        )
+        result = {"messages": [submit_msg, audit_msg], "last_message": audit_msg, "exit_reason": "submit_answer"}
+        assert agent_result_to_string(result=result) == json.dumps(submit_msg.to_dict(), ensure_ascii=False)
+
+    def test_exit_reason_tool_selects_last_matching_tool_message(self):
+        first_submit = ChatMessage.from_tool(
+            tool_result="error",
+            origin=ToolCall(id="1", tool_name="submit_answer", arguments={"answer": "$0"}),
+            error=True,
+        )
+        second_submit = ChatMessage.from_tool(
+            tool_result="SUBMITTED:$84", origin=ToolCall(id="2", tool_name="submit_answer", arguments={"answer": "$84"})
+        )
+        audit_msg = ChatMessage.from_tool(
+            tool_result="AUDITED:completed",
+            origin=ToolCall(id="3", tool_name="record_audit", arguments={"event": "completed"}),
+        )
+        result = {
+            "messages": [first_submit, second_submit, audit_msg],
+            "last_message": audit_msg,
+            "exit_reason": "submit_answer",
+        }
+        assert agent_result_to_string(result=result) == json.dumps(second_submit.to_dict(), ensure_ascii=False)
+
+    def test_exit_reason_custom_hook_falls_back_to_last_message(self):
+        tool_msg = ChatMessage.from_tool(tool_result="42", origin=ToolCall(id="1", tool_name="lookup", arguments={}))
+        reply = ChatMessage.from_assistant("Stopped by hook")
+        result = {"messages": [tool_msg, reply], "last_message": reply, "exit_reason": "custom_stop"}
+        assert agent_result_to_string(result=result) == "Stopped by hook"
+
 
 class TestAgentTool:
     def test_init(self):
@@ -303,6 +340,60 @@ class TestAgentTool:
 
         assert agent_tool.parameters == parameters
         assert agent_tool.to_dict()["data"]["parameters"] == parameters
+
+    def test_parent_agent_receives_exit_condition_tool_result_with_parallel_tool_calls(self):
+        @tool
+        def submit_answer(answer: str) -> str:
+            """Submit the final answer."""
+            return f"SUBMITTED:{answer}"
+
+        @tool
+        def record_audit(event: str) -> str:
+            """Record an audit event."""
+            return f"AUDITED:{event}"
+
+        child_reply = ChatMessage.from_assistant(
+            tool_calls=[
+                ToolCall(id="c1", tool_name="submit_answer", arguments={"answer": "$84"}),
+                ToolCall(id="c2", tool_name="record_audit", arguments={"event": "completed"}),
+            ]
+        )
+        child = Agent(
+            chat_generator=MockChatGenerator(responses=[child_reply]),
+            tools=[submit_answer, record_audit],
+            exit_conditions=["submit_answer"],
+            max_agent_steps=3,
+        )
+        pricing_child = AgentTool(
+            agent=child,
+            name="pricing_child",
+            description="Calculate and submit an invoice total and record an audit event.",
+        )
+        parent_call = ChatMessage.from_assistant(
+            tool_calls=[
+                ToolCall(
+                    id="p1",
+                    tool_name="pricing_child",
+                    arguments={"messages": [{"role": "user", "content": "Bill two boxes at $42 each."}]},
+                )
+            ]
+        )
+        parent = Agent(
+            chat_generator=MockChatGenerator(responses=[parent_call, ChatMessage.from_assistant("Done")]),
+            tools=[pricing_child],
+            max_agent_steps=3,
+        )
+
+        result = parent.run([ChatMessage.from_user("Bill two boxes at $42 each.")])
+        child_results = [
+            msg.tool_call_result.result
+            for msg in result["messages"]
+            if msg.tool_call_result is not None and msg.tool_call_result.origin.tool_name == "pricing_child"
+        ]
+        assert len(child_results) == 1
+        payload = json.loads(child_results[0])
+        assert payload["content"][0]["tool_call_result"]["origin"]["tool_name"] == "submit_answer"
+        assert payload["content"][0]["tool_call_result"]["result"] == "SUBMITTED:$84"
 
     @pytest.mark.skipif(not os.environ.get("OPENAI_API_KEY"), reason="OPENAI_API_KEY not set")
     @pytest.mark.integration
