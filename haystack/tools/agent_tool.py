@@ -7,7 +7,13 @@ from collections.abc import Callable
 from typing import Any
 
 from haystack.components.agents import Agent
-from haystack.components.agents.agent import _EXIT_REASON_CONTENT_FILTER, _EXIT_REASON_LENGTH, _EXIT_REASON_MAX_STEPS
+from haystack.components.agents.agent import (
+    _EXIT_REASON_CONTENT_FILTER,
+    _EXIT_REASON_LENGTH,
+    _EXIT_REASON_MAX_STEPS,
+    _EXIT_REASON_TEXT,
+)
+from haystack.dataclasses import ChatMessage
 from haystack.tools.component_tool import ComponentTool
 from haystack.tools.tool import _deserialize_outputs_to_state, _deserialize_outputs_to_string
 from haystack.utils.deserialization import deserialize_component_inplace
@@ -34,10 +40,34 @@ def _required_tool_parameters(agent: Agent, inputs_from_state: dict[str, Any] | 
     )
 
 
+_NON_TOOL_EXIT_REASONS = frozenset(
+    {_EXIT_REASON_TEXT, _EXIT_REASON_LENGTH, _EXIT_REASON_CONTENT_FILTER, _EXIT_REASON_MAX_STEPS}
+)
+
+
+def _exit_condition_message(result: dict[str, Any]) -> ChatMessage:
+    """
+    Return the message that carries the wrapped Agent's answer.
+
+    When the Agent stopped because a tool in `exit_conditions` was called, the answer is that tool's result. The
+    model can request several tools in one step, so that result is not always `last_message`; find the last tool
+    message whose origin matches the exit reason, as the Agent's `exit_reason` contract describes.
+    """
+    last_message: ChatMessage = result["last_message"]
+    exit_reason = result.get("exit_reason")
+    if exit_reason is None or exit_reason in _NON_TOOL_EXIT_REASONS:
+        return last_message
+    for message in reversed(result.get("messages") or []):
+        tool_call_result = message.tool_call_result
+        if tool_call_result is not None and tool_call_result.origin.tool_name == exit_reason:
+            return message
+    return last_message
+
+
 def agent_result_to_string(result: dict[str, Any]) -> str:
     """Default `outputs_to_string` handler"""
-    last_message = result["last_message"]
-    text = last_message.text or json.dumps(last_message.to_dict(), ensure_ascii=False)
+    message = _exit_condition_message(result=result)
+    text = message.text or json.dumps(message.to_dict(), ensure_ascii=False)
     exit_reason = result["exit_reason"]
     if exit_reason == _EXIT_REASON_MAX_STEPS:
         text += "\n\n[The Agent reached max_agent_steps and stopped, so this result may be incomplete.]"
@@ -127,8 +157,10 @@ class AgentTool(ComponentTool):
         :param outputs_to_string:
             Optional dictionary defining how tool outputs should be converted into string(s) or results.
             If not provided, the tool result is the text of the Agent's final reply, or the serialized message if
-            the reply has no text. A warning is appended if the Agent stopped because it reached `max_agent_steps`,
-            reached the model's output limit, or had its response stopped by a content filter.
+            the reply has no text. When the Agent stopped because a tool in its `exit_conditions` was called, the
+            result of that tool is returned, even if the model called other tools in the same step. A warning is
+            appended if the Agent stopped because it reached `max_agent_steps`, reached the model's output limit,
+            or had its response stopped by a content filter.
 
             `outputs_to_string` supports two formats:
 

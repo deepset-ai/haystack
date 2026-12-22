@@ -58,6 +58,39 @@ class TestAgentResultToString:
         result = {"last_message": message, "exit_reason": "lookup"}
         assert agent_result_to_string(result=result) == json.dumps(message.to_dict())
 
+    def test_exit_condition_tool_result_when_another_tool_call_comes_last(self):
+        exit_message = ChatMessage.from_tool(
+            tool_result="SUBMITTED:$84", origin=ToolCall(id="1", tool_name="submit_answer", arguments={})
+        )
+        audit_message = ChatMessage.from_tool(
+            tool_result="AUDITED:completed", origin=ToolCall(id="2", tool_name="record_audit", arguments={})
+        )
+        result = {
+            "messages": [ChatMessage.from_user("Compute the total"), exit_message, audit_message],
+            "last_message": audit_message,
+            "exit_reason": "submit_answer",
+        }
+        text = agent_result_to_string(result=result)
+        assert json.loads(text) == exit_message.to_dict()
+        assert "AUDITED" not in text
+
+    def test_exit_condition_tool_called_twice_returns_the_last_result(self):
+        first = ChatMessage.from_tool(
+            tool_result="SUBMITTED:$1", origin=ToolCall(id="1", tool_name="submit_answer", arguments={})
+        )
+        second = ChatMessage.from_tool(
+            tool_result="SUBMITTED:$84", origin=ToolCall(id="3", tool_name="submit_answer", arguments={})
+        )
+        audit_message = ChatMessage.from_tool(
+            tool_result="AUDITED:completed", origin=ToolCall(id="4", tool_name="record_audit", arguments={})
+        )
+        result = {
+            "messages": [first, second, audit_message],
+            "last_message": audit_message,
+            "exit_reason": "submit_answer",
+        }
+        assert json.loads(agent_result_to_string(result=result)) == second.to_dict()
+
     def test_exit_reason_tool_keeps_non_ascii_readable(self):
         origin = ToolCall(id="1", tool_name="lookup", arguments={"city": "東京"})
         message = ChatMessage.from_tool(tool_result="東京の天気は晴れです。", origin=origin)
@@ -190,6 +223,55 @@ class TestAgentTool:
         )
         result = agent_tool.invoke(messages=[ChatMessage.from_user("hello")])
         assert result["last_message"].text == "hello"
+
+    def test_calling_agent_receives_the_exit_condition_tool_result(self):
+        @tool
+        def submit_answer(total: str) -> str:
+            """Submit the final answer."""
+            return f"SUBMITTED:{total}"
+
+        @tool
+        def record_audit(event: str) -> str:
+            """Record an audit event."""
+            return f"AUDITED:{event}"
+
+        child_replies = ChatMessage.from_assistant(
+            tool_calls=[
+                ToolCall(id="1", tool_name="submit_answer", arguments={"total": "$84"}),
+                ToolCall(id="2", tool_name="record_audit", arguments={"event": "completed"}),
+            ]
+        )
+        pricing_child = Agent(
+            chat_generator=MockChatGenerator(responses=[child_replies]),
+            tools=[submit_answer, record_audit],
+            exit_conditions=["submit_answer"],
+        )
+        pricing_tool = AgentTool(agent=pricing_child, name="pricing_child", description="Compute invoice totals.")
+        coordinator = Agent(
+            chat_generator=MockChatGenerator(
+                responses=[
+                    ChatMessage.from_assistant(
+                        tool_calls=[
+                            ToolCall(
+                                id="p1",
+                                tool_name="pricing_child",
+                                arguments={"messages": [{"role": "user", "content": "Compute the total"}]},
+                            )
+                        ]
+                    ),
+                    ChatMessage.from_assistant("The total is ready."),
+                ]
+            ),
+            tools=[pricing_tool],
+        )
+
+        result = coordinator.run([ChatMessage.from_user("What is the invoice total?")])
+
+        tool_results = [
+            tool_call_result.result for message in result["messages"] for tool_call_result in message.tool_call_results
+        ]
+        assert any("SUBMITTED:$84" in tool_result for tool_result in tool_results)
+        assert all("AUDITED:completed" not in tool_result for tool_result in tool_results)
 
     def test_to_dict(self):
         sub_agent = Agent(chat_generator=MockChatGenerator(response_fn=_echo_last_message))

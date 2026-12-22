@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    Fixed ``AgentTool`` returning the wrong tool result when the wrapped ``Agent`` exited on a tool in its
+    ``exit_conditions`` while the model called other tools in the same step. The tool now returns the result of the
+    exit-condition tool, as the Agent's ``exit_reason`` contract describes, instead of always using ``last_message``.
