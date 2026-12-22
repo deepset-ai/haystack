@@ -2,8 +2,9 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import collections.abc
 import inspect
-from typing import Any, TypeVar, Union, get_origin
+from typing import Any, Literal, TypeVar, Union, get_origin
 
 from haystack.utils.type_serialization import _is_union_type
 
@@ -18,6 +19,7 @@ def _is_valid_type(obj: Any) -> bool:
     - Normal classes (str, dict, CustomClass)
     - Generic types (list[str], dict[str, int])
     - Union types (Union[str, int], Optional[str], str | int, str | None)
+    - Literal types (Literal["draft", "final"]) and callables (Callable[[int], str])
 
     :param obj: The object to check
     :return: True if the object is a valid type annotation, False otherwise
@@ -42,6 +44,11 @@ def _is_valid_type(obj: Any) -> bool:
     # Previously handled by inspect.isclass(obj) but in python 3.14 this returns True for typing.Union
     if obj == Union:
         return False
+
+    # Literal[...] and Callable[...] are parameterized types too, but their alias classes are not
+    # among the generic alias names checked below
+    if get_origin(obj) in (Literal, collections.abc.Callable):
+        return True
 
     # Handle normal classes and generic types
     return inspect.isclass(obj) or type(obj).__name__ in {"_GenericAlias", "GenericAlias"}

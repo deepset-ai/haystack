@@ -1,0 +1,7 @@
+---
+fixes:
+  - |
+    An Agent ``state_schema`` entry can now use a ``Literal`` type, such as
+    ``{"status": {"type": Literal["draft", "final"]}}``, or a parameterized ``Callable``.
+    Previously ``State`` rejected them with ``'type' ... must be a Python type``, even though
+    ``Optional[Literal[...]]`` was accepted and both serialize and deserialize correctly.

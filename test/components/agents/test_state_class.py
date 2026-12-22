@@ -2,12 +2,13 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import collections.abc
 import inspect
 import json
 import logging
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Dict, Generic, List, Optional, TypeVar, Union
+from typing import Callable, Dict, Generic, List, Literal, Optional, TypeVar, Union
 
 import pytest
 
@@ -99,6 +100,12 @@ class TestIsValidType:
         assert _is_valid_type(List[Dict[str, int]]) is True
         assert _is_valid_type(dict[str, list[int]]) is True
         assert _is_valid_type(Dict[str, List[int]]) is True
+
+    def test_literal_and_callable_types(self):
+        assert _is_valid_type(Literal["draft", "final"]) is True
+        assert _is_valid_type(Literal[1, 2]) is True
+        assert _is_valid_type(Callable[[int], str]) is True
+        assert _is_valid_type(collections.abc.Callable[[int], str]) is True
 
     def test_custom_classes(self):
         @dataclass
@@ -604,3 +611,12 @@ class TestState:
         assert state.data["numbers"] == 1
         assert state.data["messages"] == [ChatMessage.from_user(text="Hello, world!")]
         assert state.data["dict_of_lists"] == {"numbers": [1, 2, 3]}
+
+    def test_state_with_literal_type_round_trips(self):
+        state = State(schema={"status": {"type": Literal["draft", "final"]}}, data={"status": "draft"})
+        state.set("status", "final")
+
+        restored = State.from_dict(state.to_dict())
+
+        assert restored.schema["status"]["type"] == Literal["draft", "final"]
+        assert restored.get("status") == "final"
