@@ -1,0 +1,7 @@
+---
+fixes:
+  - |
+    Passing an extra list to a connected input such as ``AnswerBuilder.documents``
+    now affects only the current call to ``Pipeline.run()`` or ``Pipeline.run_async()``.
+    Previously, a later run on the same pipeline could raise ``TypeError`` when
+    the upstream component returned ``None``.

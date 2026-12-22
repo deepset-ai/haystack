@@ -116,7 +116,7 @@ class TestInitialization:
         assert component.generation_kwargs == {"max_completion_tokens": 10, "some_test_param": "test-params"}
         assert component.tools == tools
         assert component.tools_strict
-        assert component.max_retries is None
+        assert component.max_retries == 5
 
     def test_init_with_toolset(self, tools: list[Tool], monkeypatch: pytest.MonkeyPatch) -> None:
         """Test that the AzureOpenAIChatGenerator can be initialized with a Toolset."""
@@ -141,8 +141,8 @@ class TestSerDe:
                 "organization": None,
                 "streaming_callback": None,
                 "generation_kwargs": {},
-                "timeout": None,
-                "max_retries": None,
+                "timeout": 30.0,
+                "max_retries": 5,
                 "tools": None,
                 "tools_strict": False,
                 "http_client_kwargs": None,
@@ -221,8 +221,8 @@ class TestSerDe:
                 "organization": None,
                 "streaming_callback": None,
                 "generation_kwargs": {},
-                "timeout": None,
-                "max_retries": None,
+                "timeout": 30.0,
+                "max_retries": 5,
                 "tools": None,
                 "tools_strict": False,
                 "http_client_kwargs": None,
@@ -406,8 +406,8 @@ class TestSerDe:
                         "organization": None,
                         "streaming_callback": None,
                         "generation_kwargs": {},
-                        "timeout": None,
-                        "max_retries": None,
+                        "timeout": 30.0,
+                        "max_retries": 5,
                         "api_key": {"type": "env_var", "env_vars": ["AZURE_OPENAI_API_KEY"], "strict": False},
                         "tools": None,
                         "tools_strict": False,

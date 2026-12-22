@@ -8,12 +8,15 @@ from typing import TYPE_CHECKING
 from lazy_imports import LazyImporter
 
 _import_structure = {
-    "hooks": ["PromptInjectionHook"],
+    "hooks": ["DEFAULT_BLOCK_MESSAGE", "InjectionAction", "InjectionErrorAction", "PromptInjectionHook"],
     "types": ["PromptInjectionRouter"],
     "utils": ["route_prompt_injection"],
 }
 
 if TYPE_CHECKING:
+    from .hooks import DEFAULT_BLOCK_MESSAGE as DEFAULT_BLOCK_MESSAGE
+    from .hooks import InjectionAction as InjectionAction
+    from .hooks import InjectionErrorAction as InjectionErrorAction
     from .hooks import PromptInjectionHook as PromptInjectionHook
     from .types import PromptInjectionRouter as PromptInjectionRouter
     from .utils import route_prompt_injection as route_prompt_injection

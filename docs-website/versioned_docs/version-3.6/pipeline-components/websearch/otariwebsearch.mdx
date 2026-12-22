@@ -1,0 +1,125 @@
+---
+title: "OtariWebSearch"
+id: otariwebsearch
+slug: "/otariwebsearch"
+description: "Search the web through an Otari LLM gateway and get the results as Haystack Documents."
+---
+
+# OtariWebSearch
+
+Search the web through an [Otari](https://github.com/mozilla-ai/otari) LLM gateway and get the results as Haystack Documents.
+
+<div className="key-value-table">
+
+|  |  |
+| --- | --- |
+| **Most common position in a pipeline** | Before a [`ChatPromptBuilder`](../builders/chatpromptbuilder.mdx) or right at the beginning of an indexing pipeline |
+| **Mandatory init variables** | `api_key`: An Otari API key. Can be set with `OTARI_API_KEY` env var. |
+| **Mandatory run variables** | `query`: A string with your search query |
+| **Output variables** | `documents`: A list of documents with the search results  <br /> <br />`links`: A list of the result URLs |
+| **API reference** | [Otari](/reference/integrations-otari) |
+| **GitHub link** | https://github.com/deepset-ai/haystack-core-integrations/tree/main/integrations/otari |
+| **Package name** | `otari-haystack` |
+
+</div>
+
+## Overview
+
+[Otari](https://github.com/mozilla-ai/otari) is an open-source LLM gateway by mozilla.ai. Besides routing model requests, it runs web searches on the search provider set up in the gateway, such as Tavily. The search provider's credentials stay in the gateway, so your application only needs an Otari API key.
+
+`OtariWebSearch` sends a query to the gateway's search endpoint and returns the results as a list of `Document` objects, together with a list of the result URLs. Each document has the text of a result as its `content`, and the result's `title` and `url` in its `meta`. Set `top_k` to change the maximum number of results. It defaults to 5 and can be at most 20.
+
+To read the full pages behind the result URLs, connect the `links` output to an [`OtariFetcher`](../fetchers/otarifetcher.mdx). To let an Agent search the web, use the [`OtariWebSearchTool`](../../tools/ready-made-tools/otariwebsearchtool.mdx).
+
+### Gateways
+
+By default, `OtariWebSearch` calls otari.ai at `https://api.otari.ai/api/v1`. Set `api_base_url`, or the `OTARI_BASE_URL` environment variable, to call another gateway:
+
+- For an account in otari.ai's EU region, whose API keys start with `otk_v1_eu_`, use `https://eu.api.otari.ai/api/v1`.
+- For a gateway you run yourself, use its address followed by `/api/v1`, for example `http://localhost:8000/api/v1`.
+
+### Web search on the gateway
+
+The gateway runs a search only if web search is set up for your API key:
+
+- On otari.ai, open **Tools** and then **Web search** in your workspace, allow web search, and choose the search key to use. An organization owner or admin adds search keys, for example a Tavily API key, in the organization settings. For details, see [Web search](https://github.com/mozilla-ai/otari/blob/main/docs/web-search.md) in the Otari docs.
+- On a gateway you run yourself, configure a search tool as described in [Direct search](https://github.com/mozilla-ai/otari/blob/main/docs/tools.md#direct-search) in the Otari docs.
+
+The API key also needs the `web:search` [scope](https://github.com/mozilla-ai/otari/blob/main/docs/api-keys.md#scopes). Keys have it unless you limited their scopes.
+
+The allowed and blocked domains of your Otari workspace don't filter the results of these searches. They apply when an [`OtariFetcher`](../fetchers/otarifetcher.mdx) reads a page.
+
+If the gateway refuses a search, `OtariWebSearch` raises a `RuntimeError` that names the HTTP status, and logs the gateway's explanation as a warning.
+
+### Parameters
+
+`OtariWebSearch` needs an Otari API key to work. It uses an `OTARI_API_KEY` environment variable by default. Otherwise, you can pass an API key at initialization with `api_key` using Haystack's [Secret](../../concepts/secret-management.mdx) API.
+
+A search times out after 30 seconds and isn't retried. Set `timeout` and `max_retries` to change this.
+
+If your application serves many users with one [service key](https://github.com/mozilla-ai/otari/blob/main/docs/end-users.md), set `user` to the end user a search is for, so that the gateway tracks the search for that end user. To start a new end user on another budget that the key may choose, also set `end_user_budget_id`.
+
+## Usage
+
+Install the `otari-haystack` package to use the `OtariWebSearch`:
+
+```shell
+pip install otari-haystack
+```
+
+### On its own
+
+```python
+from haystack_integrations.components.websearch.otari import OtariWebSearch
+
+web_search = OtariWebSearch(top_k=3)
+result = web_search.run(query="What is Haystack by deepset?")
+
+for document in result["documents"]:
+    print(document.meta["title"], "-", document.meta["url"])
+# >> What is Haystack? deepset’s open-source framework for produ… - https://www.promptlayer.com/glossary/haystack
+# >> Haystack Enterprise Platform | Sovereign AI for Agents - https://www.deepset.ai/haystack-platform
+# >> What is Haystack? 2026 Deepset RAG Guide - https://futureagi.com/blog/what-is-haystack-2026
+```
+
+### In a pipeline
+
+Here is an example of a Retrieval-Augmented Generation (RAG) pipeline that uses `OtariWebSearch` to look up an answer on the web and an [`OtariChatGenerator`](../generators/otarichatgenerator.mdx) to write it.
+
+```python
+from haystack import Pipeline
+from haystack.components.builders import ChatPromptBuilder
+from haystack.dataclasses import ChatMessage
+from haystack_integrations.components.generators.otari import OtariChatGenerator
+from haystack_integrations.components.websearch.otari import OtariWebSearch
+
+prompt_template = [
+    ChatMessage.from_system("You are a helpful assistant."),
+    ChatMessage.from_user(
+        "Given the information below:\n"
+        "{% for document in documents %}{{ document.content }}\n{% endfor %}\n"
+        "Answer the following question: {{ query }}.\nAnswer:",
+    ),
+]
+
+pipe = Pipeline()
+pipe.add_component("search", OtariWebSearch(top_k=3))
+pipe.add_component(
+    "prompt_builder",
+    ChatPromptBuilder(
+        template=prompt_template,
+        required_variables={"query", "documents"},
+    ),
+)
+pipe.add_component("llm", OtariChatGenerator())
+pipe.connect("search.documents", "prompt_builder.documents")
+pipe.connect("prompt_builder.prompt", "llm.messages")
+
+query = "What is Haystack by deepset?"
+result = pipe.run(data={"search": {"query": query}, "prompt_builder": {"query": query}})
+
+print(result["llm"]["replies"][0].text)
+# >> Haystack is deepset's open-source Python framework for building production-ready
+# >> AI applications, particularly retrieval-augmented generation (RAG), search,
+# >> question-answering, and agent systems. ...
+```

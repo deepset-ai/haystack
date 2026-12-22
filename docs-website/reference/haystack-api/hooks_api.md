@@ -1889,7 +1889,7 @@ __init__(
     router: PromptInjectionRouter,
     action: InjectionAction = "block",
     on_error: InjectionErrorAction = "block",
-    block_message: str = _DEFAULT_BLOCK_MESSAGE
+    block_message: str = DEFAULT_BLOCK_MESSAGE
 ) -> None
 ```
 
