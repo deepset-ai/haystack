@@ -544,7 +544,10 @@ class DocumentSplitter:
 
         splitting_function = init_params.get("splitting_function", None)
         if splitting_function:
+            # Copy so the caller's data keeps the serialized callable and can be deserialized again
+            init_params = dict(init_params)
             init_params["splitting_function"] = deserialize_callable(splitting_function)
+            data = {**data, "init_parameters": init_params}
 
         return default_from_dict(cls, data)
 

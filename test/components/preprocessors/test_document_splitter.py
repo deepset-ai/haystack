@@ -677,6 +677,20 @@ class TestSplittingByFunctionOrCharacterRegex:
         assert callable(splitter.splitting_function)
         assert splitter.splitting_function("a.b.c") == ["a", "b", "c"]
 
+    def test_from_dict_does_not_mutate_caller_data(self):
+        serialized_fn = serialize_callable(custom_split)
+        init_parameters = {"split_by": "function", "splitting_function": serialized_fn}
+        data = {
+            "type": "haystack.components.preprocessors.document_splitter.DocumentSplitter",
+            "init_parameters": init_parameters,
+        }
+        splitter = DocumentSplitter.from_dict(data)
+
+        assert splitter.splitting_function is custom_split
+        assert init_parameters["splitting_function"] == serialized_fn
+        assert isinstance(init_parameters["splitting_function"], str)
+        assert DocumentSplitter.from_dict(data).splitting_function is custom_split
+
     def test_roundtrip_serialization(self):
         """
         Test the round-trip serialization of the DocumentSplitter class.
