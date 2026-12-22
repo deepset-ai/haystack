@@ -9,6 +9,7 @@ import pytest
 
 from haystack import Document
 from haystack.components.caching.cache_checker import CacheChecker
+from haystack.errors import FilterError
 from haystack.testing.factory import document_store_class
 
 
@@ -124,11 +125,23 @@ class TestCacheCheckerAsync:
         assert results == {"hits": [], "misses": ["https://example.com/1"]}
 
     @pytest.mark.asyncio
+    async def test_run_async_with_ttl_malformed_timestamp_raises_before_later_items(self, in_memory_doc_store):
+        bad_doc = Document(content="bad", meta={"url": "https://example.com/1", "cached_at": "not-a-timestamp"})
+        fresh_doc = Document(
+            content="fresh",
+            meta={"url": "https://example.com/2", "cached_at": datetime.now(UTC) - timedelta(minutes=5)},
+        )
+        in_memory_doc_store.write_documents([bad_doc, fresh_doc])
+        checker = CacheChecker(in_memory_doc_store, cache_field="url", ttl=timedelta(hours=1))
+        with pytest.raises(FilterError, match="Invalid cache timestamp"):
+            await checker.run_async(items=["https://example.com/1", "https://example.com/2"])
+
+    @pytest.mark.asyncio
     async def test_run_async_filters_syntax_with_ttl(self):
         mock_store = MagicMock()
         mock_store.filter_documents_async = AsyncMock(return_value=[])
         checker = CacheChecker(document_store=mock_store, cache_field="url", ttl=timedelta(hours=1))
         await checker.run_async(items=["https://example.com/1"])
-        filters = mock_store.filter_documents_async.await_args.kwargs["filters"]
-        assert filters["operator"] == "AND"
-        assert len(filters["conditions"]) == 3
+        mock_store.filter_documents_async.assert_awaited_once_with(
+            filters={"field": "url", "operator": "==", "value": "https://example.com/1"}
+        )

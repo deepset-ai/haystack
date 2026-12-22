@@ -4,3 +4,6 @@ fixes:
     Fix ``CacheChecker`` TTL checks so naive local timestamps are treated as hits.
     Previously a just-written ``datetime.now()`` value could look like a future UTC
     timestamp and miss the cache in timezones ahead of UTC.
+    TTL matching now loads every document for the cache field and applies the
+    freshness check in Python, so stores that keep many copies per item do more
+    work than the previous store-side time filter.

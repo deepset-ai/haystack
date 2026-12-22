@@ -68,7 +68,7 @@ class CacheChecker:
             Name of the document's metadata field holding the cache timestamp (a `meta.` prefix is ignored).
             Must contain a `datetime` or an ISO 8601 string when `ttl` is set.
             Timezone-aware values are recommended. Naive timestamps are interpreted in the local timezone.
-            Malformed values raise a `FilterError`.
+            Malformed values raise a `FilterError` and stop the whole `run()` / `run_async()` call.
         """
         if ttl is not None:
             if isinstance(ttl, bool):
@@ -168,6 +168,7 @@ class CacheChecker:
             A dictionary with two keys:
             - `hits` - Documents matching the requested items and satisfying the TTL filter, if configured.
             - `misses` - Items with no matching documents or whose matching documents are all expired.
+            A malformed cache timestamp raises a `FilterError` and no hits or misses are returned.
         """
         found_documents = []
         misses = []
@@ -192,6 +193,7 @@ class CacheChecker:
             A dictionary with two keys:
             - `hits` - Documents matching the requested items and satisfying the TTL filter, if configured.
             - `misses` - Items with no matching documents or whose matching documents are all expired.
+            A malformed cache timestamp raises a `FilterError` and no hits or misses are returned.
         """
         found_documents = []
         misses = []
