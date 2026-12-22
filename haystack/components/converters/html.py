@@ -167,10 +167,8 @@ class HTMLToDocument:
             page_metadata = self._extract_page_metadata(html_content, source) if self.extract_metadata else {}
             merged_metadata = {**page_metadata, **bytestream.meta, **metadata}
 
-            if not self.store_full_path and "file_path" in bytestream.meta:
-                file_path = bytestream.meta.get("file_path")
-                if file_path:  # Ensure the value is not None for mypy
-                    merged_metadata["file_path"] = os.path.basename(file_path)
+            if not self.store_full_path and (file_path := merged_metadata.get("file_path")):
+                merged_metadata["file_path"] = os.path.basename(file_path)
 
             document = Document(content=text, meta=merged_metadata)
             documents.append(document)

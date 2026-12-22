@@ -278,7 +278,7 @@ class PyPDFToDocument:
 
             merged_metadata = {**bytestream.meta, **metadata}
 
-            if not self.store_full_path and (file_path := bytestream.meta.get("file_path")):
+            if not self.store_full_path and (file_path := merged_metadata.get("file_path")):
                 merged_metadata["file_path"] = os.path.basename(file_path)
             document = Document(content=text, meta=merged_metadata)
             documents.append(document)

@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    File converters now keep a `file_path` passed in `meta` when `store_full_path=False` (the default).
+    Before, it was replaced by the name of the file that was read, so converting an upload saved to a temporary
+    path stored the temporary file name instead of the original one.
