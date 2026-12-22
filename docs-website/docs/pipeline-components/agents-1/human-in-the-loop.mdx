@@ -51,6 +51,8 @@ Strategies see only the arguments the model produced for a tool call. Values inj
 
 ### Basic setup
 
+This example uses a simulated `send_email` tool. Approving the call runs the example function, which returns a message but does not send an email.
+
 ```python
 from typing import Annotated
 from haystack.components.agents import Agent
