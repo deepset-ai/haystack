@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    Fixed `AgentTool`'s default output handler to return the exit-condition tool's result message when a wrapped
+    `Agent` invokes an `exit_conditions` tool alongside other tools in the same turn.
