@@ -1,0 +1,4 @@
+fixes:
+  - |
+    Non-ASCII text, such as Japanese or Hindi, now stays readable in the component inputs and outputs shown in traces.
+    Before, ``coerce_tag_value`` turned it into ``\uXXXX`` escapes.

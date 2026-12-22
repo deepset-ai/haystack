@@ -31,7 +31,7 @@ def coerce_tag_value(value: Any) -> bool | str | int | float:
     try:
         # do that with-in try-except because who knows what kind of objects are being passed
         serializable = _serializable_value(value=value, use_placeholders=True)
-        return json.dumps(serializable)
+        return json.dumps(serializable, ensure_ascii=False)
     except Exception as error:
         logger.debug("Failed to coerce tag value to string: {error}", error=error)
 
