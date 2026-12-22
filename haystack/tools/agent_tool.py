@@ -7,7 +7,12 @@ from collections.abc import Callable
 from typing import Any
 
 from haystack.components.agents import Agent
-from haystack.components.agents.agent import _EXIT_REASON_CONTENT_FILTER, _EXIT_REASON_LENGTH, _EXIT_REASON_MAX_STEPS
+from haystack.components.agents.agent import (
+    _EXIT_REASON_CONTENT_FILTER,
+    _EXIT_REASON_LENGTH,
+    _EXIT_REASON_MAX_STEPS,
+    _EXIT_REASON_TEXT,
+)
 from haystack.tools.component_tool import ComponentTool
 from haystack.tools.tool import _deserialize_outputs_to_state, _deserialize_outputs_to_string
 from haystack.utils.deserialization import deserialize_component_inplace
@@ -34,11 +39,21 @@ def _required_tool_parameters(agent: Agent, inputs_from_state: dict[str, Any] | 
     )
 
 
+_NON_TOOL_EXIT_REASONS = frozenset(
+    {_EXIT_REASON_TEXT, _EXIT_REASON_MAX_STEPS, _EXIT_REASON_LENGTH, _EXIT_REASON_CONTENT_FILTER}
+)
+
+
 def agent_result_to_string(result: dict[str, Any]) -> str:
     """Default `outputs_to_string` handler"""
-    last_message = result["last_message"]
-    text = last_message.text or json.dumps(last_message.to_dict(), ensure_ascii=False)
     exit_reason = result["exit_reason"]
+    message = result["last_message"]
+    if exit_reason and exit_reason not in _NON_TOOL_EXIT_REASONS:
+        for msg in reversed(result.get("messages", ())):
+            if msg.tool_call_result is not None and msg.tool_call_result.origin.tool_name == exit_reason:
+                message = msg
+                break
+    text = message.text or json.dumps(message.to_dict(), ensure_ascii=False)
     if exit_reason == _EXIT_REASON_MAX_STEPS:
         text += "\n\n[The Agent reached max_agent_steps and stopped, so this result may be incomplete.]"
     elif exit_reason == _EXIT_REASON_LENGTH:
@@ -127,7 +142,9 @@ class AgentTool(ComponentTool):
         :param outputs_to_string:
             Optional dictionary defining how tool outputs should be converted into string(s) or results.
             If not provided, the tool result is the text of the Agent's final reply, or the serialized message if
-            the reply has no text. A warning is appended if the Agent stopped because it reached `max_agent_steps`,
+            the reply has no text. When the Agent stops on a tool exit condition, that tool's result message is
+            returned even if other tools were called in the same step. A warning is appended if the Agent stopped
+            because it reached `max_agent_steps`,
             reached the model's output limit, or had its response stopped by a content filter.
 
             `outputs_to_string` supports two formats:
