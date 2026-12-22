@@ -72,6 +72,7 @@ def send_email(
     body: Annotated[str, "The email body"],
 ) -> str:
     """Send an email to a recipient."""
+    # Simulated stub for illustration; does not send an actual email.
     return f"Email sent to {to}."
 
 
@@ -94,6 +95,10 @@ result = agent.run(
     messages=[ChatMessage.from_user("Send a welcome email to alice@example.com")],
 )
 ```
+
+:::note
+`send_email` in this example is a simulated stub — it returns a success message without sending an actual email. A user confirmation authorizes invoking the tool, so the returned message alone does not establish an external side effect.
+:::
 
 When the agent calls `send_email`, the terminal will pause and show:
 
