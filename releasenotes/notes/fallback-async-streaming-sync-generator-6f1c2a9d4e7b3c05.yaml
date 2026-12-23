@@ -1,0 +1,7 @@
+---
+fixes:
+  - |
+    ``FallbackChatGenerator.run_async`` and ``Pipeline.stream`` no longer fail when a wrapped chat generator only implements
+    the synchronous ``run`` method and streaming is used. Previously such a generator received the async streaming
+    callback and raised ``ValueError: The runtime callback cannot be a coroutine.``, so every fallback attempt failed.
+    Chunks from sync-only generators now reach the async callback in order. Fixes issue #14274.
