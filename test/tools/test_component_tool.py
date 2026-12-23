@@ -1178,3 +1178,18 @@ class TestComponentToolAsync:
         await sync_tool.close_async()
         component_warm_up.assert_called_once_with()
         component_close.assert_called_once_with()
+
+
+@component
+class ModelConfigComponent:
+    @component.output_types(reply=str)
+    def run(self, model_config: dict[str, Any]) -> dict[str, str]:
+        return {"reply": str(model_config)}
+
+
+def test_component_tool_pydantic_reserved_parameter_name():
+    tool = ComponentTool(component=ModelConfigComponent())
+    assert "model_config" in tool.parameters["properties"]
+    assert tool.parameters["required"] == ["model_config"]
+    payload = {"lr": 0.1}
+    assert tool.invoke(model_config=payload) == {"reply": str(payload)}

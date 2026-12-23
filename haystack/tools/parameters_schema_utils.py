@@ -22,6 +22,17 @@ from haystack.utils.type_serialization import _is_union_type
 logger = logging.getLogger(__name__)
 
 
+def _pydantic_schema_field_name(param_name: str) -> str:
+    """
+    Return a field name that Pydantic accepts for `param_name`.
+
+    Names that clash with `BaseModel` attributes get an internal name, callers keep `param_name` as the alias.
+    """
+    if not param_name.startswith("_") and hasattr(BaseModel, param_name):
+        return f"haystack_schema_field_{param_name}"
+    return param_name
+
+
 def _unwrap_optional(type_hint: Any) -> Any:
     """
     Unwrap Optional types (i.e. ``X | None`` or ``Optional[X]``) to get the inner type.

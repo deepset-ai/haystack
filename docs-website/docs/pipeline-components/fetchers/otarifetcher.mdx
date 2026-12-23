@@ -1,0 +1,172 @@
+---
+title: "OtariFetcher"
+id: otarifetcher
+slug: "/otarifetcher"
+description: "Fetch web pages through an Otari LLM gateway and get their text as Haystack Documents."
+hep_available: false
+---
+
+# OtariFetcher
+
+Fetch web pages through an [Otari](https://github.com/mozilla-ai/otari) LLM gateway and get their text as Haystack Documents.
+
+<div className="key-value-table">
+
+|  |  |
+| --- | --- |
+| **Most common position in a pipeline** | In indexing or query pipelines as the data fetching step, for example after an [`OtariWebSearch`](../websearch/otariwebsearch.mdx) |
+| **Mandatory init variables** | `api_key`: An Otari API key. Can be set with `OTARI_API_KEY` env var. |
+| **Mandatory run variables** | `urls`: A list of URLs to fetch |
+| **Output variables** | `documents`: A list of documents with the text of the pages  <br /> <br />`meta`: A dictionary with `failures`, the pages that could not be fetched |
+| **API reference** | [Otari](/reference/integrations-otari) |
+| **GitHub link** | https://github.com/deepset-ai/haystack-core-integrations/tree/main/integrations/otari |
+| **Package name** | `otari-haystack` |
+
+</div>
+
+## Overview
+
+[Otari](https://github.com/mozilla-ai/otari) is an open-source LLM gateway by mozilla.ai. Besides routing model requests, it reads web pages for its callers and returns their text.
+
+`OtariFetcher` sends each URL to the gateway's fetch endpoint and returns one `Document` per page. The gateway reads the pages, so the requests come from the gateway's network, and the allowed and blocked domains of your Otari workspace apply. The gateway only reads public `http` and `https` URLs.
+
+This component is complementary to [`OtariWebSearch`](../websearch/otariwebsearch.mdx): search finds URLs for a query, while `OtariFetcher` reads the pages at URLs you already have. To let an Agent read web pages, use the [`OtariWebFetchTool`](../../tools/ready-made-tools/otariwebfetchtool.mdx).
+
+### Output
+
+Each document has the text of a page as its `content` and these `meta` fields:
+
+- `title`: The title of the page. It is empty if the gateway reports none.
+- `url`: The URL of the page after redirects.
+- `truncated`: `True` if the text is shorter than the page.
+
+The text of a page is cut to `max_chars` characters. It defaults to 10,000 and can be at most 50,000.
+
+`OtariFetcher` sends one request per URL. `run()` sends them one after another, and `run_async()` sends them concurrently. If some pages can't be fetched, you still get the others: each failure is logged as a warning and listed in `meta["failures"]` as a dictionary with the `url` and the `error`. If no page can be fetched, `OtariFetcher` raises a `RuntimeError`.
+
+### Gateways
+
+By default, `OtariFetcher` calls otari.ai at `https://api.otari.ai/api/v1`. Set `api_base_url`, or the `OTARI_BASE_URL` environment variable, to call another gateway:
+
+- For an account in otari.ai's EU region, whose API keys start with `otk_v1_eu_`, use `https://eu.api.otari.ai/api/v1`.
+- For a gateway you run yourself, use its address followed by `/api/v1`, for example `http://localhost:8000/api/v1`.
+
+### Web fetch on the gateway
+
+The gateway fetches pages only if web fetch is set up for your API key:
+
+- On otari.ai, open **Tools** and then **Web search** in your workspace and allow web access. You don't need a key of a fetch provider: without one, the gateway reads the pages itself. For details, see [Web search](https://github.com/mozilla-ai/otari/blob/main/docs/web-search.md) in the Otari docs.
+- On a gateway you run yourself, use Otari 0.39.0 or later and turn on web fetch with `web_fetch_enabled: true` in the gateway's `config.yml`. For details, see [Direct fetch](https://github.com/mozilla-ai/otari/blob/main/docs/tools.md#direct-fetch) in the Otari docs.
+
+The API key also needs the `web:fetch` [scope](https://github.com/mozilla-ai/otari/blob/main/docs/api-keys.md#scopes). Keys have it unless you limited their scopes.
+
+When the gateway refuses a request, the gateway's explanation is logged as a warning, and the error names the HTTP status.
+
+### Parameters
+
+`OtariFetcher` needs an Otari API key to work. It uses an `OTARI_API_KEY` environment variable by default. Otherwise, you can pass an API key at initialization with `api_key` using Haystack's [Secret](../../concepts/secret-management.mdx) API.
+
+A request times out after 30 seconds and isn't retried. Set `timeout` and `max_retries` to change this.
+
+If your application serves many users with one [service key](https://github.com/mozilla-ai/otari/blob/main/docs/end-users.md), set `user` to the end user the pages are fetched for, so that the gateway tracks the requests for that end user. To start a new end user on another budget that the key may choose, also set `end_user_budget_id`.
+
+## Usage
+
+Install the `otari-haystack` package to use the `OtariFetcher`:
+
+```shell
+pip install otari-haystack
+```
+
+### On its own
+
+```python
+from haystack_integrations.components.fetchers.otari import OtariFetcher
+
+fetcher = OtariFetcher()
+result = fetcher.run(
+    urls=["https://example.com", "https://docs.haystack.deepset.ai/docs/intro"],
+)
+
+for document in result["documents"]:
+    print(document.meta["url"], "-", len(document.content), "characters")
+# >> https://example.com - 171 characters
+# >> https://docs.haystack.deepset.ai/docs/intro - 2689 characters
+print(result["meta"]["failures"])
+# >> []
+```
+
+### In a pipeline
+
+Here is an example of a pipeline that searches the web with [`OtariWebSearch`](../websearch/otariwebsearch.mdx), reads the pages it found with `OtariFetcher`, and answers a question based on them with an [`OtariChatGenerator`](../generators/otarichatgenerator.mdx).
+
+```python
+from haystack import Pipeline
+from haystack.components.builders import ChatPromptBuilder
+from haystack.dataclasses import ChatMessage
+from haystack_integrations.components.fetchers.otari import OtariFetcher
+from haystack_integrations.components.generators.otari import OtariChatGenerator
+from haystack_integrations.components.websearch.otari import OtariWebSearch
+
+prompt_template = [
+    ChatMessage.from_system("You are a helpful assistant."),
+    ChatMessage.from_user(
+        "Given the web pages below:\n"
+        "{% for document in documents %}"
+        "{{ document.meta['url'] }}\n{{ document.content }}\n\n"
+        "{% endfor %}"
+        "Answer the following question and name the pages you used: {{ query }}",
+    ),
+]
+
+pipe = Pipeline()
+pipe.add_component("search", OtariWebSearch(top_k=2))
+pipe.add_component("fetcher", OtariFetcher(max_chars=5000))
+pipe.add_component(
+    "prompt_builder",
+    ChatPromptBuilder(
+        template=prompt_template,
+        required_variables={"query", "documents"},
+    ),
+)
+pipe.add_component("llm", OtariChatGenerator())
+pipe.connect("search.links", "fetcher.urls")
+pipe.connect("fetcher.documents", "prompt_builder.documents")
+pipe.connect("prompt_builder.prompt", "llm.messages")
+
+query = "What is Haystack by deepset?"
+result = pipe.run(data={"search": {"query": query}, "prompt_builder": {"query": query}})
+
+print(result["llm"]["replies"][0].text)
+# >> Haystack is deepset's open-source framework for building production-ready AI
+# >> applications and agents, including retrieval-augmented generation (RAG), search,
+# >> and question-answering systems. ...
+# >>
+# >> Pages used:
+# >> - https://www.promptlayer.com/glossary/haystack/
+# >> - https://www.deepset.ai/haystack-platform
+```
+
+### Asynchronous execution
+
+`run_async()` fetches all pages concurrently:
+
+```python
+import asyncio
+
+from haystack_integrations.components.fetchers.otari import OtariFetcher
+
+fetcher = OtariFetcher()
+
+
+async def fetch():
+    result = await fetcher.run_async(
+        urls=["https://example.com", "https://docs.haystack.deepset.ai/docs/intro"],
+    )
+    return result["documents"]
+
+
+documents = asyncio.run(fetch())
+print(len(documents))
+# >> 2
+```

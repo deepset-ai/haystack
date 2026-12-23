@@ -3,9 +3,10 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import logging
+from typing import Literal
 
 import pytest
-from pydantic import BaseModel, RootModel
+from pydantic import BaseModel, Field, RootModel
 
 from haystack.components.agents import Agent
 from haystack.components.agents.state import State
@@ -119,6 +120,21 @@ class TestStructuredOutputHook:
         assert _is_system_reminder(message=correction)
         assert expected_error in correction.text
         assert '"population"' in correction.text
+
+    def test_correction_keeps_non_ascii_schema_readable(self):
+        class Review(BaseModel):
+            sentiment: Literal["긍정", "부정"] = Field(description="리뷰의 감정")
+
+        agent = _agent(
+            responses=["not json", '{"sentiment": "긍정"}'], hook=StructuredOutputHook(schema=Review, max_retries=1)
+        )
+        result = agent.run(messages=[ChatMessage.from_user("이 리뷰를 분류해 주세요")])
+
+        assert result["structured_output"] == {"sentiment": "긍정"}
+        correction = result["messages"][-2]
+        assert '"description": "리뷰의 감정"' in correction.text
+        assert '"긍정"' in correction.text
+        assert "\\u" not in correction.text
 
     @pytest.mark.parametrize(
         ("hook_kwargs", "max_retries"), [({"max_retries": 0}, 0), ({}, 2)], ids=["no-retries", "default"]

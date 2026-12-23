@@ -7,6 +7,7 @@ import datetime
 import functools
 import gc
 import json
+import threading
 import time
 import uuid
 import warnings
@@ -266,6 +267,55 @@ class TestCore:
         assert args["city"] == "Paris"
         assert args["state"] is state
 
+    def test_inject_state_args_falls_back_to_live_value_when_deepcopy_fails(self):
+        # Regression: when a state value cannot be deepcopied (locks, DB connections,
+        # open files, generators), `_inject_state_args` must fall back to the live
+        # reference instead of raising TypeError from argument injection.
+        lock = threading.Lock()
+
+        def tool_using_lock(resource: threading.Lock) -> str:
+            return "ok"
+
+        tool = Tool(
+            name="lock_tool",
+            description="A tool that receives a non-deepcopyable resource from state.",
+            parameters={"type": "object", "properties": {}},
+            function=tool_using_lock,
+            inputs_from_state={"shared": "resource"},
+        )
+        state = State(schema={"shared": {"type": object}}, data={"shared": lock})
+
+        args = _inject_state_args(tool=tool, llm_args={}, state=state)
+
+        # The injected value must be the live lock, not a copy.
+        assert args["resource"] is lock
+
+    def test_inject_state_args_tool_mutation_does_not_leak_into_state(self):
+        # A tool that mutates its argument in place must not change the value
+        # held in State when it has not declared `outputs_to_state`.
+        docs = [Document(content="a"), Document(content="b"), Document(content="c")]
+
+        def newest(documents: list[Document]) -> str:
+            documents.sort(key=lambda d: d.content or "", reverse=True)
+            top = documents.pop(0)
+            return top.content or ""
+
+        tool = Tool(
+            name="newest",
+            description="Returns the newest document and mutates its input list.",
+            parameters={"type": "object", "properties": {}},
+            function=newest,
+            inputs_from_state={"docs": "documents"},
+        )
+        state = State(schema={"docs": {"type": list[Document]}}, data={"docs": docs})
+
+        args = _inject_state_args(tool=tool, llm_args={}, state=state)
+        # Simulate the tool mutating its argument.
+        newest(**args)
+
+        # State must be untouched - the tool did not declare outputs_to_state.
+        assert [d.content for d in state.data["docs"]] == ["a", "b", "c"]
+
 
 class TestRunTool:
     def test_run_with_streaming_callback_finish_reason(self, weather_tool):
@@ -306,6 +356,47 @@ class TestRunTool:
         assert final_chunk.finish_reason == "tool_call_results"
         assert final_chunk.meta["finish_reason"] == "tool_call_results"
         assert final_chunk.content == ""
+
+    @pytest.mark.parametrize("tool_names", [["non_existent_tool"], ["non_existent_tool", "weather_tool"]])
+    def test_run_streams_tool_not_found_results(self, weather_tool, tool_names):
+        streaming_chunks: list[StreamingChunk] = []
+        tool_calls = [ToolCall(tool_name=name, arguments={"location": "Berlin"}) for name in tool_names]
+        message = ChatMessage.from_assistant(tool_calls=tool_calls)
+
+        tool_messages, _ = _run_tool(
+            messages=[message],
+            state=State(schema={}),
+            tools=[weather_tool],
+            streaming_callback=streaming_chunks.append,
+            raise_on_failure=False,
+        )
+
+        streamed_results = [chunk.tool_call_result for chunk in streaming_chunks if chunk.tool_call_result]
+        assert streamed_results == [message.tool_call_result for message in tool_messages]
+        assert streaming_chunks[-1].finish_reason == "tool_call_results"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("tool_names", [["non_existent_tool"], ["non_existent_tool", "weather_tool"]])
+    async def test_run_async_streams_tool_not_found_results(self, weather_tool, tool_names):
+        streaming_chunks = []
+
+        async def streaming_callback(chunk: StreamingChunk) -> None:
+            streaming_chunks.append(chunk)
+
+        tool_calls = [ToolCall(tool_name=name, arguments={"location": "Berlin"}) for name in tool_names]
+        message = ChatMessage.from_assistant(tool_calls=tool_calls)
+
+        tool_messages, _ = await _run_tool_async(
+            messages=[message],
+            state=State(schema={}),
+            tools=[weather_tool],
+            streaming_callback=streaming_callback,
+            raise_on_failure=False,
+        )
+
+        streamed_results = [chunk.tool_call_result for chunk in streaming_chunks if chunk.tool_call_result]
+        assert streamed_results == [message.tool_call_result for message in tool_messages]
+        assert streaming_chunks[-1].finish_reason == "tool_call_results"
 
     def test_enable_streaming_callback_passthrough(self, monkeypatch):
         monkeypatch.setenv("OPENAI_API_KEY", "test-key")

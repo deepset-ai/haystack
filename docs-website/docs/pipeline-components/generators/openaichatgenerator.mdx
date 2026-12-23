@@ -26,12 +26,12 @@ hep_available: true
 
 ## Overview
 
-`OpenAIChatGenerator` supports OpenAI's chat completion models, such as `gpt-4o-mini`, `gpt-4.1-mini`, and the GPT-5 family. The default model is `gpt-5.6-terra`.
+`OpenAIChatGenerator` supports OpenAI's chat completion models, such as the GPT-5 and GPT-6 families. The default model is `gpt-5.6-terra`.
 
 `OpenAIChatGenerator` needs an OpenAI key to work. It uses an ` OPENAI_API_KEY` environment variable by default. Otherwise, you can pass an API key at initialization with `api_key`:
 
 ```python
-generator = OpenAIChatGenerator(model="gpt-4o-mini")
+generator = OpenAIChatGenerator(model="gpt-6-luna")
 ```
 
 Then, the component needs a list of `ChatMessage` objects to operate. `ChatMessage` is a data class that contains a message, a role (who generated the message, such as `user`, `assistant`, `system`, `tool`), and optional metadata. See the [usage](#usage) section for an example. If a string is passed, it is converted into a list containing a single `ChatMessage` with the `user` role.
@@ -201,7 +201,7 @@ With multimodal inputs:
 from haystack.dataclasses import ChatMessage, ImageContent
 from haystack.components.generators.chat import OpenAIChatGenerator
 
-llm = OpenAIChatGenerator(model="gpt-4o-mini")
+llm = OpenAIChatGenerator(model="gpt-6-luna")
 
 image = ImageContent.from_file_path("apple.jpg", detail="low")
 user_message = ChatMessage.from_user(
@@ -227,7 +227,7 @@ from haystack.utils import Secret
 prompt_builder = ChatPromptBuilder()
 llm = OpenAIChatGenerator(
     api_key=Secret.from_env_var("OPENAI_API_KEY"),
-    model="gpt-4o-mini",
+    model="gpt-6-luna",
 )
 
 pipe = Pipeline()
@@ -260,7 +260,7 @@ pipe.run(
 # \n\nBerlin bietet eine Fülle von Sehenswürdigkeiten, darunter das Brandenburger
 # Tor, den Reichstag, die Museumsinsel und den Alexanderplatz. Die Stadt ist auch
 # für ihre lebendige Kunst- und Musikszene bekannt, mit zahlreichen Galerien,
-# Theatern und Clubs. ')], _name=None, _meta={'model': 'gpt-4o-mini-2024-07-18',
+# Theatern und Clubs. ')], _name=None, _meta={'model': 'gpt-6-luna',
 # 'index': 0, 'finish_reason': 'stop', 'usage': {'completion_tokens': 260,
 # 'prompt_tokens': 29, 'total_tokens': 289, 'completion_tokens_details':
 # {'accepted_prediction_tokens': 0, 'audio_tokens': 0, 'reasoning_tokens': 0,
@@ -285,7 +285,7 @@ components:
       generation_kwargs: {}
       http_client_kwargs: null
       max_retries: null
-      model: gpt-4o-mini
+      model: gpt-6-luna
       organization: null
       streaming_callback: null
       timeout: null

@@ -98,7 +98,7 @@ pipe = Pipeline()
 
 # Add components to the pipeline
 pipe.add_component("joiner", BranchJoiner(list[ChatMessage]))
-pipe.add_component("fc_llm", OpenAIChatGenerator(model="gpt-4.1-mini"))
+pipe.add_component("fc_llm", OpenAIChatGenerator())
 pipe.add_component("validator", JsonSchemaValidator(json_schema=person_schema))
 
 # Connect components

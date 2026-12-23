@@ -2,7 +2,6 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-import os
 from typing import Any
 
 from openai import AsyncOpenAI, OpenAI
@@ -11,9 +10,10 @@ from openai.types.decision_create_params import QuestionQuestionParamChoice, Que
 
 from haystack import component
 from haystack.utils import Secret
-from haystack.utils.misc import _warn_if_using_openai_env_vars
 
 _RESERVED_OUTPUT_NAMES = ("low_confidence", "refused")
+_DEFAULT_TIMEOUT = 30.0
+_DEFAULT_MAX_RETRIES = 5
 
 
 @component
@@ -56,8 +56,8 @@ class OpenAIDecisionsTextRouter:
         api_key: Secret = Secret.from_env_var("OPENAI_API_KEY"),
         api_base_url: str | None = None,
         min_confidence: float | None = None,
-        timeout: float | None = None,
-        max_retries: int | None = None,
+        timeout: float | None = _DEFAULT_TIMEOUT,
+        max_retries: int | None = _DEFAULT_MAX_RETRIES,
     ) -> None:
         """
         Creates an OpenAIDecisionsTextRouter.
@@ -79,13 +79,11 @@ class OpenAIDecisionsTextRouter:
             Threshold between 0 and 1 for the answer's `confidence`. Texts below it are sent to the `low_confidence`
             output. If `None`, every non-refused text goes to a label output.
         :param timeout:
-            Timeout for OpenAI client calls. If not set, it defaults to either the
-            `OPENAI_TIMEOUT` environment variable, or 30 seconds.
-            Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
+            Timeout for OpenAI client calls, in seconds.
+            Defaults to 30, including when set to `None`.
         :param max_retries:
-            Maximum number of retries to contact OpenAI after an internal error.
-            If not set, it defaults to either the `OPENAI_MAX_RETRIES` environment variable, or set to 5.
-            Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
+            Maximum number of retries for failed OpenAI client calls.
+            Defaults to 5, including when set to `None`.
         :raises ValueError:
             If labels are invalid, duplicated or reserved, or `min_confidence` is outside 0 to 1.
         """
@@ -128,11 +126,8 @@ class OpenAIDecisionsTextRouter:
         component.set_output_types(self, **dict.fromkeys(outputs, str))
 
     def _client_kwargs(self) -> dict[str, Any]:
-        timeout = self.timeout if self.timeout is not None else float(os.environ.get("OPENAI_TIMEOUT", "30.0"))
-        max_retries = (
-            self.max_retries if self.max_retries is not None else int(os.environ.get("OPENAI_MAX_RETRIES", "5"))
-        )
-        _warn_if_using_openai_env_vars(timeout=self.timeout, max_retries=self.max_retries)
+        timeout = self.timeout if self.timeout is not None else _DEFAULT_TIMEOUT
+        max_retries = self.max_retries if self.max_retries is not None else _DEFAULT_MAX_RETRIES
         return {
             "api_key": self.api_key.resolve_value(),
             "base_url": self.api_base_url,

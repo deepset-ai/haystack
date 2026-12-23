@@ -4,6 +4,7 @@
 
 import asyncio
 import contextvars
+import copy
 import json
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -398,10 +399,18 @@ def _inject_state_args(tool: Tool, llm_args: dict[str, Any], state: State) -> di
     final_args = dict(llm_args)
     func_params = _get_func_params(tool)
 
-    # A tool reads from State by name only via an explicit `inputs_from_state` mapping
+    # A tool reads from State by name only via an explicit `inputs_from_state` mapping.
+    # Use `state.get(...)`, which returns a deepcopy, so tools that mutate their argument
+    # do not leak changes back into State unless they declare `outputs_to_state`. Fall back
+    # to the live value only when `deepcopy` cannot handle it (locks, DB connections, open
+    # files, generators) - otherwise argument injection raises a confusing TypeError before
+    # the tool even runs.
     for state_key, param_name in (tool.inputs_from_state or {}).items():
         if param_name not in final_args and state.has(state_key):
-            final_args[param_name] = state.get(state_key)
+            try:
+                final_args[param_name] = state.get(state_key)
+            except (TypeError, copy.Error):
+                final_args[param_name] = state.data.get(state_key)
 
     # We also inject the full State object for any parameter annotated as State
     for param_name, param_type in func_params.items():
@@ -647,9 +656,6 @@ def _run_tool(
     tool_calls, resolved_tools, error_messages = _resolve_tool_calls(
         messages_with_tool_calls, tools_with_names, raise_on_failure=raise_on_failure
     )
-    if not tool_calls:
-        return error_messages, state
-
     # Group the calls into batches that honor read-after-write dependencies on State (see `_schedule_tool_calls`).
     batches = _schedule_tool_calls(tool_calls, resolved_tools)
 
@@ -657,6 +663,14 @@ def _run_tool(
     # execute the calls in a different order.
     results: list[ChatMessage | None] = [None] * len(tool_calls)
     stream_index = 0
+
+    # Tool-not-found errors are results the model sees, so stream them like the results of the calls that run.
+    if streaming_callback is not None:
+        for message in error_messages:
+            streaming_callback(
+                _create_tool_result_streaming_chunk(message, message.tool_call_results[0].origin, stream_index)
+            )
+            stream_index += 1
 
     # Resolved once, before any tool runs, so all per-call spans of this step become siblings under the same parent.
     parent_span = tracing.tracer.current_span()
@@ -740,9 +754,6 @@ async def _run_tool_async(
     tool_calls, resolved_tools, error_messages = _resolve_tool_calls(
         messages_with_tool_calls, tools_with_names, raise_on_failure=raise_on_failure
     )
-    if not tool_calls:
-        return error_messages, state
-
     # Group the calls into batches that honor read-after-write dependencies on State (see `_schedule_tool_calls`).
     batches = _schedule_tool_calls(tool_calls, resolved_tools)
 
@@ -750,6 +761,15 @@ async def _run_tool_async(
     # execute the calls in a different order.
     results: list[ChatMessage | None] = [None] * len(tool_calls)
     stream_index = 0
+
+    # Tool-not-found errors are results the model sees, so stream them like the results of the calls that run.
+    if streaming_callback is not None:
+        for message in error_messages:
+            await _invoke_streaming_callback(
+                streaming_callback,
+                _create_tool_result_streaming_chunk(message, message.tool_call_results[0].origin, stream_index),
+            )
+            stream_index += 1
 
     # `max_workers` + Semaphore bounds concurrency for both sync and async tool calls async tools are awaited directly,
     # and sync tools are dispatched to a worker thread inside `Tool.invoke_async`.

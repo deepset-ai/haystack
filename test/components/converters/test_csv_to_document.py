@@ -40,8 +40,8 @@ class TestCSVToDocument:
         assert docs[0].content == "Name,Age\r\nJohn Doe,27\r\nJane Smith,37\r\nMike Johnson,47\r\n"
         assert isinstance(docs[0].content, str)
         assert docs[0].meta == {"file_path": os.path.basename(bytestream.meta["file_path"]), "key": "value"}
-        assert docs[1].meta["file_path"] == os.path.basename(files[1])
-        assert docs[2].meta["file_path"] == os.path.basename(files[2])
+        assert docs[1].meta["file_path"] == "sample_2.csv"
+        assert docs[2].meta["file_path"] == "sample_3.csv"
 
     def test_run_with_store_full_path_false(self, test_files_path):
         """

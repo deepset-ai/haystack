@@ -386,6 +386,15 @@ earlier work
             ),
         ]
 
+    def test_keeps_non_ascii_tool_call_arguments_readable(self):
+        messages = [tool_call("c1", name="search", arguments={"city": "München", "query": "北京天气"})]
+        compactor = SummarizationCompactor(chat_generator=MockChatGenerator(), summary_instruction="Summarize.")
+        prompt = compactor._prompt(messages=messages, indices=[0])
+        assert '[assistant -> tool_call id=c1] search({"city": "München", "query": "北京天气"})' in (
+            prompt[1].text or ""
+        )
+        assert "\\u" not in (prompt[1].text or "")
+
 
 class TestFailureHandling:
     def test_keeps_partial_progress_when_a_summary_fails(self):

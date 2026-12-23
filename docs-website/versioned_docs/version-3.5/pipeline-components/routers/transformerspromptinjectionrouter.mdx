@@ -41,13 +41,13 @@ To see the full list of parameters, check out our [API reference](/reference/int
 
 ### Checking tool results
 
-Tool results, such as fetched web pages or search results, can contain indirect prompt injections. To check them, include `ChatRole.TOOL` in `roles`. The component only checks the messages it receives, so this works when the messages you pass in already contain tool results, such as the chat history from earlier turns. It doesn't see the tool results an Agent fetches during its run. With the default `last_message_only=True`, the component checks the last tool result and all the tool results right before it, so every result of parallel tool calls is checked.
+Tool results, such as fetched web pages or search results, can contain indirect prompt injections. To check them, include `ChatRole.TOOL` in `roles`. The component only checks the messages it receives, so this works when the messages you pass in already contain tool results, such as the chat history from earlier turns. With the default `last_message_only=True`, the component checks the last tool result and all the tool results right before it, so every result of parallel tool calls is checked. The component doesn't see the tool results an Agent fetches during its run. To check those, use [`TransformersPromptInjectionHook`](../agents-1/transformers-prompt-injection.mdx), which runs the same classifier inside the Agent's run loop.
 
 The default model was trained on user prompts, so it can flag harmless tool results, such as code, as injections. Test it on the tool results your application produces before you rely on it.
 
 ### Using another model
 
-To use another prompt injection model, set `model` and set `injection_labels` to the labels that model uses for attacks. Check the model card for its labels. For example, `meta-llama/Llama-Prompt-Guard-2-86M` uses `["LABEL_1"]`:
+To use another prompt injection model, set `model` and set `injection_labels` to the labels the model returns for attacks. These are the labels in the `id2label` field of the model's `config.json`, which can differ from the class names on the model card:
 
 ```python
 from haystack_integrations.components.routers.transformers import (
@@ -55,8 +55,8 @@ from haystack_integrations.components.routers.transformers import (
 )
 
 router = TransformersPromptInjectionRouter(
-    model="meta-llama/Llama-Prompt-Guard-2-86M",
-    injection_labels=["LABEL_1"],
+    model="<model-id>",
+    injection_labels=["<attack-label>"],
 )
 ```
 

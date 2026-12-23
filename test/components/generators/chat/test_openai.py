@@ -212,8 +212,8 @@ class TestOpenAIChatGenerator:
         assert component.model == "gpt-5.6-terra"
         assert component.streaming_callback is None
         assert not component.generation_kwargs
-        assert component.timeout is None
-        assert component.max_retries is None
+        assert component.timeout == 30.0
+        assert component.max_retries == 5
         assert component.tools is None
         assert not component.tools_strict
         assert component.http_client_kwargs is None
@@ -228,12 +228,10 @@ class TestOpenAIChatGenerator:
         with pytest.raises(ValueError):
             OpenAIChatGenerator(tools=duplicate_tools)
 
-    def test_init_with_parameters(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_init_with_parameters(self) -> None:
 
         tool = Tool(name="name", description="description", parameters={"x": {"type": "string"}}, function=lambda x: x)
 
-        monkeypatch.setenv("OPENAI_TIMEOUT", "100")
-        monkeypatch.setenv("OPENAI_MAX_RETRIES", "10")
         component = OpenAIChatGenerator(
             api_key=Secret.from_token("test-api-key"),
             streaming_callback=print_streaming_chunk,
@@ -257,25 +255,6 @@ class TestOpenAIChatGenerator:
         assert component.client is None
         assert component.async_client is None
 
-    def test_init_with_parameters_and_env_vars(self, monkeypatch: pytest.MonkeyPatch) -> None:
-
-        monkeypatch.setenv("OPENAI_TIMEOUT", "100")
-        monkeypatch.setenv("OPENAI_MAX_RETRIES", "10")
-        component = OpenAIChatGenerator(
-            api_key=Secret.from_token("test-api-key"),
-            streaming_callback=print_streaming_chunk,
-            api_base_url="test-base-url",
-            generation_kwargs={"max_completion_tokens": 10, "some_test_param": "test-params"},
-        )
-        assert component.api_key.resolve_value() == "test-api-key"
-        assert component.model == "gpt-5.6-terra"
-        assert component.streaming_callback is print_streaming_chunk
-        assert component.generation_kwargs == {"max_completion_tokens": 10, "some_test_param": "test-params"}
-        assert component.timeout is None
-        assert component.max_retries is None
-        assert component.client is None
-        assert component.async_client is None
-
     def test_to_dict_default(self, monkeypatch: pytest.MonkeyPatch) -> None:
 
         monkeypatch.setenv("OPENAI_API_KEY", "test-api-key")
@@ -292,8 +271,8 @@ class TestOpenAIChatGenerator:
                 "generation_kwargs": {},
                 "tools": None,
                 "tools_strict": False,
-                "max_retries": None,
-                "timeout": None,
+                "max_retries": 5,
+                "timeout": 30.0,
                 "http_client_kwargs": None,
                 "include_rate_limit_headers": False,
             },
@@ -396,8 +375,8 @@ class TestOpenAIChatGenerator:
                 "generation_kwargs": {"response_format": {"type": "json_object"}},
                 "tools": None,
                 "tools_strict": False,
-                "max_retries": None,
-                "timeout": None,
+                "max_retries": 5,
+                "timeout": 30.0,
                 "http_client_kwargs": None,
                 "include_rate_limit_headers": False,
             },
@@ -472,6 +451,8 @@ class TestOpenAIChatGenerator:
 
         component = OpenAIChatGenerator(api_key=Secret.from_token("test-api-key"))
         response = component.run(chat_messages)
+
+        assert "n" not in openai_mock_chat_completion.call_args.kwargs
 
         # check that the component returns the correct ChatMessage response
         assert isinstance(response, dict)
@@ -562,11 +543,17 @@ class TestOpenAIChatGenerator:
             api_key=Secret.from_token("test-api-key"),
             generation_kwargs={"max_completion_tokens": 10, "temperature": 0.5},
         )
-        component.run(chat_messages, generation_kwargs={"temperature": 0.9})
+        component.run(chat_messages, generation_kwargs={"temperature": 0.9, "n": 2})
 
         _, kwargs = openai_mock_chat_completion.call_args
+        assert kwargs["n"] == 2
         assert kwargs["temperature"] == 0.9
         assert kwargs["max_completion_tokens"] == 10
+
+    def test_run_with_streaming_rejects_multiple_responses(self) -> None:
+        component = OpenAIChatGenerator(api_key=Secret.from_token("test-api-key"), generation_kwargs={"n": 2})
+        with pytest.raises(ValueError, match="Cannot stream multiple responses"):
+            component.run("Hello", streaming_callback=lambda _: None)
 
     @pytest.mark.parametrize(
         ("generation_kwargs", "expected_options"),
@@ -949,17 +936,18 @@ class TestOpenAIChatGenerator:
         reason="Export an env var called OPENAI_API_KEY containing the OpenAI API key to run this test.",
     )
     @pytest.mark.integration
-    def test_live_run(self) -> None:
+    @pytest.mark.parametrize(("model", "reasoning_effort"), [("gpt-5.6-luna", "none"), ("gpt-6.2-sol", "low")])
+    def test_live_run(self, model: str, reasoning_effort: str) -> None:
         # The trailing assistant message has no content parts, as a reply whose only tool call was discarded does.
         # It serializes with empty content, so this also checks the API accepts that, not just the converter.
         chat_messages = [ChatMessage.from_user("What's the capital of France"), ChatMessage.from_assistant(text=None)]
-        component = OpenAIChatGenerator(model="gpt-5.6-luna", generation_kwargs={"reasoning_effort": "none", "n": 1})
+        component = OpenAIChatGenerator(model=model, generation_kwargs={"reasoning_effort": reasoning_effort})
         results = component.run(chat_messages)
         assert len(results["replies"]) == 1
         message: ChatMessage = results["replies"][0]
         assert message.text is not None
         assert "Paris" in message.text
-        assert "gpt-5.6-luna" in message.meta["model"]
+        assert model in message.meta["model"]
         assert message.meta["finish_reason"] == "stop"
         assert message.meta["usage"]["prompt_tokens"] > 0
 
@@ -1831,19 +1819,6 @@ class TestComponentLifecycle:
         assert generator.client is not None
 
         assert generator.client.timeout == 40.0
-
-    def test_warm_up_uses_timeout_and_max_retries_from_env_vars(self, monkeypatch: pytest.MonkeyPatch) -> None:
-
-        monkeypatch.setenv("OPENAI_TIMEOUT", "100")
-        monkeypatch.setenv("OPENAI_MAX_RETRIES", "10")
-        generator = OpenAIChatGenerator(api_key=Secret.from_token("fake-api-key"))
-        generator.warm_up()
-        assert generator.client is not None
-
-        assert generator.client.max_retries == 10
-        assert generator.client is not None
-
-        assert generator.client.timeout == 100.0
 
     def test_key_resolved_at_warm_up_not_init(self, monkeypatch: pytest.MonkeyPatch) -> None:
 

@@ -59,6 +59,87 @@ The `ground_truth_answers` and `retrieved_answers` must have the same length.
 - `score` - A number from 0.0 to 1.0 that represents the proportion of questions where any predicted
   answer matched one of the ground truth answers.
 
+## answer_f1
+
+### AnswerF1Evaluator
+
+An answer F1 evaluator class.
+
+The evaluator computes the token-level F1 score between each predicted answer and its ground truth answer,
+as defined in the SQuAD benchmark. Unlike exact match, it gives partial credit when the two answers share
+some but not all of their words.
+The result is a number from 0.0 to 1.0: the average F1 score over all answer pairs.
+
+By default, both answers are normalized before comparison: they are lowercased, and punctuation, the English
+articles "a", "an", and "the", and extra whitespace are removed.
+
+Usage example:
+
+```python
+from haystack.components.evaluators import AnswerF1Evaluator
+
+evaluator = AnswerF1Evaluator()
+result = evaluator.run(
+    ground_truth_answers=["Eiffel Tower", "Paris"],
+    predicted_answers=["the Eiffel Tower in Paris", "Paris."],
+)
+
+print(result["individual_scores"])
+# [0.6666666666666666, 1.0]
+print(result["score"])
+# 0.8333333333333333
+```
+
+#### __init__
+
+```python
+__init__(normalize: bool = True) -> None
+```
+
+Creates an AnswerF1Evaluator component.
+
+**Parameters:**
+
+- **normalize** (<code>bool</code>) – If `True`, lowercases both answers and removes punctuation, the articles "a", "an", and "the",
+  and extra whitespace before splitting them into tokens.
+  If `False`, the answers are only split on whitespace.
+
+#### to_dict
+
+```python
+to_dict() -> dict[str, Any]
+```
+
+Serializes the component to a dictionary.
+
+**Returns:**
+
+- <code>dict\[str, Any\]</code> – Dictionary with serialized data.
+
+#### run
+
+```python
+run(
+    ground_truth_answers: list[str], predicted_answers: list[str]
+) -> dict[str, Any]
+```
+
+Run the AnswerF1Evaluator on the given inputs.
+
+The `ground_truth_answers` and `predicted_answers` must have the same length.
+
+**Parameters:**
+
+- **ground_truth_answers** (<code>list\[str\]</code>) – A list of expected answers.
+- **predicted_answers** (<code>list\[str\]</code>) – A list of predicted answers.
+
+**Returns:**
+
+- <code>dict\[str, Any\]</code> – A dictionary with the following outputs:
+- `individual_scores` - A list of F1 scores from 0.0 to 1.0, one for each pair of ground truth and
+  predicted answer.
+- `score` - The average of the individual scores.
+
 ## context_relevance
 
 ### ContextRelevanceEvaluator
@@ -162,6 +243,7 @@ If no LLM is specified using the `chat_generator` parameter, the component will 
 ```
 
 - **progress_bar** (<code>bool</code>) – Whether to show a progress bar during the evaluation.
+  The `HAYSTACK_PROGRESS_BARS` environment variable can override this setting at run time.
 - **raise_on_failure** (<code>bool</code>) – If True, the component raises an exception when the chat generator call fails or its response isn't valid
   JSON with the expected keys. If False, it logs a warning and sets the result for that input to `None`.
 - **chat_generator** (<code>ChatGenerator | None</code>) – a ChatGenerator instance which represents the LLM.
@@ -795,6 +877,7 @@ If no LLM is specified using the `chat_generator` parameter, the component will 
 ```
 
 - **progress_bar** (<code>bool</code>) – Whether to show a progress bar during the evaluation.
+  The `HAYSTACK_PROGRESS_BARS` environment variable can override this setting at run time.
 - **raise_on_failure** (<code>bool</code>) – If True, the component raises an exception when the chat generator call fails or its response isn't valid
   JSON with the expected keys, `statements` or `statement_scores` is not a list, or the numbers of
   statements and statement scores differ. If False, it logs a warning, marks the result for that input as
@@ -963,6 +1046,7 @@ If no LLM is specified using the `chat_generator` parameter, the component will 
 - **raise_on_failure** (<code>bool</code>) – If True, the component raises an exception when the chat generator call fails or its response isn't valid
   JSON with the expected keys. If False, it logs a warning and sets the result for that input to `None`.
 - **progress_bar** (<code>bool</code>) – Whether to show a progress bar during the evaluation.
+  The `HAYSTACK_PROGRESS_BARS` environment variable can override this setting at run time.
 - **chat_generator** (<code>ChatGenerator | None</code>) – a ChatGenerator instance which represents the LLM.
   In order for the component to work, the LLM should be configured to return a JSON object. For example,
   when using the OpenAIChatGenerator, you should pass `{"response_format": {"type": "json_object"}}` in the

@@ -3,7 +3,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import json
-import os
 from datetime import datetime
 from typing import Any, ClassVar
 
@@ -44,7 +43,6 @@ from haystack.tools import (
     serialize_tools_or_toolset,
 )
 from haystack.utils import Secret, deserialize_callable, serialize_callable
-from haystack.utils.misc import _warn_if_using_openai_env_vars
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +53,8 @@ _INCOMPLETE_REASON_MAPPING: dict[str, FinishReason] = {
 
 # Summary parts read as separate markdown sections, each usually opening with a bold title
 _REASONING_SEPARATOR = "\n\n"
+_DEFAULT_TIMEOUT = 30.0
+_DEFAULT_MAX_RETRIES = 5
 
 
 def _get_response_finish_reason(response: Response | ParsedResponse) -> FinishReason:
@@ -123,16 +123,10 @@ class OpenAIResponsesChatGenerator:
         "gpt-5.2",
         "gpt-5.2-pro",
         "gpt-5.1",
-        "gpt-5",
-        "gpt-5-pro",
-        "gpt-5-mini",
-        "gpt-5-nano",
         "gpt-4.1",
         "gpt-4.1-mini",
         "gpt-4o",
         "gpt-4o-mini",
-        "o3",
-        "o3-pro",
     ]
     """A non-exhaustive list of chat models supported by this component.
     See https://platform.openai.com/docs/models for the full list and snapshot IDs."""
@@ -146,8 +140,8 @@ class OpenAIResponsesChatGenerator:
         api_base_url: str | None = None,
         organization: str | None = None,
         generation_kwargs: dict[str, Any] | None = None,
-        timeout: float | None = None,
-        max_retries: int | None = None,
+        timeout: float | None = _DEFAULT_TIMEOUT,
+        max_retries: int | None = _DEFAULT_MAX_RETRIES,
         tools: ToolsType | list[dict] | None = None,
         tools_strict: bool = False,
         http_client_kwargs: dict[str, Any] | None = None,
@@ -213,13 +207,11 @@ class OpenAIResponsesChatGenerator:
                     Responses API statelessly (like when the store parameter is set to false, or when an organization
                     is enrolled in the zero data retention program).
         :param timeout:
-            Timeout for OpenAI client calls. If not set, it defaults to either the
-            `OPENAI_TIMEOUT` environment variable, or 30 seconds.
-            Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
+            Timeout for OpenAI client calls, in seconds.
+            Defaults to 30, including when set to `None`.
         :param max_retries:
-            Maximum number of retries to contact OpenAI after an internal error.
-            If not set, it defaults to either the `OPENAI_MAX_RETRIES` environment variable, or set to 5.
-            Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
+            Maximum number of retries for failed OpenAI client calls.
+            Defaults to 5, including when set to `None`.
         :param tools:
             The tools that the model can use to prepare calls. This parameter can accept either a
             mixed list of Haystack `Tool` objects and Haystack `Toolset`. Or you can pass a dictionary of
@@ -257,11 +249,8 @@ class OpenAIResponsesChatGenerator:
         self.async_client: AsyncOpenAI | None = None
 
     def _client_kwargs(self) -> dict[str, Any]:
-        timeout = self.timeout if self.timeout is not None else float(os.environ.get("OPENAI_TIMEOUT", "30.0"))
-        max_retries = (
-            self.max_retries if self.max_retries is not None else int(os.environ.get("OPENAI_MAX_RETRIES", "5"))
-        )
-        _warn_if_using_openai_env_vars(timeout=self.timeout, max_retries=self.max_retries)
+        timeout = self.timeout if self.timeout is not None else _DEFAULT_TIMEOUT
+        max_retries = self.max_retries if self.max_retries is not None else _DEFAULT_MAX_RETRIES
         resolved_api_key = self.api_key.resolve_value() if isinstance(self.api_key, Secret) else self.api_key
         return {
             "api_key": resolved_api_key,
@@ -467,10 +456,7 @@ class OpenAIResponsesChatGenerator:
         responses = openai_endpoint_method(**api_args)
 
         if streaming_callback is not None:
-            response_output = self._handle_stream_response(
-                responses,  # type: ignore
-                streaming_callback,
-            )
+            response_output = self._handle_stream_response(responses, streaming_callback)
         else:
             assert isinstance(responses, Response), "Unexpected response type for non-streaming request."
             response_output = [_convert_response_to_chat_message(responses)]
@@ -546,10 +532,7 @@ class OpenAIResponsesChatGenerator:
         responses = await openai_endpoint_method(**api_args)
 
         if streaming_callback is not None:
-            response_output = await self._handle_async_stream_response(
-                responses,  # type: ignore
-                streaming_callback,
-            )
+            response_output = await self._handle_async_stream_response(responses, streaming_callback)
 
         else:
             assert isinstance(responses, Response), "Unexpected response type for non-streaming request."

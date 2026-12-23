@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    ``SlidingWindowCompactor.compact()`` now returns ``None`` when including the omission note
+    would leave the conversation with the same number of tokens or more.

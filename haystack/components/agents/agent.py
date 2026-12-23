@@ -3,7 +3,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import inspect
-import warnings
 from collections import Counter
 from dataclasses import dataclass
 from typing import Any, Literal, cast
@@ -96,7 +95,8 @@ _RUN_METADATA_STATE_KEYS: dict[str, dict[str, Any]] = {
 # Internal state keys the Agent manages for run control and hooks. Like run-metadata keys they are reserved and cannot
 # be redefined by users, but unlike them they are NOT exposed as Agent inputs or outputs (purely internal state):
 # - `continue_run`: set by an `on_exit` hook to keep the Agent running instead of stopping (re-read each exit attempt).
-# - `stop_run`: set by a hook to stop the run, read before each LLM call and used as the `exit_reason`.
+# - `stop_run`: set by a hook to stop the run, read after the `before_llm` and `after_tool` hooks and used as the
+#   `exit_reason`, even when the same step also meets an exit condition or reaches `max_agent_steps`.
 # - `tools`: the flattened tools available in the current step, so a hook can inspect them (e.g. HITL confirmation).
 # - `hook_context`: per-run request-scoped resources passed to `run`/`run_async` for hooks to read.
 # - `context_tokens`: approximate current context-window size, refreshed after each LLM call, for hooks to read
@@ -222,25 +222,6 @@ def _pending_tool_call_messages_from_state(state: State) -> list[ChatMessage]:
         return []
     last_message = messages[-1]
     return [last_message] if last_message.tool_calls else []
-
-
-def _warn_on_inputs_from_state_missing_from_schema(tools: list[Tool], state_schema: dict[str, Any]) -> None:
-    """
-    Emit a `FutureWarning` for each `inputs_from_state` key that is not declared in the Agent's state schema.
-
-    State only holds keys from the schema, so such a key is never injected and the tool runs without it.
-    """
-    for tool in tools:
-        for state_key in tool.inputs_from_state or {}:
-            if state_key in state_schema:
-                continue
-            warnings.warn(
-                f"Tool '{tool.name}' reads state key '{state_key}' through `inputs_from_state`, but '{state_key}' is "
-                f"not in the Agent's `state_schema`, so the tool will never receive it. Add '{state_key}' to "
-                "`state_schema` to fix this. Starting with Haystack 3.7, this will raise a `ValueError`.",
-                FutureWarning,
-                stacklevel=2,
-            )
 
 
 def _get_tool_telemetry_data(tool: Tool) -> dict[str, Any]:
@@ -848,7 +829,17 @@ class Agent:
                 f"{type(self.chat_generator).__name__} does not accept tools parameter in its run method. "
                 "The Agent component requires a chat generator that supports tools when tools are provided."
             )
-        _warn_on_inputs_from_state_missing_from_schema(tools=flat_tools, state_schema=self.resolved_state_schema)
+        missing_state_keys = [
+            f"'{state_key}' (tool '{tool.name}')"
+            for tool in flat_tools
+            for state_key in tool.inputs_from_state or {}
+            if state_key not in self.resolved_state_schema
+        ]
+        if missing_state_keys:
+            raise ValueError(
+                f"These state keys are read through `inputs_from_state` but are not in the Agent's `state_schema`: "
+                f"{', '.join(missing_state_keys)}. Add them to `state_schema`."
+            )
 
         state_kwargs: dict[str, Any] = {key: kwargs[key] for key in self.resolved_state_schema.keys() if key in kwargs}
         state = State(schema=self.resolved_state_schema, data=state_kwargs)
@@ -1167,6 +1158,11 @@ class Agent:
 
             exe_context.counter += 1
             exe_context.state.set("step_count", exe_context.counter)
+            # A before_tool or after_tool hook requested a stop: end the run here so its reason wins over an exit
+            # condition or the step limit reached in this same step.
+            if (reason := exe_context.state.data.get("stop_run")) is not None:
+                exe_context.state.set("exit_reason", reason)
+                return False
             exit_condition_tool = (
                 None
                 if self.exit_conditions == ["text"]
@@ -1237,6 +1233,11 @@ class Agent:
 
             exe_context.counter += 1
             exe_context.state.set("step_count", exe_context.counter)
+            # A before_tool or after_tool hook requested a stop: end the run here so its reason wins over an exit
+            # condition or the step limit reached in this same step.
+            if (reason := exe_context.state.data.get("stop_run")) is not None:
+                exe_context.state.set("exit_reason", reason)
+                return False
             exit_condition_tool = (
                 None
                 if self.exit_conditions == ["text"]

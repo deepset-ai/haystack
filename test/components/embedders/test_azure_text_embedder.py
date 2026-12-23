@@ -25,8 +25,8 @@ class TestAzureOpenAITextEmbedder:
         assert embedder.organization is None
         assert embedder.prefix == ""
         assert embedder.suffix == ""
-        assert embedder.timeout is None
-        assert embedder.max_retries is None
+        assert embedder.timeout == 30.0
+        assert embedder.max_retries == 5
         assert embedder.default_headers == {}
         assert embedder.azure_ad_token_provider is None
         assert embedder.http_client_kwargs is None
@@ -65,8 +65,8 @@ class TestAzureOpenAITextEmbedder:
                 "organization": None,
                 "azure_endpoint": "https://example-resource.azure.openai.com/",
                 "api_version": "2023-05-15",
-                "max_retries": None,
-                "timeout": None,
+                "max_retries": 5,
+                "timeout": 30.0,
                 "prefix": "",
                 "suffix": "",
                 "default_headers": {},
@@ -229,16 +229,6 @@ class TestComponentLifecycle:
         assert embedder.client is not None
         assert embedder.client.max_retries == 1
         assert embedder.client.timeout == 40.0
-
-    def test_warm_up_uses_timeout_and_max_retries_from_env_vars(self, monkeypatch):
-        monkeypatch.setenv("AZURE_OPENAI_API_KEY", "fake-api-key")
-        monkeypatch.setenv("OPENAI_TIMEOUT", "100")
-        monkeypatch.setenv("OPENAI_MAX_RETRIES", "10")
-        embedder = AzureOpenAITextEmbedder(azure_endpoint="https://example-resource.azure.openai.com/")
-        embedder.warm_up()
-        assert embedder.client is not None
-        assert embedder.client.max_retries == 10
-        assert embedder.client.timeout == 100.0
 
     def test_key_resolved_at_warm_up_not_init(self, monkeypatch):
         monkeypatch.delenv("AZURE_OPENAI_API_KEY", raising=False)

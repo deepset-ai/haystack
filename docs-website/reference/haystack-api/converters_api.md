@@ -962,6 +962,7 @@ Create a MarkdownToDocument component.
 
 - **table_to_single_line** (<code>bool</code>) – If True converts table contents into a single line.
 - **progress_bar** (<code>bool</code>) – If True shows a progress bar when running.
+  The `HAYSTACK_PROGRESS_BARS` environment variable can override this setting at run time.
 - **store_full_path** (<code>bool</code>) – If True, the full path of the file is stored in the metadata of the document.
   If False, only the file name is stored.
 - **encoding** (<code>str</code>) – The default encoding to use when converting Markdown files. If the encoding is specified in the metadata

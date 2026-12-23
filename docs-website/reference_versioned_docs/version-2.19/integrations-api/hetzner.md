@@ -15,13 +15,13 @@ Bases: <code>OpenAIChatGenerator</code>
 Enables text generation using the models served by the Hetzner Inference API.
 
 For the list of available models, see the
-[Hetzner Inference API docs](https://docs.hetzner.com/general/company-and-policy/experiments/inference/) or query
+[Hetzner Inference API docs](https://docs.hetzner.com/ai/inference-api/models/models-and-licences) or query
 the `/v1/models` endpoint of the API, whose response is definitive.
 
 You can pass any text generation parameters valid for the Hetzner chat completion API directly to this component
 using the `generation_kwargs` parameter in `__init__` or in the `run` method.
 
-The served models accept images alongside text, so
+Some of the served models, including the default one, accept images alongside text, so
 [`ImageContent`](https://docs.haystack.deepset.ai/docs/imagecontent) parts can be included in the
 [`ChatMessage`](https://docs.haystack.deepset.ai/docs/chatmessage)s passed to `run`.
 
@@ -40,14 +40,20 @@ print(response)
 >>{'replies': [ChatMessage(_content='Natural Language Processing (NLP) is a branch of artificial intelligence
 >>that focuses on enabling computers to understand, interpret, and generate human language in a way that is
 >>meaningful and useful.', _role=<ChatRole.ASSISTANT: 'assistant'>, _name=None,
->>_meta={'model': 'Qwen/Qwen3.6-35B-A3B-FP8', 'index': 0, 'finish_reason': 'stop',
+>>_meta={'model': 'Qwen/Qwen4-35B-A3B', 'index': 0, 'finish_reason': 'stop',
 >>'usage': {'prompt_tokens': 15, 'completion_tokens': 36, 'total_tokens': 51}})]}
 ```
 
 #### SUPPORTED_MODELS
 
 ```python
-SUPPORTED_MODELS: list[str] = ['Qwen/Qwen3.6-35B-A3B-FP8', 'Qwen3.8-27B']
+SUPPORTED_MODELS: list[str] = [
+    "Qwen/Qwen4-35B-A3B",
+    "zai-org/GLM-5.3",
+    "zai-org/GLM-5.3-Flash",
+    "Aleph-Alpha/Bienenelfe-1",
+]
+
 ```
 
 The models supported by this component while the Hetzner Inference API is in experimental status.
@@ -60,7 +66,7 @@ Models outside this list are not rejected and are passed on to the API as-is.
 __init__(
     *,
     api_key: Secret = Secret.from_env_var("HETZNER_API_KEY"),
-    model: str = "Qwen/Qwen3.6-35B-A3B-FP8",
+    model: str = "Qwen/Qwen4-35B-A3B",
     streaming_callback: StreamingCallbackT | None = None,
     api_base_url: str | None = "https://inference.hetzner.com/v1",
     generation_kwargs: dict[str, Any] | None = None,

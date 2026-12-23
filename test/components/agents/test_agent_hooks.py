@@ -643,13 +643,29 @@ class TestStopRun:
         result = agent.run(messages=[ChatMessage.from_user("hi")])
         assert result["exit_reason"] == "text"
 
-    @pytest.mark.parametrize("hook_point", ["after_tool", "on_exit"])
-    def test_exit_reason_is_the_natural_exit_in_the_same_step(self, hook_point):
+    @pytest.mark.parametrize(
+        ("agent_kwargs", "tool_call"),
+        [
+            ({"tools": [final_answer], "exit_conditions": ["final_answer"]}, ToolCall("final_answer", {"answer": "a"})),
+            ({"tools": [save], "max_agent_steps": 1}, ToolCall("save", {"content": "x"})),
+        ],
+        ids=["exit_condition", "last_step"],
+    )
+    def test_after_tool_stop_wins_over_a_natural_exit_in_the_same_step(self, agent_kwargs, tool_call):
+        agent = _agent(MockChatGenerator(), hooks={"after_tool": [stop_for_budget]}, **agent_kwargs)
+        agent.chat_generator.run = MagicMock(
+            return_value={"replies": [ChatMessage.from_assistant(tool_calls=[tool_call])]}
+        )
+        result = agent.run(messages=[ChatMessage.from_user("q")])
+        assert result["step_count"] == 1
+        assert result["exit_reason"] == "budget_exceeded"
+
+    def test_on_exit_stop_keeps_the_natural_exit_reason(self):
         agent = _agent(
             MockChatGenerator(),
             tools=[final_answer],
             exit_conditions=["final_answer"],
-            hooks={hook_point: [stop_for_budget]},
+            hooks={"on_exit": [stop_for_budget]},
         )
         agent.chat_generator.run = MagicMock(
             return_value={
@@ -658,31 +674,6 @@ class TestStopRun:
         )
         result = agent.run(messages=[ChatMessage.from_user("q")])
         assert result["exit_reason"] == "final_answer"
-
-    def test_exit_reason_is_the_stop_when_continue_run_cancels_the_exit(self):
-        agent = _agent(
-            MockChatGenerator(),
-            tools=[final_answer],
-            exit_conditions=["final_answer"],
-            hooks={"after_tool": [stop_for_budget], "on_exit": [always_continue]},
-        )
-        agent.chat_generator.run = MagicMock(
-            return_value={
-                "replies": [ChatMessage.from_assistant(tool_calls=[ToolCall("final_answer", {"answer": "a"})])]
-            }
-        )
-        result = agent.run(messages=[ChatMessage.from_user("q")])
-        assert agent.chat_generator.run.call_count == 1
-        assert result["exit_reason"] == "budget_exceeded"
-        assert result["last_message"].text == "keep going"
-
-    def test_exit_reason_is_max_steps_on_the_last_step(self):
-        agent = _agent(MockChatGenerator(), tools=[save], max_agent_steps=1, hooks={"after_tool": [stop_for_budget]})
-        agent.chat_generator.run = MagicMock(
-            return_value={"replies": [ChatMessage.from_assistant(tool_calls=[ToolCall("save", {"content": "x"})])]}
-        )
-        result = agent.run(messages=[ChatMessage.from_user("hi")])
-        assert result["exit_reason"] == "max_agent_steps"
 
     def test_later_before_llm_hooks_still_run(self):
         fired = []
@@ -804,6 +795,22 @@ class TestAgentHooksAsync:
         assert agent.chat_generator.run_async.await_count == 1
         assert result["exit_reason"] == "budget_exceeded"
         assert result["last_message"].tool_call_result is not None
+
+    @pytest.mark.asyncio
+    async def test_after_tool_stop_wins_over_an_exit_condition_in_the_same_step(self):
+        agent = _agent(
+            MockChatGenerator(),
+            tools=[final_answer],
+            exit_conditions=["final_answer"],
+            hooks={"after_tool": [stop_for_budget]},
+        )
+        agent.chat_generator.run_async = AsyncMock(
+            return_value={
+                "replies": [ChatMessage.from_assistant(tool_calls=[ToolCall("final_answer", {"answer": "a"})])]
+            }
+        )
+        result = await agent.run_async(messages=[ChatMessage.from_user("q")])
+        assert result["exit_reason"] == "budget_exceeded"
 
     @pytest.mark.asyncio
     async def test_after_tool_hook_rewrites_results(self):
