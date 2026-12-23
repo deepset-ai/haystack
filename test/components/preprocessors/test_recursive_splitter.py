@@ -216,6 +216,13 @@ def test_page_number_starts_from_input_document_page():
 
     assert [chunk.meta["page_number"] for chunk in chunks] == [1, 2, 3]
 
+    # page_number already counts the breaks the content opens with, so they must not count twice.
+    leading = Document(content="\falpha beta\f", meta={"page_number": 2})
+    chunks = RecursiveDocumentSplitter(split_length=20, split_overlap=0, separators=[" "]).run(documents=[leading])[
+        "documents"
+    ]
+    assert [chunk.meta["page_number"] for chunk in chunks] == [2]
+
 
 def test_run_split_by_word_count_page_breaks_split_unit_char():
     splitter = RecursiveDocumentSplitter(split_length=19, split_overlap=0, separators=[" "], split_unit="char")

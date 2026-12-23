@@ -575,7 +575,10 @@ class RecursiveDocumentSplitter:
             # The page the chunk's first non-page-break character is on: breaks before the chunk, plus the
             # ones it opens with.
             new_doc.meta["page_number"] = (
-                1 + page_breaks_before + _leading_page_breaks(chunk) + _starting_page_offset(doc.meta.get("page_number"))
+                1
+                + page_breaks_before
+                + _leading_page_breaks(chunk)
+                + _starting_page_offset(doc.meta.get("page_number"), content)
             )
 
             new_docs.append(new_doc)

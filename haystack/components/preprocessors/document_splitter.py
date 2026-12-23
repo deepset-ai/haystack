@@ -264,7 +264,11 @@ class DocumentSplitter:
         metadata = deepcopy(doc.meta)
         metadata["source_id"] = doc.id
         split_docs += self._create_docs_from_splits(
-            text_splits=text_splits, splits_pages=splits_pages, splits_start_idxs=splits_start_idxs, meta=metadata
+            text_splits=text_splits,
+            splits_pages=splits_pages,
+            splits_start_idxs=splits_start_idxs,
+            meta=metadata,
+            source_content=doc.content or "",
         )
 
         return split_docs
@@ -320,7 +324,11 @@ class DocumentSplitter:
         metadata = deepcopy(doc.meta)
         metadata["source_id"] = doc.id
         return self._create_docs_from_splits(
-            text_splits=text_splits, splits_pages=splits_pages, splits_start_idxs=splits_start_idxs, meta=metadata
+            text_splits=text_splits,
+            splits_pages=splits_pages,
+            splits_start_idxs=splits_start_idxs,
+            meta=metadata,
+            source_content=doc.content or "",
         )
 
     def _split_by_character(self, doc: Document) -> list[Document]:
@@ -347,7 +355,11 @@ class DocumentSplitter:
         metadata = deepcopy(doc.meta)
         metadata["source_id"] = doc.id
         return self._create_docs_from_splits(
-            text_splits=text_splits, splits_pages=splits_pages, splits_start_idxs=splits_start_idxs, meta=metadata
+            text_splits=text_splits,
+            splits_pages=splits_pages,
+            splits_start_idxs=splits_start_idxs,
+            meta=metadata,
+            source_content=doc.content or "",
         )
 
     def _split_by_function(self, doc: Document) -> list[Document]:
@@ -392,7 +404,11 @@ class DocumentSplitter:
         metadata = deepcopy(doc.meta)
         metadata["source_id"] = doc.id
         return self._create_docs_from_splits(
-            text_splits=text_splits, splits_pages=splits_pages, splits_start_idxs=splits_start_idxs, meta=metadata
+            text_splits=text_splits,
+            splits_pages=splits_pages,
+            splits_start_idxs=splits_start_idxs,
+            meta=metadata,
+            source_content=doc.content or "",
         )
 
     def _concatenate_units(
@@ -459,7 +475,12 @@ class DocumentSplitter:
         return text_splits, splits_pages, splits_start_idxs
 
     def _create_docs_from_splits(
-        self, text_splits: list[str], splits_pages: list[int], splits_start_idxs: list[int], meta: dict[str, Any]
+        self,
+        text_splits: list[str],
+        splits_pages: list[int],
+        splits_start_idxs: list[int],
+        meta: dict[str, Any],
+        source_content: str = "",
     ) -> list[Document]:
         """
         Creates Document objects from splits enriching them with page number and the metadata of the original document.
@@ -469,7 +490,9 @@ class DocumentSplitter:
         for i, (txt, split_idx) in enumerate(zip(text_splits, splits_start_idxs, strict=True)):
             copied_meta = deepcopy(meta)
             copied_meta["page_number"] = (
-                splits_pages[i] + _leading_page_breaks(txt) + _starting_page_offset(meta.get("page_number"))
+                splits_pages[i]
+                + _leading_page_breaks(txt)
+                + _starting_page_offset(meta.get("page_number"), source_content)
             )
             copied_meta["split_id"] = i
             copied_meta["split_idx_start"] = split_idx

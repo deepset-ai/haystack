@@ -38,16 +38,17 @@ def _leading_page_breaks(text: str, page_break_character: str = "\f") -> int:
     return offset // len(page_break_character)
 
 
-def _starting_page_offset(page_number: object) -> int:
+def _starting_page_offset(page_number: object, content: str = "") -> int:
     """
     Return how far chunk page numbers shift when the input document starts past page 1.
 
     Splitters count page breaks from the start of the input document, which gives page 1 for its
     first chunk. When the input already carries a `page_number` (for example a page produced by an
-    earlier splitter), that is the page its content starts on, so chunk pages are offset by
-    `page_number - 1` instead of restarting at 1. Anything that is not a positive integer page
-    number leaves the counting unchanged.
+    earlier splitter), that is the page its first non-page-break character lies on, so it already
+    counts any page breaks the content opens with. Chunk pages are therefore offset by
+    `page_number - 1` minus those leading breaks, which the splitter counts again itself.
+    Anything that is not a positive integer page number leaves the counting unchanged.
     """
     if isinstance(page_number, bool) or not isinstance(page_number, int) or page_number < 1:
         return 0
-    return page_number - 1
+    return page_number - 1 - _leading_page_breaks(content)

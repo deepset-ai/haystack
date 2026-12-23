@@ -546,7 +546,7 @@ class EmbeddingBasedDocumentSplitter:
         # Track page number and character offset across splits.
         # Chunks are contiguous substrings of the original text (all joins are pure string concatenation),
         # so the character offset is simply accumulated by adding the length of each chunk.
-        current_page = 1 + _starting_page_offset(original_doc.meta.get("page_number"))
+        current_page = 1 + _starting_page_offset(original_doc.meta.get("page_number"), original_doc.content or "")
         current_char_pos = 0
 
         for i, split_text in enumerate(splits):

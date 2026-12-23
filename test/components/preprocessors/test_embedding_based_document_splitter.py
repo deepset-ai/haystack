@@ -30,6 +30,11 @@ class TestEmbeddingBasedDocumentSplitter:
 
         assert [doc.meta["page_number"] for doc in documents] == [3, 4]
 
+        # page_number already counts the breaks the content opens with, so they must not count twice.
+        leading = Document(content="\falpha beta\f", meta={"page_number": 2})
+        documents = EmbeddingBasedDocumentSplitter._create_documents_from_splits(["\falpha beta\f"], leading)
+        assert [doc.meta["page_number"] for doc in documents] == [2]
+
     @pytest.mark.asyncio
     @pytest.mark.parametrize("failing_first", [True, False])
     async def test_run_async_drains_sibling_embedding_after_failure(self, failing_first: bool) -> None:
