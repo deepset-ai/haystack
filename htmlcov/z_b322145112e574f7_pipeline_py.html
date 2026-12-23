@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
-    <title>Coverage for haystack/core/pipeline/pipeline.py: 98%</title>
+    <title>Coverage for haystack/core/pipeline/pipeline.py: 97%</title>
     <link rel="icon" sizes="32x32" href="favicon_32_cb_c827f16f.png">
     <link rel="stylesheet" href="style_cb_4667309f.css" type="text/css">
     <script src="coverage_html_cb_54cfdca1.js" defer></script>
@@ -12,7 +12,7 @@
     <div class="content">
         <h1>
             <span class="text">Coverage for </span><b>haystack<span class="sep">/</span>core<span class="sep">/</span>pipeline<span class="sep">/</span>pipeline.py</b>:
-            <span class="pc_cov">98%</span>
+            <span class="pc_cov">97%</span>
         </h1>
         <aside id="help_panel_wrapper">
             <input id="help_panel_state" type="checkbox">
@@ -55,8 +55,8 @@
         </aside>
         <h2>
             <span class="text">333 statements &nbsp;</span>
-            <button type="button" class="run button_toggle_run" value="run" data-shortcut="r" title="Toggle lines run">325<span class="text"> run</span></button>
-            <button type="button" class="mis show_mis button_toggle_mis" value="mis" data-shortcut="m" title="Toggle lines missing">8<span class="text"> missing</span></button>
+            <button type="button" class="run button_toggle_run" value="run" data-shortcut="r" title="Toggle lines run">323<span class="text"> run</span></button>
+            <button type="button" class="mis show_mis button_toggle_mis" value="mis" data-shortcut="m" title="Toggle lines missing">10<span class="text"> missing</span></button>
             <button type="button" class="exc show_exc button_toggle_exc" value="exc" data-shortcut="x" title="Toggle lines excluded">0<span class="text"> excluded</span></button>
         </h2>
         <p class="text">
@@ -65,7 +65,7 @@
             <a id="nextFileLink" class="nav" href="z_b322145112e574f7_utils_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.18.0">coverage.py v7.18.0</a>,
-            created at 2026-12-23 11:26 +0000
+            created at 2026-12-23 16:59 +0000
         </p>
         <aside class="hidden">
             <button type="button" class="button_next_chunk" data-shortcut="j"></button>
@@ -1063,11 +1063,11 @@
     <p class="pln"><span class="n"><a id="t981" href="#t981">981</a></span><span class="t">                    <span class="com"># If we can&#x27;t make progress with the queue but tasks are running, we wait for one to finish and</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t982" href="#t982">982</a></span><span class="t">                    <span class="com"># retry to potentially unblock the priority queue.</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t983" href="#t983">983</a></span><span class="t">                    <span class="key">if</span> <span class="op">(</span><span class="nam">candidate</span> <span class="key">is</span> <span class="key">None</span> <span class="key">or</span> <span class="nam">candidate</span><span class="op">[</span><span class="num">0</span><span class="op">]</span> <span class="op">==</span> <span class="nam">ComponentPriority</span><span class="op">.</span><span class="nam">BLOCKED</span><span class="op">)</span> <span class="key">and</span> <span class="nam">running_tasks</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run"><span class="n"><a id="t984" href="#t984">984</a></span><span class="t">                        <span class="key">async</span> <span class="key">for</span> <span class="nam">partial_outputs</span> <span class="key">in</span> <span class="nam">self</span><span class="op">.</span><span class="nam">_wait_for_tasks</span><span class="op">(</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run run2"><span class="n"><a id="t985" href="#t985">985</a></span><span class="t">                            <span class="nam">running_tasks</span><span class="op">,</span> <span class="nam">scheduled_components</span><span class="op">,</span> <span class="nam">return_when</span><span class="op">=</span><span class="nam">asyncio</span><span class="op">.</span><span class="nam">FIRST_COMPLETED</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run run2"><span class="n"><a id="t986" href="#t986">986</a></span><span class="t">                        <span class="op">)</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
+    <p class="mis show_mis"><span class="n"><a id="t984" href="#t984">984</a></span><span class="t">                        <span class="key">async</span> <span class="key">for</span> <span class="nam">partial_outputs</span> <span class="key">in</span> <span class="nam">self</span><span class="op">.</span><span class="nam">_wait_for_tasks</span><span class="op">(</span>&nbsp;</span><span class="r"></span></p>
+    <p class="mis mis2 show_mis"><span class="n"><a id="t985" href="#t985">985</a></span><span class="t">                            <span class="nam">running_tasks</span><span class="op">,</span> <span class="nam">scheduled_components</span><span class="op">,</span> <span class="nam">return_when</span><span class="op">=</span><span class="nam">asyncio</span><span class="op">.</span><span class="nam">FIRST_COMPLETED</span>&nbsp;</span><span class="r"></span></p>
+    <p class="mis mis2 show_mis"><span class="n"><a id="t986" href="#t986">986</a></span><span class="t">                        <span class="op">)</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
     <p class="mis show_mis"><span class="n"><a id="t987" href="#t987">987</a></span><span class="t">                            <span class="key">yield</span> <span class="nam">partial_outputs</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run"><span class="n"><a id="t988" href="#t988">988</a></span><span class="t">                        <span class="key">continue</span>&nbsp;</span><span class="r"></span></p>
+    <p class="mis show_mis"><span class="n"><a id="t988" href="#t988">988</a></span><span class="t">                        <span class="key">continue</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t989" href="#t989">989</a></span><span class="t">&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t990" href="#t990">990</a></span><span class="t">                    <span class="com"># If there are no runnable components left and nothing is running, we can exit the loop.</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t991" href="#t991">991</a></span><span class="t">                    <span class="key">if</span> <span class="nam">candidate</span> <span class="key">is</span> <span class="key">None</span> <span class="key">and</span> <span class="key">not</span> <span class="nam">running_tasks</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
@@ -1454,7 +1454,7 @@
             <a class="nav" href="z_b322145112e574f7_utils_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.18.0">coverage.py v7.18.0</a>,
-            created at 2026-12-23 11:26 +0000
+            created at 2026-12-23 16:59 +0000
         </p>
     </div>
 </footer>
