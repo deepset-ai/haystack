@@ -1,6 +1,8 @@
 ---
 fixes:
   - |
-    ``Pipeline.close()`` and ``Pipeline.close_async()`` now close the remaining
-    components if one component's close method raises. Previously the first
-    error aborted the loop and left later components open.
+    ``Pipeline.close()`` and ``Pipeline.close_async()`` now attempt to close
+    the remaining components after a close error. Previously the first
+    error left later components open. The pipeline re-raises the original
+    exception for a single failure or an ``ExceptionGroup`` for multiple
+    failures. A note on each exception identifies the component.
