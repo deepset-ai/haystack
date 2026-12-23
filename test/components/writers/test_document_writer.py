@@ -120,15 +120,56 @@ class TestDocumentWriter:
         assert writer.run(documents=documents)["documents_written"] == 1
         assert writer.run(documents=documents)["documents_written"] == 0
 
+    def test_from_dict_with_lowercase_policy(self):
+        # Pipeline YAML carries the lowercase enum value; from_dict must coerce it
+        # through __init__ instead of looking up enum member names, and must not
+        # mutate the caller's data.
+        data = {
+            "type": "haystack.components.writers.document_writer.DocumentWriter",
+            "init_parameters": {
+                "document_store": {
+                    "type": "haystack.document_stores.in_memory.document_store.InMemoryDocumentStore",
+                    "init_parameters": {},
+                },
+                "policy": "skip",
+            },
+        }
+        component = DocumentWriter.from_dict(data)
+        assert component.policy == DuplicatePolicy.SKIP
+        assert data["init_parameters"]["policy"] == "skip"
+
+        data["init_parameters"]["policy"] = "bogus"
+        with pytest.raises(ValueError, match="Invalid duplicate policy"):
+            DocumentWriter.from_dict(data)
+
     def test_run_string_policy_override_is_coerced(self, in_memory_doc_store):
         writer = DocumentWriter(in_memory_doc_store)
         documents = [Document(content="This is the text of a document.")]
         assert writer.run(documents=documents)["documents_written"] == 1
         assert writer.run(documents=documents, policy="skip")["documents_written"] == 0
 
+    @pytest.mark.asyncio
+    async def test_run_async_string_policy_override_is_coerced(self, in_memory_doc_store):
+        writer = DocumentWriter(in_memory_doc_store)
+        documents = [Document(content="This is the text of a document.")]
+        assert (await writer.run_async(documents=documents))["documents_written"] == 1
+        assert (await writer.run_async(documents=documents, policy="skip"))["documents_written"] == 0
+
     def test_invalid_policy_raises(self, in_memory_doc_store):
         with pytest.raises(ValueError, match="Invalid duplicate policy"):
             DocumentWriter(in_memory_doc_store, policy="bogus")
+        data = {
+            "type": "haystack.components.writers.document_writer.DocumentWriter",
+            "init_parameters": {
+                "document_store": {
+                    "type": "haystack.document_stores.in_memory.document_store.InMemoryDocumentStore",
+                    "init_parameters": {},
+                },
+                "policy": 42,
+            },
+        }
+        with pytest.raises(TypeError, match="Invalid duplicate policy"):
+            DocumentWriter.from_dict(data)
         writer = DocumentWriter(in_memory_doc_store)
         with pytest.raises(ValueError, match="Invalid duplicate policy"):
             writer.run(documents=[Document(content="text")], policy="bogus")
