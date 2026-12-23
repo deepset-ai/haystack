@@ -74,10 +74,13 @@ pipe.connect("prompt_builder.prompt", "llm.messages")
 
 
 async def main():
-    handle = pipe.stream(data={"prompt_builder": {"topic": "Italy"}})
-    async for chunk in handle:
-        print(chunk.content, end="", flush=True)
-    return handle.result
+    try:
+        handle = pipe.stream(data={"prompt_builder": {"topic": "Italy"}})
+        async for chunk in handle:
+            print(chunk.content, end="", flush=True)
+        return handle.result
+    finally:
+        await pipe.close_async()
 
 
 result = asyncio.run(main())
@@ -86,6 +89,10 @@ result = asyncio.run(main())
 By default, chunks from every streaming-capable component are forwarded; pass `streaming_components` with a list of component names to stream only specific components. If the consumer abandons iteration, the underlying pipeline run is cancelled automatically; pass `cancel_on_abandon=False` to let it run to completion instead.
 
 If a `streaming_callback` is set on a component (at init or at runtime through `data`), it is still invoked for each chunk in addition to the chunks being pushed to the handle. When streaming, components accept a sync `streaming_callback` in `run_async` too — see the [Choosing the Right Generator guide](../pipeline-components/generators/guides-to-generators/choosing-the-right-generator.mdx#sync-and-async-callbacks) for details.
+
+#### Closing Async Clients
+
+Some components keep connections bound to the event loop that opened them. Use the same loop for warm-up, all async runs, and shutdown. As shown above, await `pipe.close_async()` in a `finally` block after the last run. Calling `asyncio.run()` separately for shutdown can raise `RuntimeError: Event loop is closed` because the first call has already closed the original loop.
 
 #### Error Handling and Task Cancellation
 
