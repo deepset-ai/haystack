@@ -1,8 +1,8 @@
 # Concept mapping: LangChain and LangGraph to Haystack
 
 Written for agents built with `create_agent` or `create_react_agent`. Graphs and old LangChain use it too:
-`graphs.md` and `legacy-langchain.md` say which parts. Checked against Haystack 3.6, LangChain 1.5 and LangGraph
-1.3. APIs change, so look up each one in the installed version before you use it.
+`graphs.md` and `legacy-langchain.md` say which parts. APIs change, so look up each one in the installed version
+before you use it.
 
 Each part says two things: what the old code does, which you write into the spec, and how to build it in Haystack.
 
@@ -18,9 +18,10 @@ uses that feature.
 - Human approval
 - Limits: from `recursion_limit` to `max_agent_steps`
 - Tool call limits
-- Scripted runs that are safe (always): stand-ins for tools, dummy keys, modules that work at import
-- Trying the agent without a model (always): `MockChatGenerator`, for step 5
-- Trying the old agent without a model (always): a scripted LangChain model, for steps 1 and 5
+- Scripted runs that are safe (always): stand-ins for tools, dummy keys, `.env` files, modules that work at
+  import
+- Trying the agent without a model (always): `MockChatGenerator`, for step 6
+- Trying the old agent without a model (always): the scripted model of this skill, for steps 1 and 3
 - MCP
 - Sub-agents
 - Not covered
@@ -55,7 +56,7 @@ uses that feature.
 # before
 from langchain.agents import create_agent
 
-agent = create_agent(model="openai:gpt-5.4-mini", tools=[get_weather], system_prompt=SYSTEM_PROMPT)
+agent = create_agent(model=f"openai:{MODEL_NAME}", tools=[get_weather], system_prompt=SYSTEM_PROMPT)
 result = agent.invoke({"messages": [{"role": "user", "content": question}]})
 answer = result["messages"][-1].text
 ```
@@ -67,7 +68,7 @@ from haystack.components.generators.chat import OpenAIChatGenerator
 from haystack.dataclasses import ChatMessage
 
 agent = Agent(
-    chat_generator=OpenAIChatGenerator(model="gpt-5.4-mini"), tools=[get_weather], system_prompt=SYSTEM_PROMPT
+    chat_generator=OpenAIChatGenerator(model=MODEL_NAME), tools=[get_weather], system_prompt=SYSTEM_PROMPT
 )
 result = agent.run(messages=[ChatMessage.from_user(question)])
 answer = result["last_message"].text or ""
@@ -111,7 +112,7 @@ To build it: put `@tool` on the function and change nothing else.
   the tool reaches the model:
   - With `create_agent`, or with `@tool` on the function, it sends the whole docstring. Haystack's description then
     only differs in spaces and newlines: at the end, and with some versions in the indentation of the later lines.
-    Compare the two in step 5, leave these differences and name them in the report. Don't add `description=...`
+    Compare the two in step 6, leave these differences and name them in the report. Don't add `description=...`
     or `Annotated[...]` to such a tool: the model would then read less than today.
   - With plain functions in `model.bind_tools([...])`, it sends only the first paragraph of the docstring, and each
     line under `Args:` as the description of that argument. Haystack sends the whole docstring, and the arguments
@@ -160,7 +161,7 @@ from haystack.hooks.structured_output import StructuredOutputHook
 
 agent = Agent(
     chat_generator=OpenAIChatGenerator(
-        model="gpt-5.4-mini", generation_kwargs={"response_format": ExpenseDecision}, tools_strict=True
+        model=MODEL_NAME, generation_kwargs={"response_format": ExpenseDecision}, tools_strict=True
     ),
     tools=tools,
     state_schema={"structured_output": {"type": dict}},
@@ -182,7 +183,7 @@ decision = ExpenseDecision(**data)
 - `tools_strict=True` changes how the tools go to the model. Every argument is sent as required, also one with a
   default, and no other argument is allowed. `tool_spec` doesn't show this form. LangChain sends the tools in the
   same form when the agent has a `response_format`, measured with `create_agent` and `ChatOpenAI`, and
-  `model.bound` doesn't show it either. So the two sides still match. But the model now sends a value for every
+  a scripted run doesn't show it either. So the two sides still match. But the model now sends a value for every
   argument, a default of the function is never used, and a missing or an extra argument doesn't come up.
 - LangChain returns an instance of the model in `result["structured_response"]`. Haystack returns a `dict` in
   `result["structured_output"]`. Build the instance yourself if the callers expect one.
@@ -284,11 +285,28 @@ What to write into the spec: the number of model calls that the old limit allows
   graph steps.
 - After `Command(resume=...)` the count starts again, so each part of a run has its own limit. In Haystack an
   approval doesn't split the run. Ask the user in the spec which limit the whole run should get.
-- If the old code sets no limit, `create_agent` allows 9,999 graph steps, which is about 5,000 model calls. Write
-  that into the spec as `[inferred]`, and add an open question which limit the new agent should get. The default
-  is to leave `max_agent_steps` unset, which is 100.
-- The exact number can be off by one at the edges. If it matters, or if you can't work it out, measure it: run the
-  old agent with a scripted fake model that always calls a tool, and count the model calls until it stops.
+- If the old code sets no limit, the limit comes from the installed packages, and it is not the same in every
+  version. Don't take it from this file: find it in the environment of the old code.
+
+  | Installed | `create_agent` | A graph that sets no limit |
+  |---|---|---|
+  | LangChain 1.0.3 with LangGraph 1.0.2 | sets none, so the limit of the graph holds | 25 graph steps |
+  | LangChain 1.5.3 with LangGraph 1.3.0, LangChain 1.6.0 with LangGraph 1.3.3 | sets 9,999 graph steps | 10,007 graph steps |
+
+  `grep -n recursion_limit <site-packages>/langchain/agents/factory.py` shows what `create_agent` sets, and
+  `grep -rn LANGGRAPH_DEFAULT_RECURSION_LIMIT <site-packages>/langgraph` shows the limit of a graph, next to the
+  environment variable that changes it. For an agent, one scripted run shows the limit that holds: a tool
+  function with a parameter `config: RunnableConfig` gets it as `config["recursion_limit"]`.
+- A limit of 25 graph steps stops an agent of `create_agent` at its 13th model call, whose tool calls no longer
+  run. That is a limit like one that the code sets: write the number of model calls into the spec as `[inferred]`.
+  A limit in the thousands is no limit in practice: 9,999 graph steps are about 5,000 model calls. Write that into
+  the spec as `[inferred]`, and add an open question which limit the new agent should get. The default is to leave
+  `max_agent_steps` unset, which is 100.
+- Measure the number of model calls, don't only work it out: it can be off by one at the edges, and a middleware
+  changes it. Run the old agent with the scripted model and a scenario that always calls a tool, see "Trying the
+  old agent without a model", and count the model calls until it stops. The scenario for the limit in step 3 is
+  that run, and the comparison of step 6 then shows whether the new agent stops after the same number. Only a
+  limit in the thousands is read and not measured.
 - A text that names the old limit, such as an error message with the number of graph steps in it, no longer fits
   when the limit is a number of model calls. Add an open question about the new text.
 - These bullets are for `recursion_limit`. For `ModelCallLimitMiddleware`, read in the installed package what it
@@ -350,15 +368,29 @@ sub-agent with a model of its own, and the code that a module runs when it is im
 run, of the old code and of the new code:
 
 1. **Set the keys of the providers to dummy values** in the environment of the run, for example
-   `OPENAI_API_KEY=dummy`. A call that slips through then fails and costs nothing. A `.env` loader such as
-   `load_dotenv()` does not replace a variable that is already set.
-2. **Give every tool that writes, sends or costs money a stand-in.** That is a tool that changes data, sends a
+   `OPENAI_API_KEY=dummy`. A call that slips through then fails and costs nothing.
+2. **Keep `.env` files out of the run.** `load_dotenv()` does not replace a variable that is already set, but it
+   adds every other one of the file: the key of a second provider or of a search service, or the variables that
+   turn on tracing, such as `LANGSMITH_TRACING` with its key. A tool then reaches its service with a real key,
+   and the run is sent to the tracing service. Called without a path, `load_dotenv()` looks for a `.env` file in
+   the folder of the code and in every folder above it, so it also finds one outside the repository.
+   - Set `PYTHON_DOTENV_DISABLED=1` in the environment of the run, before the first import of the project.
+     python-dotenv then loads nothing. Checked with version 1.2.4.
+   - An older python-dotenv doesn't know the variable. If
+     `grep -c PYTHON_DOTENV_DISABLED <site-packages>/dotenv/main.py` prints 0, also put
+     `import dotenv; dotenv.load_dotenv = lambda *args, **kwargs: False` before that import.
+   - Code that reads a `.env` file in another way, such as a settings class with `env_file=".env"`, still reads
+     it. Give the variables that it reads dummy values in the environment: they come before the file.
+3. **Give every tool that writes, sends or costs money a stand-in.** That is a tool that changes data, sends a
    message, calls a paid service or reaches a system of the user. Take them from the inventory of step 1. A tool
    that only reads data inside the project can run as it is. If you can't tell, use a stand-in.
-3. **Script every other model too:** the ChatGenerator of a hook, of a sub-agent and of a tool that calls a model,
+4. **Script every other model too:** the ChatGenerator of a hook, of a sub-agent and of a tool that calls a model,
    and every embedder, see "Trying the search without an embedding model" in `document-search.md`.
-4. **Look at what a module does at import** before you import it. If it builds an index, calls a model or
+5. **Look at what a module does at import** before you import it. If it builds an index, calls a model or
    connects to a service there, replace what it calls before the import, as below.
+
+For the runs of the behavior check, `recorder.stand_in(tool)` makes the stand-in on both sides, see
+`behavior-check.md`. For a test that stays in the project, make it by hand:
 
 ```python
 import dataclasses
@@ -389,9 +421,12 @@ with patch("langchain_openai.OpenAIEmbeddings", FakeEmbeddings):
 ```
 
 - The model reads the same about a stand-in as about the real tool: its name, its description and its parameters
-  stay. Check that once with `tool_spec`, and on the old side with `model.bound`.
+  stay. The records of the two sides show it: `compare_runs.py` compares what the model gets for every tool.
 - A tool can have a second function for async runs: `async_function` in Haystack, `coroutine` in LangChain. An
   async run takes that one. So set it to `None`, as above, or `run_async` and `ainvoke` still run the real tool.
+- For a `ComponentTool`, make a plain `Tool` with its `name`, `description` and `parameters` and the stand-in as
+  its function. `dataclasses.replace` doesn't take a `ComponentTool`, and a copy of it with another function still
+  warms up the real component before a call.
 - `got` has the arguments of every call. Use it to check what the tool would have got, for example after an
   approval that edits them.
 - Give the stand-in the same result on both sides, so that the messages of the old and the new run can be
@@ -426,76 +461,62 @@ tool_results = [message.tool_call_result.result for message in result["messages"
   its first reply when it is used up.
 - `get_weather.tool_spec` is what the model gets for a tool: its name, description and parameters.
 - `MockChatGenerator(response_fn=reply)` calls `reply(messages)` for every model call and answers with what it
-  returns, a text or a `ChatMessage`. Use it to keep the messages of every call, and compare them with the
-  messages that the old code sends.
+  returns, a text or a `ChatMessage`. Use it when a reply depends on the messages.
+- For the comparison with the old code, `scripts/record_haystack.py` gives such a generator. It keeps the messages
+  and the tools of every call, see `behavior-check.md`.
 
 ## Trying the old agent without a model
 
-Use this in step 1 to see what the old agent does in a case that the code doesn't show, and in step 5 to compare
-the old and the new code. LangChain's own fake models can't be used with tools, so write a small one:
+Use this in step 1 to see what the old agent does in a case that the code doesn't show, and in step 3 to record the
+old code for the comparison, see `behavior-check.md`. LangChain's own fake models can't be used with tools, so this
+skill brings one, in `scripts/record_langchain.py`:
 
 ```python
-from typing import Any
+import sys
 
-from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import AIMessage, BaseMessage
-from langchain_core.outputs import ChatGeneration, ChatResult
-from langchain_core.utils.function_calling import convert_to_openai_tool
+sys.path.insert(0, "<skill directory>/scripts")
+from langchain.agents import create_agent
+from record_langchain import LangChainRecorder
 
+recorder = LangChainRecorder("scripted")
+agent = create_agent(recorder.model(), tools=[recorder.watch(get_weather)], system_prompt=SYSTEM_PROMPT)
 
-class ScriptedModel(BaseChatModel):
-    """Answers with the given replies in order, and repeats the last one. Keeps the tools and messages it gets."""
-
-    replies: list[AIMessage]
-    calls: int = 0
-    seen: list[list[BaseMessage]] = []
-    bound: list[dict[str, Any]] = []
-
-    @property
-    def _llm_type(self) -> str:
-        return "scripted"
-
-    def bind_tools(self, tools: Any, **kwargs: Any) -> "ScriptedModel":
-        self.bound = [convert_to_openai_tool(tool) for tool in tools]
-        return self
-
-    def _generate(
-        self, messages: list[BaseMessage], stop: Any = None, run_manager: Any = None, **kwargs: Any
-    ) -> ChatResult:
-        self.seen.append(list(messages))
-        reply = self.replies[min(self.calls, len(self.replies) - 1)]
-        self.calls += 1
-        return ChatResult(generations=[ChatGeneration(message=reply)])
-
-
-def tool_call(name: str, args: dict[str, Any], call_id: str) -> AIMessage:
-    return AIMessage(content="", tool_calls=[{"name": name, "args": args, "id": call_id}])
-
-
-model = ScriptedModel(replies=[tool_call("get_weather", {"city": "Berlin"}, "call_1"), AIMessage(content="Cloudy.")])
+call = {"name": "get_weather", "arguments": {"city": "Berlin"}}
+scenario = {
+    "name": "limit",
+    "input": "What is the weather in Berlin?",
+    "replies": [{"tool_calls": [call]}] * 30,
+}
+with recorder.run(scenario) as run:
+    result = agent.invoke({"messages": [("user", scenario["input"])]}, config={"recursion_limit": 10})
+    recorder.finish(result["messages"][-1])
+print(len(run.model_calls), run.to_dict()["exit"], run.to_dict()["exit_detail"])
 ```
 
-- Build the old agent again with this model and the same other arguments, in a throwaway script. Before the user
-  has approved the spec, write the script to the temporary folder of the system, not into the repository. Start it
-  from the root of the repository with `python -B`, so that Python leaves no `__pycache__` folder there, and
-  delete it after the run. A script in another folder doesn't find the modules of the project: put
-  `import sys; sys.path.insert(0, ".")` at its top.
+- Build the old agent again with `recorder.model()` and the same other arguments, in a throwaway script. Before the
+  user has approved the spec, write the script to the temporary folder of the system, not into the repository.
+  Start it from the root of the repository with `python -B`, so that Python leaves no `__pycache__` folder there.
+  Keep it in that folder for step 3, which needs nearly the same script, or delete it after the run. A script in
+  another folder doesn't find the modules of the project: put `import sys; sys.path.insert(0, ".")` at its top.
 - If the old module builds its agent when it is imported, that agent already holds the real model. Import the
   module, build the agent again with the scripted model and the same other arguments, and put it in the place of
-  the old one, for example `module.agent = create_agent(model=scripted, ...)`. For a graph whose nodes read a
-  model from the module, replace that model: `module.model_with_tools = ScriptedModel(...)`. Leave the old files
-  as they are.
-- `model.bound` has what the model gets for every tool: its name, its description and its parameters. It is filled
-  when the agent binds its tools, which can be as late as the first model call, so run the agent once first. Take
-  the old side of the comparison in step 5 from there, and the new side from `tool_spec`. Don't convert the tool
-  functions yourself: `create_agent` wraps a plain function before it binds it, and the model then reads another
-  description than for the bare function. If the old code binds its tools at import, `bound` stays empty: call
-  `model.bind_tools(...)` yourself with the list that the code passes.
-- For a node that calls `model.with_structured_output(...)`, the scripted model doesn't help. Put a stand-in with an
-  `invoke` method that returns the object in the place of that model.
-- Give every scripted tool call its own `id`. With the same `id` twice the run fails with a `KeyError`.
-- `model.calls` is the number of model calls, and `model.seen` has the messages of each one. To measure a limit,
-  script more tool calls than the limit allows.
+  the old one, for example `module.agent = create_agent(model=recorder.model(), ...)`. For a graph whose nodes
+  read a model from the module, replace that model with one that has the same tools bound:
+  `module.model_with_tools = recorder.model().bind_tools(module.tools)`. Leave the old files as they are.
+- A scenario is a dict with the keys of the scenario file, see `behavior-check.md`. The replies are handed out in
+  order and never twice: when the code asks for one more, the run stops with a `ScriptUsedUpError`. To measure a
+  limit, script more tool calls than the limit allows.
+- `run.model_calls` has every model call: its `messages`, its `tools` as the model got them, and its `reply`.
+  `len(run.model_calls)` is the number of model calls. Take what the old side sends from there. Don't convert the
+  tool functions yourself: `create_agent` wraps a plain function before it binds it, and the model then reads
+  another description than for the bare function.
+- An exception inside the `with` block ends the run and is not passed on. Read how the run ended from
+  `run.to_dict()`: `exit` is `finished`, `limit` or `error`, and `exit_detail` has the exception.
+- For a node that calls `model.with_structured_output(Route)`, make the recorder with
+  `structured_output_tools=["Route"]` and script the answer of that call as `{"structured": {...}}`. This works
+  from LangChain 0.3 on. With an older version the scripted model doesn't help: put a stand-in with an `invoke`
+  method that returns the object in the place of that model.
+- An old agent reads a tool call in another form, see the table under "The old side" in `behavior-check.md`.
 - The scripted model stands in for the model class. So it doesn't show what the class itself does with a reply of
   the provider, for example with tool arguments that are not valid JSON. For such a case, use the tables in this
   file and in `legacy-langchain.md`, or read the installed package.

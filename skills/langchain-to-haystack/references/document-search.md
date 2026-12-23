@@ -1,8 +1,8 @@
 # Searching documents: loaders, splitters, embeddings, vector stores and retrievers
 
 Use this when the old code searches documents: a retriever, a vector store, embeddings, a text splitter or a
-document loader. Checked against Haystack 3.6 and LangChain 0.3, with `FAISS`, `OpenAIEmbeddings` and
-`BM25Retriever`. Everything that this file names is in Haystack 3.4 and later.
+document loader. Measured with `FAISS`, `OpenAIEmbeddings` and `BM25Retriever`. Everything that this file names is
+in Haystack 3.4 and later.
 
 ## Contents
 
@@ -272,7 +272,7 @@ text_embedder = MockTextEmbedder(embedding_fn=fake_vector)
 
 - Build the new pipelines with functions that take the embedders as arguments, as in the example above and as for
   the ChatGenerators. A new module builds no index when it is imported.
-- In step 5, compare two things apart. First the search alone: write the passages of the old splitter into a
+- In step 6, compare two things apart. First the search alone: write the passages of the old splitter into a
   Haystack store and check that both sides return the same passages in the same order for the examples of the
   spec. Then the whole: run the new pipelines with their own splitter, and name what differs.
 - For the model of a chain around the search, see "Trying an old chain without a model" in `legacy-langchain.md`.
