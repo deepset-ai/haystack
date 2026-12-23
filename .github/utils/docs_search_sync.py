@@ -60,6 +60,8 @@ RELEASED_VERSION_DIR = re.compile(r"\d+\.\d+")
 # The files of the stable version are named after their page: agents.html. The files of other versions have their
 # version in front: 3.5__agents.html.
 VERSION_PREFIX = re.compile(r"(\d+\.\d+)__")
+# The "Edit this page" link of a page leads to its source file on GitHub.
+EDIT_LINK = re.compile(r'<a href="([^"]+)"[^>]*class="theme-edit-this-page"')
 
 
 def built_past_versions(build_dir: Path) -> list[str]:
@@ -123,6 +125,10 @@ def collect_docs_files(
                 }
                 if haystack_version or version:
                     meta["haystack_version"] = haystack_version or version
+                html = html_file.read_text()
+                if archived and (edit_link := EDIT_LINK.search(html)):
+                    # The address of the page on the docs site redirects to the stable version.
+                    meta["source_url"] = edit_link.group(1)
                 # A page is uploaded again when its content or the metadata above changes.
                 digest = hashlib.sha256(f"{json.dumps(meta, sort_keys=True)}\n{content}".encode()).hexdigest()
                 files.append(
@@ -131,7 +137,7 @@ def collect_docs_files(
                         # For file names, we want to use the parent directory name (agents.html or agents-api.html).
                         # Other versions than the stable one get their version in front: 3.5__agents.html.
                         name=f"{version}__{html_file.parent.name}.html" if version else f"{html_file.parent.name}.html",
-                        text=html_file.read_text(),
+                        text=html,
                         meta={**meta, "content_hash": digest, "synced_at": synced_at},
                     )
                 )
