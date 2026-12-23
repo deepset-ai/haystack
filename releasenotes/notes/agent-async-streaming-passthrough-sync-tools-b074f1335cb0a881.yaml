@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    ``Agent.run_async`` with ``tool_streaming_callback_passthrough=True`` now streams through an async
+    ``streaming_callback`` from synchronous tools, such as function tools and ``ComponentTool`` wrapping a component
+    without ``run_async``, instead of losing the chunks or failing the tool.
