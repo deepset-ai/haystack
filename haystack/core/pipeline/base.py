@@ -7,6 +7,7 @@ import json
 from collections import defaultdict
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager as ContextManager
+from contextlib import suppress
 from copy import copy
 from datetime import datetime
 from enum import IntEnum
@@ -1095,27 +1096,75 @@ class PipelineBase:  # noqa: PLW1641
         Release resources held by the pipeline's components by calling each component's `close` method.
 
         Only the synchronous side of each component is released here; use `close_async` to release async clients.
+        If a component raises an `Exception`, the pipeline records it and continues closing the other components.
+        When possible, it adds a note to the original exception identifying the component that failed.
+
+        :raises Exception: The component's own exception when exactly one component fails to close.
+        :raises ExceptionGroup: When more than one component fails to close; it holds every error.
         """
+        errors: list[Exception] = []
         for component_name in self.graph.nodes:
             instance = self.graph.nodes[component_name]["instance"]
             if hasattr(instance, "close"):
                 logger.info("Closing component {component_name}...", component_name=component_name)
-                instance.close()
+                try:
+                    instance.close()
+                except Exception as e:
+                    self._record_close_error(component_name, e, errors)
+        self._raise_close_errors(errors)
 
     async def close_async(self) -> None:
         """
         Release resources held by the pipeline's components, using the async close path where available.
 
         Each component is closed with `close_async` if it has one, otherwise with its sync `close`.
+        For clients bound to an event loop, use the same loop for `warm_up_async`, `run_async`, and `close_async`.
+        Await `close_async` before that loop shuts down.
+
+        If a component raises an `Exception`, the pipeline records it and continues closing the other components.
+        When possible, it adds a note to the original exception identifying the component that failed.
+        Cancellation interrupts cleanup immediately.
+
+        :raises Exception: The component's own exception when exactly one component fails to close.
+        :raises ExceptionGroup: When more than one component fails to close; it holds every error.
         """
+        errors: list[Exception] = []
         for component_name in self.graph.nodes:
             instance = self.graph.nodes[component_name]["instance"]
-            if hasattr(instance, "close_async"):
-                logger.info("Closing component {component_name}...", component_name=component_name)
-                await instance.close_async()
-            elif hasattr(instance, "close"):
-                logger.info("Closing component {component_name}...", component_name=component_name)
-                instance.close()
+            try:
+                if hasattr(instance, "close_async"):
+                    logger.info("Closing component {component_name}...", component_name=component_name)
+                    await instance.close_async()
+                elif hasattr(instance, "close"):
+                    logger.info("Closing component {component_name}...", component_name=component_name)
+                    instance.close()
+            except Exception as e:
+                self._record_close_error(component_name, e, errors)
+        self._raise_close_errors(errors)
+
+    @staticmethod
+    def _record_close_error(component_name: str, error: Exception, errors: list[Exception]) -> None:
+        """
+        Log the traceback and keep the original exception with its component name for the caller.
+        """
+        logger.exception("Failed to close component {component_name}", component_name=component_name)
+        # A custom exception that rejects notes must not interrupt cleanup or mask the original failure.
+        with suppress(Exception):
+            error.add_note(f"Failed to close pipeline component {component_name!r}.")
+        errors.append(error)
+
+    @staticmethod
+    def _raise_close_errors(errors: list[Exception]) -> None:
+        """
+        Re-raise the errors collected while closing components, if any.
+
+        :raises Exception: The single error when only one component failed to close.
+        :raises ExceptionGroup: Every error when more than one component failed to close.
+        """
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise ExceptionGroup("Failed to close one or more pipeline components", errors)
 
     @staticmethod
     def _create_component_span(
