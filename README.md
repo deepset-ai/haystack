@@ -38,7 +38,7 @@
 | haystack/components/converters/multi\_file\_converter.py                   |       50 |        0 |    100% |           |
 | haystack/components/converters/output\_adapter.py                          |       71 |        1 |     99% |       133 |
 | haystack/components/converters/pdfminer.py                                 |      105 |        0 |    100% |           |
-| haystack/components/converters/pptx.py                                     |      114 |        3 |     97% |121-122, 140 |
+| haystack/components/converters/pptx.py                                     |      160 |        4 |     98% |183-184, 202, 231 |
 | haystack/components/converters/pypdf.py                                    |      103 |        6 |     94% |192, 209-211, 268-272 |
 | haystack/components/converters/txt.py                                      |       34 |        3 |     91% |     88-92 |
 | haystack/components/converters/utils.py                                    |       37 |        0 |    100% |           |
@@ -58,7 +58,7 @@
 | haystack/components/evaluators/answer\_f1.py                               |       38 |        0 |    100% |           |
 | haystack/components/evaluators/context\_relevance.py                       |       55 |        0 |    100% |           |
 | haystack/components/evaluators/document\_map.py                            |       64 |        4 |     94% |87, 90-94, 160 |
-| haystack/components/evaluators/document\_mrr.py                            |       57 |        4 |     93% |83, 86-90, 150 |
+| haystack/components/evaluators/document\_mrr.py                            |       57 |        4 |     93% |85, 88-92, 152 |
 | haystack/components/evaluators/document\_ndcg.py                           |       75 |        0 |    100% |           |
 | haystack/components/evaluators/document\_recall.py                         |       83 |        2 |     98% |   125-129 |
 | haystack/components/evaluators/faithfulness.py                             |       62 |        0 |    100% |           |
@@ -153,7 +153,7 @@
 | haystack/core/pipeline/component\_checks.py                                |       66 |        0 |    100% |           |
 | haystack/core/pipeline/descriptions.py                                     |        6 |        0 |    100% |           |
 | haystack/core/pipeline/draw.py                                             |      193 |       15 |     92% |148, 151, 154, 156, 164, 168-175, 302, 312 |
-| haystack/core/pipeline/pipeline.py                                         |      333 |       10 |     97% |175, 182, 429, 576, 611, 984-988, 992, 1106 |
+| haystack/core/pipeline/pipeline.py                                         |      333 |        8 |     98% |175, 182, 429, 576, 611, 987, 992, 1106 |
 | haystack/core/pipeline/utils.py                                            |       74 |        1 |     99% |       215 |
 | haystack/core/serialization.py                                             |      129 |        6 |     95% |76, 100, 247, 334, 350-351 |
 | haystack/core/serialization\_security.py                                   |      147 |        0 |    100% |           |
@@ -191,7 +191,7 @@
 | haystack/hooks/budget/hooks.py                                             |      108 |        1 |     99% |       254 |
 | haystack/hooks/compaction/\_\_init\_\_.py                                  |        5 |        0 |    100% |           |
 | haystack/hooks/compaction/hooks.py                                         |      111 |        1 |     99% |       296 |
-| haystack/hooks/compaction/sliding\_window.py                               |       82 |        0 |    100% |           |
+| haystack/hooks/compaction/sliding\_window.py                               |       86 |        0 |    100% |           |
 | haystack/hooks/compaction/summarization.py                                 |      175 |       13 |     93% |92, 483-487, 491-492, 496-500 |
 | haystack/hooks/compaction/tool\_result\_offloading.py                      |       52 |        1 |     98% |       165 |
 | haystack/hooks/compaction/tool\_result\_pruning.py                         |       36 |        0 |    100% |           |
@@ -286,7 +286,7 @@
 | haystack/utils/type\_serialization.py                                      |      144 |        6 |     96% |106, 108, 260-261, 269, 285 |
 | haystack/utils/url\_validation.py                                          |        4 |        0 |    100% |           |
 | haystack/version.py                                                        |        5 |        2 |     60% |      9-10 |
-| **TOTAL**                                                                  | **19618** |  **584** | **97%** |           |
+| **TOTAL**                                                                  | **19668** |  **583** | **97%** |           |
 
 
 ## Setup coverage badge
