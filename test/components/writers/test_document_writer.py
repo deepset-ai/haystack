@@ -112,7 +112,7 @@ class TestDocumentWriter:
 
     def test_string_policy_is_coerced(self, in_memory_doc_store):
         # A string policy must not silently overwrite duplicates or crash to_dict().
-        writer = DocumentWriter(in_memory_doc_store, policy="skip")
+        writer = DocumentWriter(in_memory_doc_store, policy=" Skip\n")
         assert writer.policy == DuplicatePolicy.SKIP
         assert writer.to_dict()["init_parameters"]["policy"] == "SKIP"
         assert DocumentWriter.from_dict(writer.to_dict()).policy == DuplicatePolicy.SKIP

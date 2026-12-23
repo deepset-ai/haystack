@@ -597,7 +597,7 @@ class TestMemoryDocumentStore(
         with pytest.raises(DuplicateDocumentError):
             document_store.write_documents([Document(id="1", content="replacement")], policy="fail")
         assert document_store.filter_documents()[0].content == "original"
-        assert document_store.write_documents([Document(id="1", content="replacement")], policy="SKIP") == 0
+        assert document_store.write_documents([Document(id="1", content="replacement")], policy=" SKIP ") == 0
         assert document_store.filter_documents()[0].content == "original"
 
     def test_write_documents_invalid_policy_raises(self, document_store):

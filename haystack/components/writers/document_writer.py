@@ -42,31 +42,7 @@ class DocumentWriter:
             - `DuplicatePolicy.FAIL`: Raises an error if a Document with the same ID is already in the DocumentStore.
         """
         self.document_store = document_store
-        self.policy = self._coerce_policy(policy)
-
-    @staticmethod
-    def _coerce_policy(policy: DuplicatePolicy | str) -> DuplicatePolicy:
-        """
-        Normalize a duplicate policy given as a string to the corresponding `DuplicatePolicy`.
-
-        Without this, a string such as `"fail"` never equals any `DuplicatePolicy` member, so
-        document stores silently fall through to overwriting duplicates — the opposite of the
-        requested policy — and `to_dict()` crashes on `policy.name`.
-        """
-        if isinstance(policy, DuplicatePolicy):
-            return policy
-        if isinstance(policy, str):
-            try:
-                return DuplicatePolicy(policy.lower())
-            except ValueError:
-                raise ValueError(
-                    f"Invalid duplicate policy: {policy!r}. Valid values are: "
-                    f"{', '.join(repr(member.value) for member in DuplicatePolicy)}."
-                ) from None
-        raise TypeError(
-            f"Invalid duplicate policy: {policy!r}. Please provide a DuplicatePolicy value, "
-            f"for example DuplicatePolicy.FAIL."
-        )
+        self.policy = DuplicatePolicy.coerce(policy)
 
     def _get_telemetry_data(self) -> dict[str, Any]:
         """
@@ -116,7 +92,7 @@ class DocumentWriter:
         if policy is None:
             policy = self.policy
         else:
-            policy = self._coerce_policy(policy)
+            policy = DuplicatePolicy.coerce(policy)
 
         documents_written = self.document_store.write_documents(documents=documents, policy=policy)
         return {"documents_written": documents_written}
@@ -142,7 +118,7 @@ class DocumentWriter:
         if policy is None:
             policy = self.policy
         else:
-            policy = self._coerce_policy(policy)
+            policy = DuplicatePolicy.coerce(policy)
 
         documents_written = await _call_with_async_fallback(
             self.document_store, "write_documents", documents=documents, policy=policy
