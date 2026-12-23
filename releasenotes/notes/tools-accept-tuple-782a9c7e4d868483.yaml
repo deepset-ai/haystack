@@ -1,0 +1,7 @@
+---
+fixes:
+  - |
+    Fixed a ``TypeError`` when tools are passed as a tuple. ``Agent(tools=(tool,)).to_dict()``,
+    ``OpenAIChatGenerator(tools=(tool,))``, ``Agent.run(tools=(tool,))`` and ``SearchableToolset(catalog=(tool,))``
+    previously raised because only a list or a ``Toolset`` was accepted. Any sequence of tools other than a string
+    is now accepted, as ``ToolsType`` declares.

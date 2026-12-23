@@ -123,6 +123,13 @@ class TestFlattenToolsOrToolsets:
         assert result[1].name == "multiply"
         assert result[2].name == "subtract"
 
+    def test_flatten_tuple_with_mixed_tools_and_toolsets(self, add_tool, multiply_tool):
+        """Test that a tuple is flattened like the equivalent list."""
+        toolset = Toolset([multiply_tool])
+        tools = [add_tool, toolset]
+
+        assert flatten_tools_or_toolsets(tuple(tools)) == flatten_tools_or_toolsets(tools)
+
     def test_flatten_empty_toolset(self):
         """Test that an empty Toolset returns an empty list."""
         toolset = Toolset([])
@@ -142,24 +149,30 @@ class TestFlattenToolsOrToolsets:
 
     def test_flatten_invalid_type_in_list(self):
         """Test that invalid types in the list raise TypeError."""
-        with pytest.raises(TypeError, match="Items in the tools list must be Tool or Toolset instances"):
+        with pytest.raises(TypeError, match="Items in the tools sequence must be Tool or Toolset instances"):
             flatten_tools_or_toolsets(["not_a_tool"])  # type: ignore[list-item]
 
-        with pytest.raises(TypeError, match="Items in the tools list must be Tool or Toolset instances"):
+        with pytest.raises(TypeError, match="Items in the tools sequence must be Tool or Toolset instances"):
             flatten_tools_or_toolsets([123])  # type: ignore[list-item]
 
-        with pytest.raises(TypeError, match="Items in the tools list must be Tool or Toolset instances"):
+        with pytest.raises(TypeError, match="Items in the tools sequence must be Tool or Toolset instances"):
             flatten_tools_or_toolsets([{"key": "value"}])  # type: ignore[list-item]
 
     def test_flatten_invalid_type(self):
         """Test that invalid root types raise TypeError."""
-        with pytest.raises(TypeError, match="tools must be list\\[Union\\[Tool, Toolset\\]\\], Toolset, or None"):
+        with pytest.raises(
+            TypeError, match="tools must be a sequence of Tool and/or Toolset instances, a Toolset, or None"
+        ):
             flatten_tools_or_toolsets("not_valid")  # type: ignore[arg-type]
 
-        with pytest.raises(TypeError, match="tools must be list\\[Union\\[Tool, Toolset\\]\\], Toolset, or None"):
+        with pytest.raises(
+            TypeError, match="tools must be a sequence of Tool and/or Toolset instances, a Toolset, or None"
+        ):
             flatten_tools_or_toolsets(123)  # type: ignore[arg-type]
 
-        with pytest.raises(TypeError, match="tools must be list\\[Union\\[Tool, Toolset\\]\\], Toolset, or None"):
+        with pytest.raises(
+            TypeError, match="tools must be a sequence of Tool and/or Toolset instances, a Toolset, or None"
+        ):
             flatten_tools_or_toolsets({"key": "value"})  # type: ignore[arg-type]
 
     def test_flatten_multiple_toolsets(self, add_tool, multiply_tool, subtract_tool):

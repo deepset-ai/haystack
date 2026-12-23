@@ -4,6 +4,7 @@
 
 import inspect
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, cast
 
@@ -516,9 +517,9 @@ class Agent:
         self._chat_generator_supports_tools: bool = "tools" in inspect.signature(chat_generator.run).parameters
         # An empty list carries no tools, so it must not trip this check: `tools` is normalized to `[]` below, and
         # both `clone()` and `to_dict()` feed that normalized value straight back into `__init__`. This mirrors the
-        # equivalent check in `run()`. Only a list is measured; a Toolset is never tested for truthiness here b/c
+        # equivalent check in `run()`. Only a sequence is measured; a Toolset is never tested for truthiness here b/c
         # that calls __len__, which for SearchableToolset would iterate and prematurely warm it up at init.
-        tools_provided = tools is not None and (not isinstance(tools, list) or len(tools) > 0)
+        tools_provided = tools is not None and (not isinstance(tools, Sequence) or len(tools) > 0)
         if tools_provided and not self._chat_generator_supports_tools:
             raise TypeError(
                 f"{type(chat_generator).__name__} does not accept tools parameter in its run method. "
@@ -893,14 +894,17 @@ class Agent:
         if tools is None:
             return _spawn_tools(tools=self.tools)
 
+        # A list, a tuple or any other sequence (but not a bare string) of tools or tool names
+        is_sequence = isinstance(tools, Sequence) and not isinstance(tools, str)
+
         # Handle explicit empty overrides before all() treats them as lists of names.
-        if isinstance(tools, list) and not tools:
+        if is_sequence and not tools:
             return []
 
-        if isinstance(tools, list) and all(isinstance(t, str) for t in tools):
-            return _select_tools_by_name(self.tools, cast(list[str], tools))
+        if is_sequence and all(isinstance(t, str) for t in tools):
+            return _select_tools_by_name(self.tools, list(cast(Sequence[str], tools)))
 
-        if isinstance(tools, (Toolset, list)):
+        if isinstance(tools, Toolset) or is_sequence:
             selected = cast(ToolsType, tools)  # mypy can't narrow the Union type from the isinstance checks
             return _spawn_tools(tools=selected)
 

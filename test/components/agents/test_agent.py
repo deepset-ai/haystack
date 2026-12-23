@@ -583,6 +583,18 @@ class TestAgentSerialization:
         assert all(isinstance(ts, Toolset) for ts in restored.tools)
         assert restored.tools[0][0].function is weather_function
 
+    def test_serde_with_tuple_of_tools(self, weather_tool, component_tool, monkeypatch):
+        monkeypatch.setenv("OPENAI_API_KEY", "fake-key")
+        agent = Agent(chat_generator=OpenAIChatGenerator(), tools=(weather_tool, component_tool))
+
+        restored = Agent.from_dict(agent.to_dict())
+
+        assert restored.to_dict() == agent.to_dict()
+        restored_weather_tool, restored_component_tool = restored.tools
+        assert isinstance(restored_weather_tool, Tool)
+        assert restored_weather_tool.function is weather_function
+        assert isinstance(restored_component_tool, ComponentTool)
+
     def test_to_dict_from_dict_without_tools(self):
         # `to_dict` serializes the normalized `self.tools`, which is `[]` when no tools were given.
         # `from_dict` hands that `[]` straight back to `__init__`, so the round trip must survive it.
@@ -806,6 +818,14 @@ class TestAgentRun:
         )
         with patch("haystack.components.agents.agent._run_tool", wraps=_run_tool) as run_tool_mock:
             agent.run([ChatMessage.from_user("What is the weather in Berlin?")], tools=[weather_tool.name])
+        run_tool_mock.assert_called_once()
+        assert run_tool_mock.call_args.kwargs["tools"] == [weather_tool]
+
+    def test_run_with_tuple_tools_run_param(self, weather_tool: Tool, component_tool: Tool) -> None:
+        chat_generator = ToolAssertingChatGenerator(expected_tools=[weather_tool])
+        agent = Agent(chat_generator=chat_generator, tools=[weather_tool, component_tool])
+        with patch("haystack.components.agents.agent._run_tool", wraps=_run_tool) as run_tool_mock:
+            agent.run([ChatMessage.from_user("What is the weather in Berlin?")], tools=(weather_tool,))
         run_tool_mock.assert_called_once()
         assert run_tool_mock.call_args.kwargs["tools"] == [weather_tool]
 
