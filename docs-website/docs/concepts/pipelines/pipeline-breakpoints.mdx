@@ -136,7 +136,8 @@ The directory is chosen automatically in this order:
 - `/tmp/haystack/pipeline_snapshot`
 - `./.haystack/pipeline_snapshot`
 
-Filenames will have the following pattern: `{component_name}_{visit_nr}_{YYYY_MM_DD_HH_MM_SS}.json`.
+Snapshot filenames follow the pattern `{component_name}_{visit_nr}_{YYYY_MM_DD_HH_MM_SS}.json`.
+If the filename is already in use, Haystack appends `_1`, `_2`, and so on before `.json`. Use the exception's `pipeline_snapshot_file_path` to resume the correct run.
 
 ### Resume from a Snapshot
 
