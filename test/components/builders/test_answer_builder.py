@@ -552,13 +552,20 @@ class TestAnswerBuilder:
         output = component.run(query="test query", replies=["Answer citing sources [3-1]."], documents=docs)
         assert output["answers"][0].documents == []
 
-    def test_run_expanded_reference_ranges_ignores_bracketed_dates(self):
-        docs = [Document(content=f"doc {i}") for i in range(1, 4)]
+    @pytest.mark.parametrize(
+        "reply, expected",
+        [
+            ("The outage on [2024-01-15] is described in [2].", [2]),
+            ("See [1-2-3] and [4].", [4]),
+            ("See [2,2024-01-15] and [3].", [3]),
+            ("See [1-2,4].", [1, 2, 4]),
+        ],
+    )
+    def test_run_expanded_reference_ranges_ignores_bracketed_dates(self, reply, expected):
+        docs = [Document(content=f"doc {i}") for i in range(1, 5)]
         component = AnswerBuilder(reference_pattern=r"\[(\d+)\]", expand_reference_ranges=True)
-        output = component.run(
-            query="test query", replies=["The outage on [2024-01-15] is described in [2]."], documents=docs
-        )
-        assert [doc.meta["source_index"] for doc in output["answers"][0].documents] == [2]
+        output = component.run(query="test query", replies=[reply], documents=docs)
+        assert [doc.meta["source_index"] for doc in output["answers"][0].documents] == expected
 
     def test_run_clamps_reference_range_to_number_of_documents(self):
         docs = [Document(content=f"doc {i}") for i in range(1, 4)]
