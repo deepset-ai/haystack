@@ -604,7 +604,7 @@ class TestMemoryDocumentStore(
         with pytest.raises(ValueError, match="Invalid duplicate policy"):
             document_store.write_documents([Document(id="1")], policy="bogus")
         with pytest.raises(TypeError, match="Invalid duplicate policy"):
-            document_store.write_documents([Document(id="1")], policy=42)  # type: ignore[arg-type]
+            document_store.write_documents([Document(id="1")], policy=42)
 
     def test_bm25_retrieval(self, document_store: InMemoryDocumentStore) -> None:
         # Tests if the bm25_retrieval method returns the correct document based on the input query.
