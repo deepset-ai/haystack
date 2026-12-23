@@ -14,7 +14,7 @@ hep_available: true
 
 |  |  |
 | --- | --- |
-| **Most common position in a pipeline** | In indexing pipelines after [Converters](../converters.mdx)  and [`DocumentCleaner`](documentcleaner.mdx) , before [Classifiers](../classifiers.mdx) |
+| **Most common position in a pipeline** | In indexing pipelines after [Converters](../converters.mdx), typically before [`DocumentCleaner`](documentcleaner.mdx) and [Classifiers](../classifiers.mdx) |
 | **Mandatory run variables**            | `documents`: A list of documents                                                                                                                     |
 | **Output variables**                   | `documents`: A list of documents                                                                                                                     |
 | **API reference**                      | [PreProcessors](/reference/preprocessors-api)                                                                                                               |
@@ -69,7 +69,15 @@ result = splitter.run(documents=[doc])
 
 ### In a pipeline
 
-Here's how you can use `DocumentSplitter` in an indexing pipeline:
+:::note
+For `split_by="passage"` or `split_by="line"`, split before cleaning. By default, `DocumentCleaner` collapses runs of whitespace and removes blank lines, which can erase the boundaries the splitter needs.
+
+In Haystack 3.5, passage splitting looks for `\n\n`. Normalize CRLF (`\r\n`) line endings to LF (`\n`) before splitting by passage.
+
+When splitting by line, blank lines can become empty chunks after cleaning. Set `min_content_length=1` on `DocumentCleaner` to drop them.
+:::
+
+The indexing pipeline below uses sentence splitting, so it can clean the text first.
 
 ```python
 from pathlib import Path
