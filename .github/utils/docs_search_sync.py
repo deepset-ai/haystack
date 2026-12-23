@@ -132,6 +132,8 @@ def index_problems(index_name: str) -> list[str]:
         response = requests.get(url, headers=headers, timeout=60)
         response.raise_for_status()
         status = response.json().get("status") or {}
+        if "total_file_count" not in status:
+            return [f"Index {index_name} did not report its file counts, so it could not be checked."]
         if not status.get("pending_file_count"):
             break
         if time.monotonic() > deadline:
