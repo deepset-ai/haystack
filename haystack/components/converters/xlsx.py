@@ -4,6 +4,7 @@
 
 import io
 import os
+from numbers import Real
 from pathlib import Path
 from typing import Any, Literal
 
@@ -174,6 +175,13 @@ class XLSXToDocument:
         return result
 
     @staticmethod
+    def _column_alignment(column: "pd.Series") -> str:
+        """Right-align a column that only holds numbers, left-align any other."""
+        values = column.dropna()
+        is_numeric = all(isinstance(value, Real) and not isinstance(value, bool) for value in values)
+        return "right" if len(values) and is_numeric else "left"
+
+    @staticmethod
     def _get_worksheet(workbook: Any, sheet_key: str | int | None) -> Any:
         if isinstance(sheet_key, int):
             return workbook.worksheets[sheet_key]
@@ -305,6 +313,16 @@ class XLSXToDocument:
                 # the empty cells with None so an empty cell reads as empty, the way
                 # to_csv already writes it, and so missingval keeps working.
                 filled = value.astype(object).where(value.notna(), None)
+
+                # tabulate re-parses cells as numbers and rounds floats to 6 significant digits. Turn that off, unless
+                # the user controls the number handling themselves.
+                if not {"disable_numparse", "floatfmt", "intfmt"} & self.table_format_kwargs.keys() and len(filled):
+                    resolved_kwargs["disable_numparse"] = True
+                    # Without number parsing, tabulate left-aligns everything, so align numbers explicitly.
+                    if "colalign" not in self.table_format_kwargs:
+                        alignment = [self._column_alignment(column) for _, column in filled.items()]
+                        resolved_kwargs["colalign"] = ["right", *alignment] if resolved_kwargs["index"] else alignment
+
                 tables.append(filled.to_markdown(**resolved_kwargs))
             # add sheet_name to metadata
             metadata.append({"xlsx": {"sheet_name": key}})

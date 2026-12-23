@@ -159,6 +159,25 @@ class TestXLSXToDocument:
             "xlsx": {"sheet_name": "Table Missing Value"},
         }
 
+    def test_run_markdown_keeps_numbers_as_written(self, tmp_path: Path) -> None:
+        """A column of only numbers, such as one under a year header, must not be rounded."""
+        workbook = Workbook()
+        sheet = workbook.active
+        assert sheet is not None
+        sheet.append([2024, "region"])
+        sheet.append([1234567.89, "north"])
+        path = tmp_path / "numbers.xlsx"
+        workbook.save(path)
+
+        content = XLSXToDocument(table_format="markdown").run(sources=[path])["documents"][0].content
+
+        assert content == (
+            "|    |          A | B      |\n"
+            "|---:|-----------:|:-------|\n"
+            "|  1 |     2024.0 | region |\n"
+            "|  2 | 1234567.89 | north  |"
+        )
+
     def test_run_markdown_missing_value(self, test_files_path: Path) -> None:
         """table_format_kwargs["missingval"] reaches tabulate for an empty cell."""
         converter = XLSXToDocument(table_format="markdown", table_format_kwargs={"missingval": "N/A"})
