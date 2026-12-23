@@ -52,8 +52,8 @@ __init__(
     progress_bar: bool = True,
     meta_fields_to_embed: list[str] | None = None,
     embedding_separator: str = "\n",
-    timeout: float | None = None,
-    max_retries: int | None = None,
+    timeout: float | None = _DEFAULT_TIMEOUT,
+    max_retries: int | None = _DEFAULT_MAX_RETRIES,
     *,
     default_headers: dict[str, str] | None = None,
     azure_ad_token_provider: AzureADTokenProvider | None = None,
@@ -89,13 +89,10 @@ Creates an AzureOpenAIDocumentEmbedder component.
   The `HAYSTACK_PROGRESS_BARS` environment variable can override this setting at run time.
 - **meta_fields_to_embed** (<code>list\[str\] | None</code>) – List of metadata fields to embed along with the document text.
 - **embedding_separator** (<code>str</code>) – Separator used to concatenate the metadata fields to the document text.
-- **timeout** (<code>float | None</code>) – The timeout for `AzureOpenAI` client calls, in seconds.
-  If not set, defaults to either the
-  `OPENAI_TIMEOUT` environment variable, or 30 seconds.
-  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
-- **max_retries** (<code>int | None</code>) – Maximum number of retries to contact AzureOpenAI after an internal error.
-  If not set, defaults to either the `OPENAI_MAX_RETRIES` environment variable or to 5 retries.
-  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
+- **timeout** (<code>float | None</code>) – Timeout for Azure OpenAI client calls, in seconds.
+  Defaults to 30, including when set to `None`.
+- **max_retries** (<code>int | None</code>) – Maximum number of retries for failed Azure OpenAI client calls.
+  Defaults to 5, including when set to `None`.
 - **default_headers** (<code>dict\[str, str\] | None</code>) – Default headers to send to the AzureOpenAI client.
 - **azure_ad_token_provider** (<code>AzureADTokenProvider | None</code>) – A function that returns an Azure Active Directory token, will be invoked on
   every request.
@@ -209,8 +206,8 @@ __init__(
         "AZURE_OPENAI_AD_TOKEN", strict=False
     ),
     organization: str | None = None,
-    timeout: float | None = None,
-    max_retries: int | None = None,
+    timeout: float | None = _DEFAULT_TIMEOUT,
+    max_retries: int | None = _DEFAULT_MAX_RETRIES,
     prefix: str = "",
     suffix: str = "",
     *,
@@ -240,13 +237,10 @@ Creates an AzureOpenAITextEmbedder component.
 - **organization** (<code>str | None</code>) – Your organization ID. See OpenAI's
   [Setting Up Your Organization](https://platform.openai.com/docs/guides/production-best-practices/setting-up-your-organization)
   for more information.
-- **timeout** (<code>float | None</code>) – The timeout for `AzureOpenAI` client calls, in seconds.
-  If not set, defaults to either the
-  `OPENAI_TIMEOUT` environment variable, or 30 seconds.
-  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
-- **max_retries** (<code>int | None</code>) – Maximum number of retries to contact AzureOpenAI after an internal error.
-  If not set, defaults to either the `OPENAI_MAX_RETRIES` environment variable, or to 5 retries.
-  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
+- **timeout** (<code>float | None</code>) – Timeout for Azure OpenAI client calls, in seconds.
+  Defaults to 30, including when set to `None`.
+- **max_retries** (<code>int | None</code>) – Maximum number of retries for failed Azure OpenAI client calls.
+  Defaults to 5, including when set to `None`.
 - **prefix** (<code>str</code>) – A string to add at the beginning of each text.
 - **suffix** (<code>str</code>) – A string to add at the end of each text.
 - **default_headers** (<code>dict\[str, str\] | None</code>) – Default headers to send to the AzureOpenAI client.
@@ -631,8 +625,8 @@ __init__(
     progress_bar: bool = True,
     meta_fields_to_embed: list[str] | None = None,
     embedding_separator: str = "\n",
-    timeout: float | None = None,
-    max_retries: int | None = None,
+    timeout: float | None = _DEFAULT_TIMEOUT,
+    max_retries: int | None = _DEFAULT_MAX_RETRIES,
     http_client_kwargs: dict[str, Any] | None = None,
     *,
     raise_on_failure: bool = False
@@ -661,12 +655,10 @@ Creates an OpenAIDocumentEmbedder component.
   The `HAYSTACK_PROGRESS_BARS` environment variable can override this setting at run time.
 - **meta_fields_to_embed** (<code>list\[str\] | None</code>) – List of metadata fields to embed along with the document text.
 - **embedding_separator** (<code>str</code>) – Separator used to concatenate the metadata fields to the document text.
-- **timeout** (<code>float | None</code>) – Timeout for OpenAI client calls. If not set, it defaults to either the
-  `OPENAI_TIMEOUT` environment variable, or 30 seconds.
-  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
-- **max_retries** (<code>int | None</code>) – Maximum number of retries to contact OpenAI after an internal error.
-  If not set, it defaults to either the `OPENAI_MAX_RETRIES` environment variable, or 5 retries.
-  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
+- **timeout** (<code>float | None</code>) – Timeout for OpenAI client calls, in seconds.
+  Defaults to 30, including when set to `None`.
+- **max_retries** (<code>int | None</code>) – Maximum number of retries for failed OpenAI client calls.
+  Defaults to 5, including when set to `None`.
 - **http_client_kwargs** (<code>dict\[str, Any\] | None</code>) – A dictionary of keyword arguments to configure a custom `httpx.Client`or `httpx.AsyncClient`.
   For more information, see the [HTTPX documentation](https://www.python-httpx.org/api/#client).
 - **raise_on_failure** (<code>bool</code>) – Whether to raise an exception if the embedding request fails. If `False`, the component will log the error
@@ -808,8 +800,8 @@ __init__(
     organization: str | None = None,
     prefix: str = "",
     suffix: str = "",
-    timeout: float | None = None,
-    max_retries: int | None = None,
+    timeout: float | None = _DEFAULT_TIMEOUT,
+    max_retries: int | None = _DEFAULT_MAX_RETRIES,
     http_client_kwargs: dict[str, Any] | None = None,
 ) -> None
 ```
@@ -831,12 +823,10 @@ Creates an OpenAITextEmbedder component.
   for more information.
 - **prefix** (<code>str</code>) – A string to add at the beginning of each text to embed.
 - **suffix** (<code>str</code>) – A string to add at the end of each text to embed.
-- **timeout** (<code>float | None</code>) – Timeout for OpenAI client calls. If not set, it defaults to either the
-  `OPENAI_TIMEOUT` environment variable, or 30 seconds.
-  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
-- **max_retries** (<code>int | None</code>) – Maximum number of retries to contact OpenAI after an internal error.
-  If not set, it defaults to either the `OPENAI_MAX_RETRIES` environment variable, or set to 5.
-  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
+- **timeout** (<code>float | None</code>) – Timeout for OpenAI client calls, in seconds.
+  Defaults to 30, including when set to `None`.
+- **max_retries** (<code>int | None</code>) – Maximum number of retries for failed OpenAI client calls.
+  Defaults to 5, including when set to `None`.
 - **http_client_kwargs** (<code>dict\[str, Any\] | None</code>) – A dictionary of keyword arguments to configure a custom `httpx.Client`or `httpx.AsyncClient`.
   For more information, see the [HTTPX documentation](https://www.python-httpx.org/api/#client).
 

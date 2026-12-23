@@ -84,6 +84,9 @@ def _type_name(type_: Any) -> str:
     if type_ is NoneType:
         return "None"
 
+    if type_ is Ellipsis:
+        return "..."
+
     args = get_args(type_)
 
     if isinstance(type_, UnionType):
@@ -105,13 +108,14 @@ def _type_name(type_: Any) -> str:
             parameters, return_type = args
             if isinstance(parameters, list):
                 parameters_str = f"[{', '.join(_type_name(parameter) for parameter in parameters)}]"
-            elif parameters is Ellipsis:
-                parameters_str = "..."
             else:
                 parameters_str = _type_name(parameters)
             return f"{name}[{parameters_str}, {_type_name(return_type)}]"
 
-        args_str = ", ".join([_type_name(a) for a in args if a is not NoneType])
+        # Optional[X] already says that None is allowed, so None is only dropped there: in a Union of three or more
+        # members it is part of what makes the type accept or reject a value.
+        displayed_args = [a for a in args if a is not NoneType] if name == "Optional" else args
+        args_str = ", ".join([_type_name(a) for a in displayed_args])
         return f"{name}[{args_str}]"
 
     return f"{name}"

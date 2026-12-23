@@ -1,0 +1,7 @@
+---
+fixes:
+  - |
+    ``TopPSampler`` now includes the document that makes the cumulative probability reach ``top_p``,
+    as in standard top-p (nucleus) sampling and as described in the documentation.
+    Previously, it stopped just before that document, so the selection could cover less than ``top_p``.
+    The sampler may now return one more document than before.

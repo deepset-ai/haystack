@@ -15,6 +15,21 @@ from haystack.components.preprocessors.markdown_header_splitter import MarkdownH
 from haystack.core.serialization import component_from_dict, component_to_dict
 
 
+@pytest.mark.parametrize("keep_headers", [True, False])
+@pytest.mark.parametrize("ending", ["\r", "\n", "\r\n"])
+def test_standalone_cr_in_markdown_sections(ending, keep_headers):
+    body = "Intro\r```\r# Code\r```\r"
+    sections = [f"# Guide{ending}{body}", "## Install\rSetup"]
+    text = "".join(sections)
+    splitter = MarkdownHeaderSplitter(keep_headers=keep_headers, secondary_split=None)
+
+    docs = splitter.run(documents=[Document(content=text)])["documents"]
+
+    assert [(doc.meta["header"], doc.meta["parent_headers"]) for doc in docs] == [("Guide", []), ("Install", ["Guide"])]
+    assert [doc.meta["split_id"] for doc in docs] == [0, 1]
+    assert [doc.content for doc in docs] == (sections if keep_headers else [ending[-1] + body, "\rSetup"])
+
+
 # Fixtures
 @pytest.fixture
 def sample_text():

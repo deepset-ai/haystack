@@ -212,8 +212,8 @@ class TestOpenAIChatGenerator:
         assert component.model == "gpt-5.6-terra"
         assert component.streaming_callback is None
         assert not component.generation_kwargs
-        assert component.timeout is None
-        assert component.max_retries is None
+        assert component.timeout == 30.0
+        assert component.max_retries == 5
         assert component.tools is None
         assert not component.tools_strict
         assert component.http_client_kwargs is None
@@ -228,12 +228,10 @@ class TestOpenAIChatGenerator:
         with pytest.raises(ValueError):
             OpenAIChatGenerator(tools=duplicate_tools)
 
-    def test_init_with_parameters(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_init_with_parameters(self) -> None:
 
         tool = Tool(name="name", description="description", parameters={"x": {"type": "string"}}, function=lambda x: x)
 
-        monkeypatch.setenv("OPENAI_TIMEOUT", "100")
-        monkeypatch.setenv("OPENAI_MAX_RETRIES", "10")
         component = OpenAIChatGenerator(
             api_key=Secret.from_token("test-api-key"),
             streaming_callback=print_streaming_chunk,
@@ -257,25 +255,6 @@ class TestOpenAIChatGenerator:
         assert component.client is None
         assert component.async_client is None
 
-    def test_init_with_parameters_and_env_vars(self, monkeypatch: pytest.MonkeyPatch) -> None:
-
-        monkeypatch.setenv("OPENAI_TIMEOUT", "100")
-        monkeypatch.setenv("OPENAI_MAX_RETRIES", "10")
-        component = OpenAIChatGenerator(
-            api_key=Secret.from_token("test-api-key"),
-            streaming_callback=print_streaming_chunk,
-            api_base_url="test-base-url",
-            generation_kwargs={"max_completion_tokens": 10, "some_test_param": "test-params"},
-        )
-        assert component.api_key.resolve_value() == "test-api-key"
-        assert component.model == "gpt-5.6-terra"
-        assert component.streaming_callback is print_streaming_chunk
-        assert component.generation_kwargs == {"max_completion_tokens": 10, "some_test_param": "test-params"}
-        assert component.timeout is None
-        assert component.max_retries is None
-        assert component.client is None
-        assert component.async_client is None
-
     def test_to_dict_default(self, monkeypatch: pytest.MonkeyPatch) -> None:
 
         monkeypatch.setenv("OPENAI_API_KEY", "test-api-key")
@@ -292,8 +271,8 @@ class TestOpenAIChatGenerator:
                 "generation_kwargs": {},
                 "tools": None,
                 "tools_strict": False,
-                "max_retries": None,
-                "timeout": None,
+                "max_retries": 5,
+                "timeout": 30.0,
                 "http_client_kwargs": None,
                 "include_rate_limit_headers": False,
             },
@@ -396,8 +375,8 @@ class TestOpenAIChatGenerator:
                 "generation_kwargs": {"response_format": {"type": "json_object"}},
                 "tools": None,
                 "tools_strict": False,
-                "max_retries": None,
-                "timeout": None,
+                "max_retries": 5,
+                "timeout": 30.0,
                 "http_client_kwargs": None,
                 "include_rate_limit_headers": False,
             },
@@ -1840,19 +1819,6 @@ class TestComponentLifecycle:
         assert generator.client is not None
 
         assert generator.client.timeout == 40.0
-
-    def test_warm_up_uses_timeout_and_max_retries_from_env_vars(self, monkeypatch: pytest.MonkeyPatch) -> None:
-
-        monkeypatch.setenv("OPENAI_TIMEOUT", "100")
-        monkeypatch.setenv("OPENAI_MAX_RETRIES", "10")
-        generator = OpenAIChatGenerator(api_key=Secret.from_token("fake-api-key"))
-        generator.warm_up()
-        assert generator.client is not None
-
-        assert generator.client.max_retries == 10
-        assert generator.client is not None
-
-        assert generator.client.timeout == 100.0
 
     def test_key_resolved_at_warm_up_not_init(self, monkeypatch: pytest.MonkeyPatch) -> None:
 

@@ -443,6 +443,7 @@
             "pipeline-components/fetchers/googledrivefetcher",
             "pipeline-components/fetchers/linkcontentfetcher",
             "pipeline-components/fetchers/mssharepointfetcher",
+            "pipeline-components/fetchers/otarifetcher",
             "pipeline-components/fetchers/tavilyfetcher",
             "pipeline-components/fetchers/webrouterfetcher",
             "pipeline-components/fetchers/external-integrations-fetchers"
@@ -738,6 +739,7 @@
             "pipeline-components/websearch/ddgswebsearch",
             "pipeline-components/websearch/firecrawlwebsearch",
             "pipeline-components/websearch/linkupwebsearch",
+            "pipeline-components/websearch/otariwebsearch",
             "pipeline-components/websearch/parallelwebsearch",
             "pipeline-components/websearch/perplexitywebsearch",
             "pipeline-components/websearch/searchapiwebsearch",
@@ -791,6 +793,8 @@
             "tools/ready-made-tools/mem0memorytools",
             "tools/ready-made-tools/mirageshelltool",
             "tools/ready-made-tools/montypythontool",
+            "tools/ready-made-tools/otariwebfetchtool",
+            "tools/ready-made-tools/otariwebsearchtool",
             "tools/ready-made-tools/tavilywebsearchtool"
           ]
         }

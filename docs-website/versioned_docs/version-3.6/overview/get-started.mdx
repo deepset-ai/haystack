@@ -70,7 +70,7 @@ retriever = InMemoryBM25Retriever(document_store=document_store)
 prompt_builder = ChatPromptBuilder(template=prompt_template, required_variables="*")
 llm = OpenAIChatGenerator(
     api_key=Secret.from_env_var("OPENAI_API_KEY"),
-    model="gpt-4o-mini",
+    model="gpt-6-luna",
 )
 
 rag_pipeline = Pipeline()
@@ -415,7 +415,7 @@ search_tool = ComponentTool(component=SerperDevWebSearch())
 agent = Agent(
     chat_generator=OpenAIChatGenerator(
         api_key=Secret.from_env_var("OPENAI_API_KEY"),
-        model="gpt-4o-mini",
+        model="gpt-6-luna",
     ),
     tools=[search_tool],
     system_prompt="You are a helpful assistant that can search the web for information.",

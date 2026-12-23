@@ -72,7 +72,10 @@ ISO639_TO_NLTK = {
 # Languages that use the danda (।) and double danda (॥) as sentence terminators
 DANDA_LANGUAGES = {"hi", "mr", "bn", "sa", "ne", "gu", "pa", "or", "as", "kn", "te", "ml"}
 
-QUOTE_SPANS_RE = re.compile(r'"[^"]*"|\'[^\']*\'')
+# A single quote opens a span only at the start of a word and closes it only at the end of one, while an apostrophe
+# between word characters (`don't`, `90's`) stays inside: otherwise the text between two contractions reads as a quote
+# and its sentences never split. Quotes glued to a word (`replied'Hi`) are missed.
+QUOTE_SPANS_RE = re.compile(r'"[^"]*"|(?<!\w)\'(?:[^\']|(?<=\w)\'(?=\w))*\'(?!\w)')
 
 # Closing brackets and quotes that can trail a sentence ending, as in `He said "Hi." Bye.` or `(Hi.) Bye.`
 SENTENCE_CLOSING_CHARS_RE = r"[\)\]}\"'’”»]*"
@@ -203,9 +206,13 @@ class SentenceSplitter:
         if self.use_split_rules:
             sentence_spans = SentenceSplitter._apply_split_rules(text, sentence_spans)
 
-        # NLTK ends the last span at the end of the text without its trailing whitespace
+        # NLTK drops trailing whitespace after the last sentence and can leave whitespace gaps
+        # between sentences (for example, after realigning a closing quote or bracket).
         if self.keep_white_spaces and sentence_spans:
-            sentence_spans[-1] = (sentence_spans[-1][0], len(text))
+            for i, (start, end) in enumerate(sentence_spans):
+                next_start = sentence_spans[i + 1][0] if i + 1 < len(sentence_spans) else len(text)
+                if end < next_start and text[end:next_start].isspace():
+                    sentence_spans[i] = (start, next_start)
 
         return [{"sentence": text[start:end], "start": start, "end": end} for start, end in sentence_spans]
 

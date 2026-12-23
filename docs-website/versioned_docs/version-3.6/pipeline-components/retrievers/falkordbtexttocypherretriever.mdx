@@ -90,7 +90,7 @@ document_store.write_documents(
 )
 
 generator = OpenAIChatGenerator(
-    model="gpt-4o-mini",
+    model="gpt-6-luna",
     generation_kwargs={
         "response_format": {
             "type": "json_schema",
@@ -160,7 +160,7 @@ document_store.write_documents(
 )
 
 cypher_generator = OpenAIChatGenerator(
-    model="gpt-4o-mini",
+    model="gpt-6-luna",
     generation_kwargs={
         "response_format": {
             "type": "json_schema",
@@ -193,7 +193,7 @@ pipeline.add_component(
     ),
 )
 pipeline.add_component("prompt_builder", ChatPromptBuilder(template=prompt_template))
-pipeline.add_component("llm", OpenAIChatGenerator(model="gpt-4o-mini"))
+pipeline.add_component("llm", OpenAIChatGenerator(model="gpt-6-luna"))
 pipeline.connect("retriever.documents", "prompt_builder.documents")
 pipeline.connect("prompt_builder.prompt", "llm.messages")
 

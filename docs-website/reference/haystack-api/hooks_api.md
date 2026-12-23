@@ -1832,6 +1832,8 @@ detection backend can be used. Register the same instance at `before_run`, to ch
 first LLM call, and at `after_tool`, to catch indirect prompt injection in tool results (web pages, emails,
 retrieved documents) before the model reads them:
 
+<!-- test-ignore -->
+
 ```python
 from haystack.components.agents import Agent
 from haystack.components.generators.chat import OpenAIChatGenerator
@@ -1887,7 +1889,7 @@ __init__(
     router: PromptInjectionRouter,
     action: InjectionAction = "block",
     on_error: InjectionErrorAction = "block",
-    block_message: str = _DEFAULT_BLOCK_MESSAGE
+    block_message: str = DEFAULT_BLOCK_MESSAGE
 ) -> None
 ```
 
