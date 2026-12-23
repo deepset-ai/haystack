@@ -199,7 +199,8 @@ __init__(
     filters: dict[str, Any] | None = None,
     top_k: int = 10,
     filter_policy: str | FilterPolicy = FilterPolicy.REPLACE,
-    raise_on_failure: bool = True
+    raise_on_failure: bool = True,
+    score_threshold: float | None = None
 ) -> None
 ```
 
@@ -214,6 +215,10 @@ Create a `SolrEmbeddingRetriever`.
 - **top_k** (<code>int</code>) – maximum number of documents to return.
 - **filter_policy** (<code>str | FilterPolicy</code>) – how runtime filters combine with the filters given here.
 - **raise_on_failure** (<code>bool</code>) – whether a failing search raises, or logs and returns no documents.
+- **score_threshold** (<code>float | None</code>) – minimum score a document must have to be returned. Documents with a lower score are
+  dropped from the `top_k` results. If `None`, no score filtering is applied. The threshold applies to the
+  score Solr reports: with cosine similarity, Solr reports `(1 + cosine) / 2` rather than raw cosine, so
+  orthogonal vectors score `0.5`.
 
 **Raises:**
 
@@ -254,6 +259,7 @@ run(
     query_embedding: list[float],
     filters: dict[str, Any] | None = None,
     top_k: int | None = None,
+    score_threshold: float | None = None,
 ) -> dict[str, list[Document]]
 ```
 
@@ -264,6 +270,9 @@ Retrieve documents similar to `query_embedding`.
 - **query_embedding** (<code>list\[float\]</code>) – the query embedding.
 - **filters** (<code>dict\[str, Any\] | None</code>) – filters applied to the search.
 - **top_k** (<code>int | None</code>) – maximum number of documents to return.
+- **score_threshold** (<code>float | None</code>) – minimum score a document must have to be returned. Overrides the value given at init.
+  Uses the score Solr reports: with cosine similarity, Solr reports `(1 + cosine) / 2` rather than raw
+  cosine, so orthogonal vectors score `0.5`.
 
 **Returns:**
 
@@ -280,6 +289,7 @@ run_async(
     query_embedding: list[float],
     filters: dict[str, Any] | None = None,
     top_k: int | None = None,
+    score_threshold: float | None = None,
 ) -> dict[str, list[Document]]
 ```
 
@@ -290,6 +300,9 @@ Retrieve documents similar to `query_embedding`, asynchronously.
 - **query_embedding** (<code>list\[float\]</code>) – the query embedding.
 - **filters** (<code>dict\[str, Any\] | None</code>) – filters applied to the search.
 - **top_k** (<code>int | None</code>) – maximum number of documents to return.
+- **score_threshold** (<code>float | None</code>) – minimum score a document must have to be returned. Overrides the value given at init.
+  Uses the score Solr reports: with cosine similarity, Solr reports `(1 + cosine) / 2` rather than raw
+  cosine, so orthogonal vectors score `0.5`.
 
 **Returns:**
 
