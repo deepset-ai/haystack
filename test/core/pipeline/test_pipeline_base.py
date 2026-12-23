@@ -125,6 +125,12 @@ def lazy_variadic_input_socket():
     return InputSocket("variadic_input", Variadic[int], senders=["sender1", "sender2"])
 
 
+@pytest.fixture
+def greedy_variadic_input_socket():
+    """Greedy variadic input socket with multiple senders"""
+    return InputSocket("greedy_input", GreedyVariadic[int], senders=["sender1", "sender2"])
+
+
 class TestPipelineAddComponent:
     def test_add_invalid_component_name(self):
         pipe = PipelineBase()
@@ -1205,8 +1211,17 @@ class TestPipelineBase:
             ("regular", [{"sender": "other", "value": 24}], 1),  # Should still overwrite
             ("lazy_variadic", None, 1),  # First input to lazy variadic
             ("lazy_variadic", [{"sender": "other", "value": 24}], 2),  # Should append
+            ("greedy_variadic", None, 1),  # First input to greedy variadic
+            ("greedy_variadic", [{"sender": "other", "value": 24}], 2),  # Should append instead of overwriting
         ],
-        ids=["regular-new", "regular-existing", "variadic-new", "variadic-existing"],
+        ids=[
+            "regular-new",
+            "regular-existing",
+            "variadic-new",
+            "variadic-existing",
+            "greedy-variadic-new",
+            "greedy-variadic-existing",
+        ],
     )
     def test__write_component_outputs_different_sockets(
         self,
@@ -1216,9 +1231,15 @@ class TestPipelineBase:
         regular_output_socket,
         regular_input_socket,
         lazy_variadic_input_socket,
+        greedy_variadic_input_socket,
     ):
         """Test writing to different socket types with various existing input states"""
-        receiver_socket = lazy_variadic_input_socket if socket_type == "lazy_variadic" else regular_input_socket
+        sockets = {
+            "regular": regular_input_socket,
+            "lazy_variadic": lazy_variadic_input_socket,
+            "greedy_variadic": greedy_variadic_input_socket,
+        }
+        receiver_socket = sockets[socket_type]
         socket_name = receiver_socket.name
         receivers = [("receiver1", regular_output_socket, receiver_socket, None)]
         inputs = {}
@@ -1422,24 +1443,34 @@ class TestPipelineBase:
         assert comp == {"instance": "test", "visits": 1}
 
     @pytest.mark.parametrize(
-        "queue_setup,expected_stale",
+        "queue_setup,has_greedy_update,expected_stale",
         [
             # Empty queue case
-            (None, True),
+            (None, False, True),
             # READY priority case
-            ((ComponentPriority.READY, "component1"), False),
+            ((ComponentPriority.READY, "component1"), False, False),
+            # READY priority with greedy update case
+            ((ComponentPriority.READY, "component1"), True, True),
+            # HIGHEST priority with greedy update case
+            ((ComponentPriority.HIGHEST, "component1"), True, False),
             # DEFER priority case
-            ((ComponentPriority.DEFER, "component1"), True),
+            ((ComponentPriority.DEFER, "component1"), False, True),
         ],
-        ids=["empty-queue", "ready-component", "deferred-component"],
+        ids=[
+            "empty-queue",
+            "ready-component",
+            "ready-component-with-greedy-update",
+            "highest-component-with-greedy-update",
+            "deferred-component",
+        ],
     )
-    def test__is_queue_stale(self, queue_setup, expected_stale):
+    def test__is_queue_stale(self, queue_setup, has_greedy_update, expected_stale):
         queue = FIFOPriorityQueue()
         if queue_setup:
             priority, component_name = queue_setup
             queue.push(component_name, priority)
 
-        result = PipelineBase._is_queue_stale(queue)
+        result = PipelineBase._is_queue_stale(queue, has_greedy_update=has_greedy_update)
         assert result == expected_stale
 
     @patch("haystack.core.pipeline.base.PipelineBase._calculate_priority")
@@ -1497,18 +1528,39 @@ class TestPipelineBase:
                 {"input1": 42},
                 {"input1": [{"sender": None, "value": 24}]},  # User input should remain
             ),
-            # Greedy variadic socket
+            # Greedy variadic socket with multiple senders and a user input
             (
                 {"greedy": InputSocket("greedy", GreedyVariadic[int])},
                 {
                     "greedy": [
                         {"sender": "comp1", "value": 42},
-                        {"sender": None, "value": 24},  # User input
-                        {"sender": "comp2", "value": 33},
+                        {"sender": None, "value": 24},  # User input is dropped
+                        {"sender": "comp2", "value": 33},  # Remaining sender value stays queued
                     ]
                 },
                 {"greedy": [42]},  # Takes first valid input
-                {},  # All inputs removed for greedy sockets
+                {"greedy": [{"sender": "comp2", "value": 33}]},
+            ),
+            # Greedy variadic socket with user input only
+            (
+                {"greedy": InputSocket("greedy", GreedyVariadic[int])},
+                {"greedy": [{"sender": None, "value": 24}]},
+                {"greedy": [24]},
+                {},  # User input is removed so it cannot trigger indefinitely
+            ),
+            # Greedy variadic socket with _NoOutputProduced markers interleaved
+            (
+                {"greedy": InputSocket("greedy", GreedyVariadic[int])},
+                {
+                    "greedy": [
+                        {"sender": "comp1", "value": _NoOutputProduced()},
+                        {"sender": "comp2", "value": 10},
+                        {"sender": "comp3", "value": _NoOutputProduced()},
+                        {"sender": "comp4", "value": 20},
+                    ]
+                },
+                {"greedy": [10]},
+                {"greedy": [{"sender": "comp4", "value": 20}]},
             ),
             # Lazy variadic socket
             (
@@ -1570,6 +1622,8 @@ class TestPipelineBase:
             "regular-socket",
             "regular-with-user-input",
             "greedy-variadic",
+            "greedy-variadic-user-input-only",
+            "greedy-variadic-with-no-output",
             "lazy-variadic",
             "lazy-variadic-same-sender",
             "mixed-sockets",
