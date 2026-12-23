@@ -175,11 +175,10 @@ class XLSXToDocument:
         return result
 
     @staticmethod
-    def _column_alignment(column: "pd.Series") -> str:
-        """Right-align a column that only holds numbers, left-align any other."""
+    def _is_numeric_column(column: "pd.Series") -> bool:
+        """Check whether a column only holds numbers, ignoring empty cells."""
         values = column.dropna()
-        is_numeric = all(isinstance(value, Real) and not isinstance(value, bool) for value in values)
-        return "right" if len(values) and is_numeric else "left"
+        return len(values) > 0 and all(isinstance(value, Real) and not isinstance(value, bool) for value in values)
 
     @staticmethod
     def _get_worksheet(workbook: Any, sheet_key: str | int | None) -> Any:
@@ -319,9 +318,13 @@ class XLSXToDocument:
                 if not {"disable_numparse", "floatfmt", "intfmt"} & self.table_format_kwargs.keys() and len(filled):
                     resolved_kwargs["disable_numparse"] = True
                     # Without number parsing, tabulate left-aligns everything, so align numbers explicitly.
-                    if "colalign" not in self.table_format_kwargs:
-                        alignment = [self._column_alignment(column) for _, column in filled.items()]
-                        resolved_kwargs["colalign"] = ["right", *alignment] if resolved_kwargs["index"] else alignment
+                    if not {"colalign", "colglobalalign"} & self.table_format_kwargs.keys():
+                        numalign = self.table_format_kwargs.get("numalign", "right")
+                        stralign = self.table_format_kwargs.get("stralign", "left")
+                        alignment = [
+                            numalign if self._is_numeric_column(column) else stralign for _, column in filled.items()
+                        ]
+                        resolved_kwargs["colalign"] = [numalign, *alignment] if resolved_kwargs["index"] else alignment
 
                 tables.append(filled.to_markdown(**resolved_kwargs))
             # add sheet_name to metadata
