@@ -4,6 +4,7 @@
 
 import io
 import os
+from numbers import Real
 from pathlib import Path
 from typing import Any, Literal
 
@@ -174,6 +175,12 @@ class XLSXToDocument:
         return result
 
     @staticmethod
+    def _is_numeric_column(column: "pd.Series") -> bool:
+        """Check whether a column only holds numbers, ignoring empty cells."""
+        values = column.dropna()
+        return len(values) > 0 and all(isinstance(value, Real) and not isinstance(value, bool) for value in values)
+
+    @staticmethod
     def _get_worksheet(workbook: Any, sheet_key: str | int | None) -> Any:
         if isinstance(sheet_key, int):
             return workbook.worksheets[sheet_key]
@@ -305,6 +312,20 @@ class XLSXToDocument:
                 # the empty cells with None so an empty cell reads as empty, the way
                 # to_csv already writes it, and so missingval keeps working.
                 filled = value.astype(object).where(value.notna(), None)
+
+                # tabulate re-parses cells as numbers and rounds floats to 6 significant digits. Turn that off, unless
+                # the user controls the number handling themselves.
+                if not {"disable_numparse", "floatfmt", "intfmt"} & self.table_format_kwargs.keys() and len(filled):
+                    resolved_kwargs["disable_numparse"] = True
+                    # Without number parsing, tabulate left-aligns everything, so align numbers explicitly.
+                    if not {"colalign", "colglobalalign"} & self.table_format_kwargs.keys():
+                        numalign = self.table_format_kwargs.get("numalign", "right")
+                        stralign = self.table_format_kwargs.get("stralign", "left")
+                        alignment = [
+                            numalign if self._is_numeric_column(column) else stralign for _, column in filled.items()
+                        ]
+                        resolved_kwargs["colalign"] = [numalign, *alignment] if resolved_kwargs["index"] else alignment
+
                 tables.append(filled.to_markdown(**resolved_kwargs))
             # add sheet_name to metadata
             metadata.append({"xlsx": {"sheet_name": key}})
