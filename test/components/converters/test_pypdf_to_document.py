@@ -137,6 +137,19 @@ class TestPyPDFToDocument:
         for mock_page in mock_reader.pages:
             mock_page.extract_text.assert_called_once_with(**expected_params)
 
+    def test_default_convert_replaces_form_feeds_inside_page_text(self):
+        mock_page1 = Mock()
+        mock_page2 = Mock()
+        mock_page1.extract_text.return_value = "Diagram label\x0c\x02 more text"
+        mock_page2.extract_text.return_value = "Page 2 content"
+        mock_reader = Mock()
+        mock_reader.pages = [mock_page1, mock_page2]
+
+        text = PyPDFToDocument()._default_convert(mock_reader)
+
+        assert text == "Diagram label \x02 more text\fPage 2 content"
+        assert text.count("\f") == len(mock_reader.pages) - 1
+
     def test_default_convert_with_link_format(self):
         from unittest.mock import MagicMock
 
