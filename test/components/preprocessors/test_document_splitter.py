@@ -519,6 +519,23 @@ class TestSplittingByFunctionOrCharacterRegex:
         assert [doc.content for doc in result["documents"]] == ["\f", "Hello"]
         assert [doc.meta["page_number"] for doc in result["documents"]] == [1, 2]
 
+    def test_page_number_starts_from_input_document_page(self):
+        # Splitting pages first and then splitting each page further must keep the page each
+        # chunk came from, instead of restarting every page at 1.
+        doc = Document(content="alpha beta gamma\fdelta epsilon zeta\feta theta iota")
+        pages = DocumentSplitter(split_by="page", split_length=1).run(documents=[doc])["documents"]
+        assert [page.meta["page_number"] for page in pages] == [1, 2, 3]
+
+        chunks = DocumentSplitter(split_by="word", split_length=2, split_overlap=0).run(documents=pages)["documents"]
+        assert [chunk.meta["page_number"] for chunk in chunks] == [1, 1, 2, 2, 3, 3]
+
+        # page_number already counts the breaks the content opens with, so they must not count twice.
+        leading = Document(content="\falpha beta\f", meta={"page_number": 2})
+        chunks = DocumentSplitter(split_by="word", split_length=2, split_overlap=0).run(documents=[leading])[
+            "documents"
+        ]
+        assert [chunk.meta["page_number"] for chunk in chunks] == [2]
+
     def test_add_page_number_to_metadata_with_overlap_word_split(self):
         splitter = DocumentSplitter(split_by="word", split_length=3, split_overlap=1)
         doc1 = Document(content="This is some text. And\f this text is on another page.")

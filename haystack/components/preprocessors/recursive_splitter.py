@@ -9,7 +9,7 @@ from itertools import accumulate
 from typing import Any, Final, Literal
 
 from haystack import Document, component, default_to_dict, logging
-from haystack.components.preprocessors._page_numbers import _leading_page_breaks
+from haystack.components.preprocessors._page_numbers import _leading_page_breaks, _starting_page_offset
 from haystack.lazy_imports import LazyImport
 
 with LazyImport("Run 'pip install tiktoken'") as tiktoken_imports:
@@ -574,7 +574,12 @@ class RecursiveDocumentSplitter:
 
             # The page the chunk's first non-page-break character is on: breaks before the chunk, plus the
             # ones it opens with.
-            new_doc.meta["page_number"] = 1 + page_breaks_before + _leading_page_breaks(chunk)
+            new_doc.meta["page_number"] = (
+                1
+                + page_breaks_before
+                + _leading_page_breaks(chunk)
+                + _starting_page_offset(doc.meta.get("page_number"), content)
+            )
 
             new_docs.append(new_doc)
 
