@@ -8,6 +8,7 @@ from typing import Any
 
 from haystack import Document, component, default_from_dict, default_to_dict
 from haystack.document_stores.types import DocumentStore
+from haystack.errors import FilterError
 from haystack.utils.async_utils import _call_with_async_fallback
 
 
@@ -66,8 +67,8 @@ class CacheChecker:
         :param time_field:
             Name of the document's metadata field holding the cache timestamp (a `meta.` prefix is ignored).
             Must contain a `datetime` or an ISO 8601 string when `ttl` is set.
-            Timezone-aware values are recommended. Malformed values are not handled by the component;
-            the Document Store decides (for example, `InMemoryDocumentStore` raises a `FilterError`).
+            Timezone-aware values are recommended. Naive timestamps are interpreted in the local timezone.
+            Malformed values raise a `FilterError` and stop the whole `run()` / `run_async()` call.
         """
         if ttl is not None:
             if isinstance(ttl, bool):
@@ -119,28 +120,42 @@ class CacheChecker:
 
         return default_from_dict(cls, data)
 
-    def _build_filters(self, item: Any, now: datetime | None = None) -> dict[str, Any]:
-        cache_filter = {"field": self.cache_field, "operator": "==", "value": item}
+    def _build_filters(self, item: Any) -> dict[str, Any]:
+        return {"field": self.cache_field, "operator": "==", "value": item}
 
+    def _parse_cache_timestamp(self, value: Any) -> datetime:
+        if isinstance(value, datetime):
+            timestamp = value
+        elif isinstance(value, str):
+            try:
+                timestamp = datetime.fromisoformat(value)
+            except ValueError as exc:
+                raise FilterError(f"Invalid cache timestamp: {value!r}") from exc
+        else:
+            raise FilterError(f"Cache timestamp must be a datetime or ISO 8601 string, got {type(value).__name__}.")
+
+        # Naive values are local wall-clock times. Attaching UTC would make a just-written
+        # datetime.now() look like a future timestamp in timezones ahead of UTC.
+        if timestamp.tzinfo is None:
+            timestamp = timestamp.astimezone()
+        return timestamp.astimezone(UTC)
+
+    def _fresh_documents(self, documents: list[Document], now: datetime | None) -> list[Document]:
         if self.ttl is None:
-            return cache_filter
-
+            return documents
         if now is None:
             now = datetime.now(UTC)
 
         cutoff = now - self.ttl
-        # Document Stores read a field without the `meta.` prefix as a Document attribute or a column,
-        # so the prefix stripped in `__init__` is added back here.
-        time_filter_field = f"meta.{self.time_field}"
-
-        return {
-            "operator": "AND",
-            "conditions": [
-                cache_filter,
-                {"field": time_filter_field, "operator": ">=", "value": cutoff.isoformat()},
-                {"field": time_filter_field, "operator": "<=", "value": now.isoformat()},
-            ],
-        }
+        fresh: list[Document] = []
+        for document in documents:
+            value = document.meta.get(self.time_field)
+            if value is None:
+                continue
+            timestamp = self._parse_cache_timestamp(value)
+            if cutoff <= timestamp <= now:
+                fresh.append(document)
+        return fresh
 
     @component.output_types(hits=list[Document], misses=list)
     def run(self, items: list[Any]) -> dict[str, Any]:
@@ -153,14 +168,13 @@ class CacheChecker:
             A dictionary with two keys:
             - `hits` - Documents matching the requested items and satisfying the TTL filter, if configured.
             - `misses` - Items with no matching documents or whose matching documents are all expired.
+            A malformed cache timestamp raises a `FilterError` and no hits or misses are returned.
         """
         found_documents = []
         misses = []
         now = datetime.now(UTC) if self.ttl is not None else None
         for item in items:
-            filters = self._build_filters(item, now)
-
-            found = self.document_store.filter_documents(filters=filters)
+            found = self._fresh_documents(self.document_store.filter_documents(filters=self._build_filters(item)), now)
             if found:
                 found_documents.extend(found)
             else:
@@ -179,14 +193,19 @@ class CacheChecker:
             A dictionary with two keys:
             - `hits` - Documents matching the requested items and satisfying the TTL filter, if configured.
             - `misses` - Items with no matching documents or whose matching documents are all expired.
+            A malformed cache timestamp raises a `FilterError` and no hits or misses are returned.
         """
         found_documents = []
         misses = []
         now = datetime.now(UTC) if self.ttl is not None else None
 
         for item in items:
-            filters = self._build_filters(item, now)
-            found = await _call_with_async_fallback(self.document_store, "filter_documents", filters=filters)
+            found = self._fresh_documents(
+                await _call_with_async_fallback(
+                    self.document_store, "filter_documents", filters=self._build_filters(item)
+                ),
+                now,
+            )
             if found:
                 found_documents.extend(found)
             else:
