@@ -4,20 +4,27 @@ This script syncs the Haystack docs HTML files to the deepset workspace for sear
 It is used in the docs_search_sync.yml workflow.
 
 1. Collects all HTML files from the docs and reference directories for the stable Haystack version.
+    - With DOCS_SEARCH_PAST_VERSIONS=true, also for the past versions that the docs site shows.
 2. Uploads the HTML files that are new or whose content changed to the deepset workspace.
     - A hash of the page content is stored as file metadata and compared with the build on the next run.
 3. Deletes the HTML files that are no longer part of the build from the deepset workspace.
-    - Only a small number of deletions is expected.
+    - Only a small number of deletions is expected, unless a whole version left the docs site.
     - In case MAX_DELETIONS_SAFETY_LIMIT is exceeded, we block the deletion.
 4. Checks that the indexes listed in DEEPSET_INDEXES_DOCS_SEARCH processed the files.
+
+With DOCS_SEARCH_ARCHIVE_VERSION, the script syncs one version that the docs site no longer shows, such as 2.31,
+and leaves all other files alone. The build has to contain that version (see DOCS_ARCHIVE_VERSION in
+docusaurus.config.js). A regular run never touches the files of an archived version.
 """
 
 import hashlib
+import json
 import os
 import re
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 import requests
 from deepset_cloud_sdk.workflows.sync_client.files import DeepsetCloudFile, WriteMode, list_files, upload_texts
@@ -26,6 +33,10 @@ DEEPSET_WORKSPACE_DOCS_SEARCH = os.environ["DEEPSET_WORKSPACE_DOCS_SEARCH"]
 DEEPSET_API_KEY_DOCS_SEARCH = os.environ["DEEPSET_API_KEY_DOCS_SEARCH"]
 # Comma-separated names of the indexes to check after the sync. No check if empty.
 DEEPSET_INDEXES_DOCS_SEARCH = os.environ.get("DEEPSET_INDEXES_DOCS_SEARCH", "")
+# Whether to sync the past versions that the docs site shows, in addition to the stable version.
+DOCS_SEARCH_PAST_VERSIONS = os.environ.get("DOCS_SEARCH_PAST_VERSIONS", "").lower() == "true"
+# A version that the docs site no longer shows. If set, only this version is synced.
+DOCS_SEARCH_ARCHIVE_VERSION = os.environ.get("DOCS_SEARCH_ARCHIVE_VERSION", "")
 
 DEEPSET_API_URL = "https://api.cloud.deepset.ai/api/v1"
 
@@ -35,72 +46,106 @@ DOCS_FILE_TYPES = {"documentation", "api-reference"}
 # If there are more files to delete than this limit, it's likely that something went wrong in the upload process.
 MAX_DELETIONS_SAFETY_LIMIT = 20
 
+# How many files to delete with one request.
+DELETION_BATCH_SIZE = 100
+
 # How long to wait for the indexes to process the uploaded files before skipping the check.
 INDEXING_TIMEOUT_SECONDS = 20 * 60
 
+# The stable version is served at the root of the section: docs/agents/index.html.
+# The other versions have their own directory: docs/3.5/agents/index.html, docs/3.7-unstable/agents/index.html,
+# docs/next/agents/index.html.
+OTHER_VERSION_DIR = re.compile(r"\d+\.\d+(-unstable)?|next")
+RELEASED_VERSION_DIR = re.compile(r"\d+\.\d+")
+# The files of the stable version are named after their page: agents.html. The files of other versions have their
+# version in front: 3.5__agents.html.
+VERSION_PREFIX = re.compile(r"(\d+\.\d+)__")
 
-def content_hash(html_file: Path, file_type: str) -> tuple[str, str | None]:
+
+def built_past_versions(build_dir: Path) -> list[str]:
     """
-    Hash the content of a page and read the Haystack version it documents.
+    List the released versions that the build contains next to the stable one.
+    """
+    return sorted(
+        f.name for f in (build_dir / "docs").iterdir() if f.is_dir() and RELEASED_VERSION_DIR.fullmatch(f.name)
+    )
+
+
+def read_page(html_file: Path) -> tuple[str, str | None]:
+    """
+    Read what identifies the content of a page, and the Haystack version the page documents.
 
     The HTML of a page names script and style files that change with every build, so it can't tell whether the
     page changed. The Markdown copy that the build writes next to each page holds only the content: docs/agents.md
-    for docs/agents/index.html. Without a Markdown copy, the HTML is hashed and the page is uploaded on every run.
+    for docs/agents/index.html. Without a Markdown copy, the HTML is used and the page is uploaded on every run.
 
-    Returns the hash and the version, which is None if the page doesn't state one.
+    Returns the content and the version, which is None if the page doesn't state one.
     """
     page_dir = html_file.parent
     markdown_file = page_dir.parent / f"{page_dir.name}.md"
     content = markdown_file.read_text() if markdown_file.is_file() else html_file.read_text()
     # The Markdown copy starts with a few header lines, one of them is "Version: 3.6".
     version = re.search(r"^Version: (\S+)$", content[:500], flags=re.MULTILINE)
-    digest = hashlib.sha256(f"{file_type}\n{content}".encode()).hexdigest()
-    return digest, version.group(1) if version else None
+    return content, version.group(1) if version else None
 
 
-def collect_docs_files(synced_at: int) -> list[DeepsetCloudFile]:
+def collect_docs_files(
+    *, build_dir: Path, version: str | None, archived: bool, synced_at: int
+) -> list[DeepsetCloudFile]:
     """
-    Collect all HTML files from the docs and reference directories.
+    Collect all HTML files of one docs version from the docs and reference directories.
+
+    :param build_dir: The directory with the built docs site.
+    :param version: The directory of the version, such as "3.5". None for the stable version.
+    :param archived: Whether the docs site no longer shows this version.
+    :param synced_at: The time of this run.
 
     Returns a list of DeepsetCloudFile objects.
     """
-    repo_root = Path(__file__).parent.parent.parent
-    build_dir = repo_root / "docs-website" / "build"
-    # The stable version is served at the root of the section: docs/agents/index.html.
-    # The other versions have their own directory: docs/2.31/agents/index.html, docs/3.1-unstable/agents/index.html,
-    # docs/next/agents/index.html. We want to exclude those directories.
-    exclude_dir = re.compile(r"\d+\.\d+(-unstable)?|next")
-
     files = []
     for section in ("docs", "reference"):
-        file_type = "api-reference" if section == "reference" else "documentation"
-        for subfolder in (build_dir / section).iterdir():
-            if subfolder.is_dir() and not exclude_dir.fullmatch(subfolder.name):
-                for html_file in subfolder.rglob("*.html"):
-                    digest, haystack_version = content_hash(html_file, file_type)
-                    meta = {"type": file_type, "content_hash": digest, "synced_at": synced_at}
-                    if haystack_version:
-                        meta["haystack_version"] = haystack_version
-                    files.append(
-                        DeepsetCloudFile(
-                            # The build produces files like docs/agents/index.html or reference/agents-api/index.html.
-                            # For file names, we want to use the parent directory name (agents.html or agents-api.html)
-                            name=f"{html_file.parent.name}.html",
-                            text=html_file.read_text(),
-                            meta=meta,
-                        )
+        section_dir = build_dir / section / version if version else build_dir / section
+        if not section_dir.is_dir():
+            continue
+        for subfolder in section_dir.iterdir():
+            if not subfolder.is_dir() or (version is None and OTHER_VERSION_DIR.fullmatch(subfolder.name)):
+                continue
+            for html_file in subfolder.rglob("*.html"):
+                content, haystack_version = read_page(html_file)
+                meta: dict[str, Any] = {
+                    "type": "api-reference" if section == "reference" else "documentation",
+                    # The newest released version. Search uses it when no version is asked for.
+                    "latest": version is None,
+                    # The search of the docs site only covers the stable version.
+                    "site_search": version is None,
+                    # The docs site has no pages for an archived version, so results can't link to it.
+                    "archived": archived,
+                }
+                if haystack_version or version:
+                    meta["haystack_version"] = haystack_version or version
+                # A page is uploaded again when its content or the metadata above changes.
+                digest = hashlib.sha256(f"{json.dumps(meta, sort_keys=True)}\n{content}".encode()).hexdigest()
+                files.append(
+                    DeepsetCloudFile(
+                        # The build produces files like docs/agents/index.html or reference/agents-api/index.html.
+                        # For file names, we want to use the parent directory name (agents.html or agents-api.html).
+                        # Other versions than the stable one get their version in front: 3.5__agents.html.
+                        name=f"{version}__{html_file.parent.name}.html" if version else f"{html_file.parent.name}.html",
+                        text=html_file.read_text(),
+                        meta={**meta, "content_hash": digest, "synced_at": synced_at},
                     )
+                )
     return files
 
 
-def list_synced_files() -> dict[str, str | None]:
+def list_synced_files() -> dict[str, dict[str, Any]]:
     """
     List the docs files in the deepset workspace.
 
-    Returns the content hash of each file by file name. The hash is None for files uploaded without one.
+    Returns the metadata of each file by file name.
     """
     return {
-        f.name: f.meta.get("content_hash")
+        f.name: f.meta
         for batch in list_files(workspace_name=DEEPSET_WORKSPACE_DOCS_SEARCH, api_key=DEEPSET_API_KEY_DOCS_SEARCH)
         for f in batch
         if f.meta.get("type") in DOCS_FILE_TYPES
@@ -112,10 +157,11 @@ def delete_files(file_names: list[str]) -> None:
     Delete files from the deepset workspace.
     """
     url = f"{DEEPSET_API_URL}/workspaces/{DEEPSET_WORKSPACE_DOCS_SEARCH}/files"
-    payload = {"names": file_names}
     headers = {"Accept": "application/json", "Authorization": f"Bearer {DEEPSET_API_KEY_DOCS_SEARCH}"}
-    response = requests.delete(url, json=payload, headers=headers, timeout=300)
-    response.raise_for_status()
+    for start in range(0, len(file_names), DELETION_BATCH_SIZE):
+        payload = {"names": file_names[start : start + DELETION_BATCH_SIZE]}
+        response = requests.delete(url, json=payload, headers=headers, timeout=300)
+        response.raise_for_status()
 
 
 def index_problems(index_name: str) -> list[str]:
@@ -157,8 +203,25 @@ if __name__ == "__main__":
     synced_at = time.time_ns()
     print(f"Sync time: {synced_at}")
 
-    print("Collecting docs files from build directory")
-    dc_files = collect_docs_files(synced_at)
+    build_dir = Path(__file__).parent.parent.parent / "docs-website" / "build"
+    if DOCS_SEARCH_ARCHIVE_VERSION and not RELEASED_VERSION_DIR.fullmatch(DOCS_SEARCH_ARCHIVE_VERSION):
+        print(f"'{DOCS_SEARCH_ARCHIVE_VERSION}' is not a version such as 2.31. Exiting.")
+        sys.exit(1)
+    if DOCS_SEARCH_ARCHIVE_VERSION:
+        versions: list[str | None] = [DOCS_SEARCH_ARCHIVE_VERSION]
+    elif DOCS_SEARCH_PAST_VERSIONS:
+        versions = [None, *built_past_versions(build_dir)]
+    else:
+        versions = [None]
+
+    print(f"Collecting docs files from build directory for: {[version or 'stable' for version in versions]}")
+    dc_files = [
+        dc_file
+        for version in versions
+        for dc_file in collect_docs_files(
+            build_dir=build_dir, version=version, archived=bool(DOCS_SEARCH_ARCHIVE_VERSION), synced_at=synced_at
+        )
+    ]
     print(f"Collected {len(dc_files)} docs files")
 
     if len(dc_files) == 0:
@@ -173,9 +236,26 @@ if __name__ == "__main__":
 
     print("Listing docs files from deepset")
     synced_files = list_synced_files()
-    changed_files = [f for f in dc_files if synced_files.get(f.name) != f.meta["content_hash"]]
-    old_files_names = sorted(set(synced_files) - set(file_names))
-    print(f"Found {len(synced_files)} docs files in deepset, {len(changed_files)} files to upload")
+    changed_files = [f for f in dc_files if synced_files.get(f.name, {}).get("content_hash") != f.meta["content_hash"]]
+
+    # A run for an archived version only manages the files of that version. A regular run manages all others.
+    if DOCS_SEARCH_ARCHIVE_VERSION:
+        managed_files = {
+            name: meta
+            for name, meta in synced_files.items()
+            if meta.get("archived") and meta.get("haystack_version") == DOCS_SEARCH_ARCHIVE_VERSION
+        }
+    else:
+        managed_files = {name: meta for name, meta in synced_files.items() if not meta.get("archived")}
+    print(f"Found {len(managed_files)} docs files in deepset, {len(changed_files)} files to upload")
+
+    # A version that is no longer synced is removed as a whole. This happens when a release moves the oldest version
+    # out of the docs site. From a version that is still synced, only a few pages disappear at a time.
+    old_files_names = sorted(set(managed_files) - set(file_names))
+    old_version_files_names = [
+        name for name in old_files_names if (prefix := VERSION_PREFIX.match(name)) and prefix.group(1) not in versions
+    ]
+    old_page_files_names = sorted(set(old_files_names) - set(old_version_files_names))
 
     if len(changed_files) > 0:
         print("Uploading docs files to deepset")
@@ -194,8 +274,11 @@ if __name__ == "__main__":
             print("Failed to upload some docs files. Stopping to prevent risky deletion of old files.")
             sys.exit(1)
 
-    print(f"Found {len(old_files_names)} old files to delete")
-    if len(old_files_names) > MAX_DELETIONS_SAFETY_LIMIT:
+    print(
+        f"Found {len(old_page_files_names)} old files to delete, "
+        f"and {len(old_version_files_names)} files of versions that are no longer synced"
+    )
+    if len(old_page_files_names) > MAX_DELETIONS_SAFETY_LIMIT:
         print(
             f"Found >{MAX_DELETIONS_SAFETY_LIMIT} old files to delete. "
             "Stopping because something could have gone wrong in the upload process."

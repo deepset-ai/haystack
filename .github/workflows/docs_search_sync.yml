@@ -2,6 +2,12 @@ name: Docs Search Sync
 
 on:
   workflow_dispatch: # Activate this workflow manually
+    inputs:
+      archive_version:
+        description: "Sync only this version, which the docs site no longer shows (for example 2.31)"
+        required: false
+        type: string
+        default: ""
   schedule:
     - cron: "0 1 * * *"
 
@@ -35,6 +41,9 @@ jobs:
 
       - name: Install Docusaurus and build docs-website
         working-directory: docs-website
+        env:
+          # Builds this version next to the stable one, if set
+          DOCS_ARCHIVE_VERSION: ${{ inputs.archive_version }}
         run: |
           npm install --ignore-scripts
           npm rebuild sharp
@@ -53,6 +62,9 @@ jobs:
           DEEPSET_API_KEY_DOCS_SEARCH: ${{ secrets.DEEPSET_API_KEY_DOCS_SEARCH }}
           # The indexes to check after the sync, comma-separated
           DEEPSET_INDEXES_DOCS_SEARCH: docs-search-idx,docs-mcp-index-v2
+          # Set the repository variable to "true" to also sync the past versions that the docs site shows
+          DOCS_SEARCH_PAST_VERSIONS: ${{ vars.DOCS_SEARCH_PAST_VERSIONS }}
+          DOCS_SEARCH_ARCHIVE_VERSION: ${{ inputs.archive_version }}
         run: python ./.github/utils/docs_search_sync.py
 
       - name: Notify Slack on nightly failure
