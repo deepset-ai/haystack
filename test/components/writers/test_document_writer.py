@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+from typing import Any
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -124,7 +125,7 @@ class TestDocumentWriter:
         # Pipeline YAML carries the lowercase enum value; from_dict must coerce it
         # through __init__ instead of looking up enum member names, and must not
         # mutate the caller's data.
-        data = {
+        data: dict[str, Any] = {
             "type": "haystack.components.writers.document_writer.DocumentWriter",
             "init_parameters": {
                 "document_store": {
