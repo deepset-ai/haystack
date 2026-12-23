@@ -1,7 +1,6 @@
 ---
 fixes:
   - |
-    ``PyPDFToDocument`` now replaces form feed characters (``\f``) inside a page's extracted text with a space.
-    Some PDFs, such as specifications with vector diagrams, have glyphs that pypdf extracts as ``\f``. Since pages are
-    joined with ``\f``, each of them counted as an extra page, so ``DocumentSplitter`` and other components assigned
-    later chunks a ``page_number`` that was too high, in one 1658-page PDF by up to 131 pages.
+    ``PyPDFToDocument`` now replaces form feed characters (``\f``) within
+    individual pages with spaces, preventing incorrect page numbers in
+    downstream components such as ``DocumentSplitter``.
