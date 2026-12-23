@@ -72,10 +72,10 @@ ISO639_TO_NLTK = {
 # Languages that use the danda (।) and double danda (॥) as sentence terminators
 DANDA_LANGUAGES = {"hi", "mr", "bn", "sa", "ne", "gu", "pa", "or", "as", "kn", "te", "ml"}
 
-# A single quote opens a span only at the start of a word and closes it only at the end of one, while an apostrophe
-# between word characters (`don't`, `90's`) stays inside: otherwise the text between two contractions reads as a quote
-# and its sentences never split. Quotes glued to a word (`replied'Hi`) are missed.
-QUOTE_SPANS_RE = re.compile(r'"[^"]*"|(?<!\w)\'(?:[^\']|(?<=\w)\'(?=\w))*\'(?!\w)')
+# A quote opens a span only when not preceded by a word character (so inch marks like `27"` and contractions/possessives
+# like `don't`, `90's` do not open fake quote spans and prevent sentence splitting). For single quotes, an apostrophe
+# between word characters stays inside and closing quotes must not be followed by a word character.
+QUOTE_SPANS_RE = re.compile(r'(?<!\w)"[^"]*"|(?<!\w)\'(?:[^\']|(?<=\w)\'(?=\w))*\'(?!\w)')
 
 # Closing brackets and quotes that can trail a sentence ending, as in `He said "Hi." Bye.` or `(Hi.) Bye.`
 SENTENCE_CLOSING_CHARS_RE = r"[\)\]}\"'’”»]*"
