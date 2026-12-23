@@ -7,6 +7,7 @@ import json
 from collections import defaultdict
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager as ContextManager
+from contextlib import suppress
 from datetime import datetime
 from enum import IntEnum
 from pathlib import Path
@@ -1086,7 +1087,8 @@ class PipelineBase:  # noqa: PLW1641
         Release resources held by the pipeline's components by calling each component's `close` method.
 
         Only the synchronous side of each component is released here; use `close_async` to release async clients.
-        If one component's `close` raises, the remaining components are still closed before the error is re-raised.
+        If a component raises an `Exception`, the pipeline records it and continues closing the other components.
+        When possible, it adds a note to the original exception identifying the component that failed.
 
         :raises Exception: The component's own exception when exactly one component fails to close.
         :raises ExceptionGroup: When more than one component fails to close; it holds every error.
@@ -1107,7 +1109,12 @@ class PipelineBase:  # noqa: PLW1641
         Release resources held by the pipeline's components, using the async close path where available.
 
         Each component is closed with `close_async` if it has one, otherwise with its sync `close`.
-        If one component's close raises, the remaining components are still closed before the error is re-raised.
+        For clients bound to an event loop, use the same loop for `warm_up_async`, `run_async`, and `close_async`.
+        Await `close_async` before that loop shuts down.
+
+        If a component raises an `Exception`, the pipeline records it and continues closing the other components.
+        When possible, it adds a note to the original exception identifying the component that failed.
+        Cancellation interrupts cleanup immediately.
 
         :raises Exception: The component's own exception when exactly one component fails to close.
         :raises ExceptionGroup: When more than one component fails to close; it holds every error.
@@ -1129,9 +1136,12 @@ class PipelineBase:  # noqa: PLW1641
     @staticmethod
     def _record_close_error(component_name: str, error: Exception, errors: list[Exception]) -> None:
         """
-        Log a failed component close with its traceback and keep the error to re-raise once every component is closed.
+        Log the traceback and keep the original exception with its component name for the caller.
         """
         logger.exception("Failed to close component {component_name}", component_name=component_name)
+        # A custom exception that rejects notes must not interrupt cleanup or mask the original failure.
+        with suppress(Exception):
+            error.add_note(f"Failed to close pipeline component {component_name!r}.")
         errors.append(error)
 
     @staticmethod
