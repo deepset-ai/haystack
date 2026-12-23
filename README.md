@@ -39,7 +39,7 @@
 | haystack/components/converters/output\_adapter.py                          |       71 |        1 |     99% |       133 |
 | haystack/components/converters/pdfminer.py                                 |      105 |        0 |    100% |           |
 | haystack/components/converters/pptx.py                                     |      114 |        3 |     97% |121-122, 140 |
-| haystack/components/converters/pypdf.py                                    |      103 |        6 |     94% |192, 209-211, 267-271 |
+| haystack/components/converters/pypdf.py                                    |      103 |        6 |     94% |192, 209-211, 268-272 |
 | haystack/components/converters/txt.py                                      |       34 |        3 |     91% |     88-92 |
 | haystack/components/converters/utils.py                                    |       37 |        0 |    100% |           |
 | haystack/components/converters/xlsx.py                                     |      149 |        4 |     97% |99, 179, 181, 204 |
