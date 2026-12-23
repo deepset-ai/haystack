@@ -15,6 +15,7 @@ from haystack.components.preprocessors.sentence_tokenizer import (
     CustomPunktLanguageVars,
     Language,
     SentenceSplitter,
+    load_sentence_tokenizer,
 )
 
 
@@ -312,3 +313,16 @@ def test_period_context_re_does_not_swallow_unexpected_errors() -> None:
 
     with pytest.raises(RuntimeError, match="unexpected"):
         FailingLanguageVars().period_context_re()
+
+
+def test_load_sentence_tokenizer_downloads_punkt_tab_when_the_language_model_is_missing() -> None:
+    # punkt_tab downloaded before NLTK added Malayalam (February 2025) has no malayalam/ directory
+    def find(resource_name: str) -> str:
+        if resource_name == "tokenizers/punkt_tab/malayalam/":
+            raise LookupError(resource_name)
+        return resource_name
+
+    with patch("nltk.data.find", side_effect=find), patch("nltk.download") as mock_download, patch("nltk.data.load"):
+        load_sentence_tokenizer(language="ml")
+
+    mock_download.assert_called_once_with("punkt_tab")
