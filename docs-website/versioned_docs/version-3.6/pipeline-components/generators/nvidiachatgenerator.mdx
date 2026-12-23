@@ -28,7 +28,7 @@ This Generator enables chat completion using NVIDIA-hosted models.
 
 `NvidiaChatGenerator` enables chat completions using NVIDIA generative models via the NVIDIA API. It is compatible with the [ChatMessage](../../concepts/data-classes/chatmessage.mdx) format for both input and output, ensuring seamless integration in chat-based pipelines.
 
-You can use LLMs self-hosted with NVIDIA NIM or models hosted on the [NVIDIA API Catalog](https://build.nvidia.com/explore/discover). The default model for this component is `meta/llama-3.1-8b-instruct`.
+You can use LLMs self-hosted with NVIDIA NIM or models hosted on the [NVIDIA API Catalog](https://build.nvidia.com/explore/discover). The default model for this component is `nvidia/nemotron-3.5-lightning-30b-a3b`.
 
 To use this integration, you must have an NVIDIA API key. You can provide it with the `NVIDIA_API_KEY` environment variable or by using a [Secret](../../concepts/secret-management.mdx).
 
@@ -89,7 +89,7 @@ from haystack.utils import Secret
 from haystack_integrations.components.generators.nvidia import NvidiaChatGenerator
 
 generator = NvidiaChatGenerator(
-    model="meta/llama-3.1-8b-instruct",
+    model="nvidia/nemotron-3.5-lightning-30b-a3b",
     api_key=Secret.from_env_var("NVIDIA_API_KEY"),
 )
 
@@ -106,7 +106,7 @@ from haystack.utils import Secret
 from haystack_integrations.components.generators.nvidia import NvidiaChatGenerator
 
 llm = NvidiaChatGenerator(
-    model="meta/llama-3.2-11b-vision-instruct",
+    model="nvidia/nemotron-3.5-super-vl-120b-a12b",
     api_key=Secret.from_env_var("NVIDIA_API_KEY"),
 )
 
@@ -137,7 +137,7 @@ pipe.add_component("prompt_builder", ChatPromptBuilder())
 pipe.add_component(
     "llm",
     NvidiaChatGenerator(
-        model="meta/llama-3.1-8b-instruct",
+        model="nvidia/nemotron-3.5-lightning-30b-a3b",
         api_key=Secret.from_env_var("NVIDIA_API_KEY"),
     ),
 )
