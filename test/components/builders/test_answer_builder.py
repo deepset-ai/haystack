@@ -561,6 +561,21 @@ class TestAnswerBuilder:
         referenced_docs = output["answers"][0].documents
         assert [doc.meta["source_index"] for doc in referenced_docs] == [1, 2, 3]
 
+    @pytest.mark.parametrize(
+        "reply, expected",
+        [
+            ("See [1, 3].", [1, 3]),
+            ("See [2 - 4].", [2, 3, 4]),
+            ("See [1, 3 - 4].", [1, 3, 4]),
+            ("Due on [2024 - 01 - 15], see [2, 4].", [2, 4]),
+        ],
+    )
+    def test_run_expands_references_with_spaces(self, reply, expected):
+        docs = [Document(content=f"doc {i}") for i in range(1, 5)]
+        component = AnswerBuilder(reference_pattern=r"\[(\d+)\]", expand_reference_ranges=True)
+        output = component.run(query="test query", replies=[reply], documents=docs)
+        assert [doc.meta["source_index"] for doc in output["answers"][0].documents] == expected
+
     def test_run_does_not_expand_reference_ranges_by_default(self):
         docs = [Document(content=f"doc {i}") for i in range(1, 11)]
         component = AnswerBuilder(reference_pattern=r"\[(\d+)\]", return_only_referenced_documents=True)
