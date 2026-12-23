@@ -18,14 +18,20 @@ def test_from_file_path(tmp_path, request):
     b = ByteStream.from_file_path(test_path)
     assert b.data == test_bytes
     assert b.mime_type is None
+    assert b.meta == {"file_path": str(test_path)}
 
     b = ByteStream.from_file_path(test_path, mime_type="text/plain")
     assert b.data == test_bytes
     assert b.mime_type == "text/plain"
 
-    b = ByteStream.from_file_path(test_path, meta={"foo": "bar"})
+    meta = {"foo": "bar"}
+    b = ByteStream.from_file_path(test_path, meta=meta)
     assert b.data == test_bytes
-    assert b.meta == {"foo": "bar"}
+    assert b.meta == {"file_path": str(test_path), "foo": "bar"}
+    assert meta == {"foo": "bar"}
+
+    b = ByteStream.from_file_path(test_path, meta={"file_path": "logical/source.txt"})
+    assert b.meta == {"file_path": "logical/source.txt"}
 
 
 @pytest.mark.parametrize(

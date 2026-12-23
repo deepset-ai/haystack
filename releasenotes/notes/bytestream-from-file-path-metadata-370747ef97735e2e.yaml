@@ -1,0 +1,5 @@
+---
+enhancements:
+  - |
+    ``ByteStream.from_file_path`` now stores the path under ``file_path`` in the stream's ``meta``,
+    so documents converted from such streams keep their source. A ``file_path`` passed in ``meta`` takes precedence.
