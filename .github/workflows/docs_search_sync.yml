@@ -51,6 +51,8 @@ jobs:
         env:
           DEEPSET_WORKSPACE_DOCS_SEARCH: ${{ secrets.DEEPSET_WORKSPACE_DOCS_SEARCH }}
           DEEPSET_API_KEY_DOCS_SEARCH: ${{ secrets.DEEPSET_API_KEY_DOCS_SEARCH }}
+          # The indexes to check after the sync, comma-separated
+          DEEPSET_INDEXES_DOCS_SEARCH: docs-search-idx
         run: python ./.github/utils/docs_search_sync.py
 
       - name: Notify Slack on nightly failure
