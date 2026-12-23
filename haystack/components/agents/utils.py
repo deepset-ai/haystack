@@ -63,6 +63,10 @@ def _record_llm_usage(state: State, llm_messages: list[ChatMessage]) -> None:
     for msg in llm_messages:
         usage = msg.meta.get("usage")
         if isinstance(usage, dict):
+            # Fill in `total_tokens` for a reply that reports only input and output tokens, so the run's total keeps
+            # counting every call when a `FallbackChatGenerator` mixes generators with different usage conventions.
+            if not _first_numeric(usage, ("total_tokens",)) and (tokens := _context_tokens_from_usage(usage)):
+                usage = {**usage, "total_tokens": tokens}
             current = _accumulate_usage(current or {}, usage)
             updated = True
     if updated:

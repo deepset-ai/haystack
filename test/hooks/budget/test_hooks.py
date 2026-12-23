@@ -99,6 +99,35 @@ class TestTokenBudgetHook:
         assert result["tool_call_counts"]["fetch"] == 2
         assert result["exit_reason"] == "token_budget_exceeded"
 
+    def test_counts_every_call_after_a_fallback_to_another_usage_convention(self):
+        # A FallbackChatGenerator can switch from OpenAIResponsesChatGenerator, which reports `total_tokens`, to
+        # AnthropicChatGenerator, which reports only prompt and completion tokens.
+        def fetch_reply(usage: dict) -> dict:
+            return {
+                "replies": [
+                    ChatMessage.from_assistant(tool_calls=[ToolCall("fetch", {"topic": "x"})], meta={"usage": usage})
+                ]
+            }
+
+        agent = Agent(
+            chat_generator=MockChatGenerator(),
+            tools=[fetch],
+            hooks={"before_llm": [TokenBudgetHook(max_total_tokens=100)]},
+        )
+        agent.warm_up()
+        agent.chat_generator.run = MagicMock(  # type: ignore[method-assign]
+            side_effect=[
+                fetch_reply({"input_tokens": 30, "output_tokens": 10, "total_tokens": 40}),
+                fetch_reply({"prompt_tokens": 50, "completion_tokens": 10}),
+                fetch_reply({"prompt_tokens": 50, "completion_tokens": 10}),
+                {"replies": [ChatMessage.from_assistant("done")]},
+            ]
+        )
+        result = agent.run(messages=[ChatMessage.from_user("hi")])
+        assert agent.chat_generator.run.call_count == 2
+        assert result["exit_reason"] == "token_budget_exceeded"
+        assert result["token_usage"]["total_tokens"] == 100
+
     def test_stops_a_text_only_loop_kept_alive_by_continue_run(self):
         class KeepIterating:
             def run(self, state: State) -> None:

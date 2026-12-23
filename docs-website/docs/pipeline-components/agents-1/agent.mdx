@@ -40,7 +40,7 @@ The `Agent` returns a dictionary containing:
 - `messages`: the full conversation history,
 - `last_message`: the final `ChatMessage` from the agent,
 - `step_count`: the number of steps the agent ran,
-- `token_usage`: aggregated token usage summed across every LLM call in the run,
+- `token_usage`: aggregated token usage summed across every LLM call in the run, including a `total_tokens` that also counts replies whose usage reports only input and output tokens,
 - `tool_call_counts`: how many times each tool was invoked, keyed by tool name,
 - `exit_reason`: why the agent stopped, useful for routing its output downstream,
 - Additional dynamic keys based on `state_schema`.
