@@ -696,7 +696,7 @@ Initialize the MCP tool.
 
 - **name** (<code>str</code>) – Name of the tool to use
 - **server_info** (<code>MCPServerInfo</code>) – Server connection information
-- **description** (<code>str | None</code>) – Custom description (if None, server description will be used)
+- **description** (<code>str | None</code>) – Custom description (if None, the server description is used once connected)
 - **connection_timeout** (<code>int</code>) – Timeout in seconds for server connection
 - **invocation_timeout** (<code>int</code>) – Default timeout in seconds for tool invocations
 - **eager_connect** (<code>bool</code>) – If True, connect to server during initialization.
@@ -748,7 +748,7 @@ Asynchronous tool invocation.
 warm_up() -> None
 ```
 
-Connect and fetch the tool schema unless already connected.
+Connect and fetch the tool schema and description unless already connected.
 
 #### to_dict
 
