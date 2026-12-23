@@ -1,0 +1,9 @@
+---
+fixes:
+  - |
+    ``DocumentWriter`` and ``InMemoryDocumentStore.write_documents()`` now accept a duplicate
+    policy given as a string (for example ``policy="fail"``) and coerce it to the matching
+    ``DuplicatePolicy`` value. Previously a string never equalled any ``DuplicatePolicy``
+    member, so duplicates were silently overwritten — the opposite of the requested policy —
+    and ``DocumentWriter.to_dict()`` crashed with ``AttributeError``. Invalid policy values
+    now raise a ``ValueError`` listing the valid values.

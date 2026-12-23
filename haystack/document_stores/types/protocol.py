@@ -106,12 +106,14 @@ class DocumentStore(Protocol):
         """
         ...
 
-    def write_documents(self, documents: list[Document], policy: DuplicatePolicy = DuplicatePolicy.NONE) -> int:
+    def write_documents(self, documents: list[Document], policy: DuplicatePolicy | str = DuplicatePolicy.NONE) -> int:
         """
         Writes Documents into the DocumentStore.
 
         :param documents: a list of Document objects.
         :param policy: the policy to apply when a Document with the same id already exists in the DocumentStore.
+            A string naming a policy value (for example `"skip"`) is accepted; stores should normalize it
+            with `DuplicatePolicy.coerce`.
             - `DuplicatePolicy.NONE`: Default policy, behaviour depends on the Document Store.
             - `DuplicatePolicy.SKIP`: If a Document with the same id already exists, it is skipped and not written.
             - `DuplicatePolicy.OVERWRITE`: If a Document with the same id already exists, it is overwritten.
