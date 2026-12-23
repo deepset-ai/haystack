@@ -274,3 +274,33 @@ class TestMetaFieldGroupingRanker:
         result: dict[str, Any] = pipeline_reloaded.run(data={"documents": DOC_LIST})
         result = result["ranker"]
         assert result_single == result
+
+    def test_run_dict_group_value_ignores_key_order(self) -> None:
+        docs = [
+            Document(content="A1", meta={"origin": {"source": "A", "nested": {"x": 1, "y": 2}}}),
+            Document(content="B", meta={"origin": {"source": "B", "nested": {"x": 1, "y": 2}}}),
+            Document(content="A2", meta={"origin": {"nested": {"y": 2, "x": 1}, "source": "A"}}),
+        ]
+        ranker = MetaFieldGroupingRanker(group_by="origin")
+        result = ranker.run(documents=docs)
+        assert [doc.content for doc in result["documents"]] == ["A1", "A2", "B"]
+
+    def test_run_dict_subgroup_value_ignores_key_order(self) -> None:
+        docs = [
+            Document(content="subA1", meta={"group": "g", "subgroup": {"a": 1, "b": 2}}),
+            Document(content="subB", meta={"group": "g", "subgroup": {"a": 2, "b": 1}}),
+            Document(content="subA2", meta={"group": "g", "subgroup": {"b": 2, "a": 1}}),
+        ]
+        ranker = MetaFieldGroupingRanker(group_by="group", subgroup_by="subgroup")
+        result = ranker.run(documents=docs)
+        assert [doc.content for doc in result["documents"]] == ["subA1", "subA2", "subB"]
+
+    def test_run_dict_inside_list_ignores_key_order(self) -> None:
+        docs = [
+            Document(content="M1", meta={"origin": [{"source": "A", "page": 1}]}),
+            Document(content="Other", meta={"origin": [{"source": "B", "page": 1}]}),
+            Document(content="M2", meta={"origin": [{"page": 1, "source": "A"}]}),
+        ]
+        ranker = MetaFieldGroupingRanker(group_by="origin")
+        result = ranker.run(documents=docs)
+        assert [doc.content for doc in result["documents"]] == ["M1", "M2", "Other"]
