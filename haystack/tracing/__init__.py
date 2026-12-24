@@ -4,11 +4,5 @@
 
 # ruff: noqa: F401
 
-from haystack.tracing.tracer import (  # noqa: I001 (otherwise we end up with partial imports)
-    Span,
-    Tracer,
-    disable_tracing,
-    enable_tracing,
-    is_tracing_enabled,
-    tracer,
-)
+from haystack.tracing.retrieval_report_tracer import RetrievalReportTracer
+from haystack.tracing.tracer import Span, Tracer, disable_tracing, enable_tracing, is_tracing_enabled, tracer  # noqa: I001 (otherwise we end up with partial imports)
