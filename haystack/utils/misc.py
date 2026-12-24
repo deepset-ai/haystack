@@ -13,9 +13,12 @@ from math import inf
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, overload
 
+import numpy as np
 from numpy import exp, ndarray
 
 from haystack import logging
+
+_BOOL_TYPES = (bool, np.bool_)
 
 if TYPE_CHECKING:
     from haystack.dataclasses import Document
@@ -64,7 +67,7 @@ def _make_metadata_value_hashable(value: Any, *, keep_bool_type: bool = False) -
             "frozenset",
             frozenset(_make_metadata_value_hashable(item, keep_bool_type=keep_bool_type) for item in value),
         )
-    if keep_bool_type and isinstance(value, bool):
+    if keep_bool_type and isinstance(value, _BOOL_TYPES):
         return ("bool", value)
     return value
 

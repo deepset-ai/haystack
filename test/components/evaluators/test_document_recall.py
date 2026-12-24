@@ -5,6 +5,7 @@
 import logging
 from typing import Any
 
+import numpy as np
 import pytest
 
 from haystack import default_from_dict
@@ -44,7 +45,15 @@ def test_container_metadata_comparison(mode: RecallMode, truth: Any, matching: A
 
 @pytest.mark.parametrize(
     "truth, retrieved, expected_score",
-    [(1, True, 0.0), (0, False, 0.0), ([1], [True], 0.0), ({"id": 1}, {"id": True}, 0.0), (1, 1.0, 1.0)],
+    [
+        (1, True, 0.0),
+        (0, False, 0.0),
+        (np.bool_(True), 1, 0.0),
+        (np.bool_(False), 0, 0.0),
+        ([1], [True], 0.0),
+        ({"id": 1}, {"id": True}, 0.0),
+        (1, 1.0, 1.0),
+    ],
 )
 def test_run_with_boolean_metadata_comparison(truth, retrieved, expected_score):
     evaluator = DocumentRecallEvaluator(document_comparison_field="meta.value")
