@@ -9,8 +9,14 @@ import pytest
 
 from haystack.core.component import Component, InputSocket, OutputSocket, component
 from haystack.core.component.component import _hook_component_init
+from haystack.core.component.types import GreedyVariadic, Variadic
 from haystack.core.errors import ComponentError
 from haystack.core.pipeline import Pipeline
+from test.core.component.future_annotations_components import (
+    AsyncVariadicUsingFutureAnnotations,
+    GreedyVariadicUsingFutureAnnotations,
+    VariadicUsingFutureAnnotations,
+)
 
 
 def test_correct_declaration():
@@ -266,6 +272,53 @@ def test_set_input_types_postponed_annotations():
     from haystack.testing.sample_components import HelloUsingFutureAnnotations
 
     assert HelloUsingFutureAnnotations().__haystack_input__._sockets_dict == {"word": InputSocket("word", str)}  # type: ignore[attr-defined]
+
+
+def test_set_input_types_postponed_annotations_variadic():
+    variadic = VariadicUsingFutureAnnotations()
+    variadic_sockets = variadic.__haystack_input__._sockets_dict  # type: ignore[attr-defined]
+    assert variadic_sockets == {"items": InputSocket("items", Variadic[int])}
+    assert variadic_sockets["items"].type is int
+    assert variadic_sockets["items"].is_lazy_variadic is True
+    assert variadic_sockets["items"].is_greedy is False
+    assert variadic_sockets["items"].is_variadic is True
+
+    greedy = GreedyVariadicUsingFutureAnnotations()
+    greedy_sockets = greedy.__haystack_input__._sockets_dict  # type: ignore[attr-defined]
+    assert greedy_sockets == {"items": InputSocket("items", GreedyVariadic[int])}
+    assert greedy_sockets["items"].type is int
+    assert greedy_sockets["items"].is_lazy_variadic is False
+    assert greedy_sockets["items"].is_greedy is True
+    assert greedy_sockets["items"].is_variadic is True
+
+    async_variadic = AsyncVariadicUsingFutureAnnotations()
+    assert async_variadic.__haystack_input__._sockets_dict == {  # type: ignore[attr-defined]
+        "items": InputSocket("items", Variadic[int])
+    }
+
+
+def test_variadic_postponed_annotations_in_pipeline():
+    @component
+    class IntProducer:
+        @component.output_types(value=int)
+        def run(self, value: int) -> dict[str, int]:
+            return {"value": value}
+
+    variadic_pipe = Pipeline()
+    variadic_pipe.add_component("p1", IntProducer())
+    variadic_pipe.add_component("p2", IntProducer())
+    variadic_pipe.add_component("collector", VariadicUsingFutureAnnotations())
+    variadic_pipe.connect("p1.value", "collector.items")
+    variadic_pipe.connect("p2.value", "collector.items")
+    variadic_result = variadic_pipe.run({"p1": {"value": 1}, "p2": {"value": 2}})
+    assert variadic_result == {"collector": {"total": 3}}
+
+    greedy_pipe = Pipeline()
+    greedy_pipe.add_component("p1", IntProducer())
+    greedy_pipe.add_component("collector", GreedyVariadicUsingFutureAnnotations())
+    greedy_pipe.connect("p1.value", "collector.items")
+    greedy_result = greedy_pipe.run({"p1": {"value": 7}})
+    assert greedy_result == {"collector": {"items": [7]}}
 
 
 def test_set_output_types():
