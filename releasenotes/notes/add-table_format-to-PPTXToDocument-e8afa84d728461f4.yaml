@@ -1,0 +1,7 @@
+---
+features:
+  - |
+    ``PPTXToDocument`` can now write slide tables as Markdown with the new ``table_format`` parameter.
+    It accepts ``"csv"``, the default that keeps the current output, and ``"markdown"``, mirroring
+    ``DOCXToDocument``. With ``"markdown"``, the first row of each table becomes the header row, cells
+    spanning several paragraphs are collapsed to one line, and pipes inside a cell are escaped.

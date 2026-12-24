@@ -233,7 +233,8 @@ class PyPDFToDocument:
                 if page_links:
                     extracted_text += "\n\n" + "\n".join(page_links)
 
-            texts.append(extracted_text)
+            # Replace stray form feeds within pages to avoid introducing extra page breaks.
+            texts.append(extracted_text.replace("\f", " "))
         return "\f".join(texts)
 
     @component.output_types(documents=list[Document])

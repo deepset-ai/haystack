@@ -299,9 +299,10 @@ class SlidingWindowCompactor(Compactor):
         :param target_tokens: The size the kept conversation should come in under.
         :param token_counter: The `TokenCounter` to measure messages with.
         :returns: The conversation that survived, with an omission note if configured standing where the removed
-            messages used to sit; or None when there is nothing to remove but an earlier note.
+            messages used to sit; or None when compaction cannot save tokens.
         """
-        if token_counter.count(messages=messages) <= target_tokens:
+        before_tokens = token_counter.count(messages=messages)
+        if before_tokens <= target_tokens:
             return None
         kept, note_index, removable = _task_and_step_split(
             messages=messages,
@@ -330,7 +331,10 @@ class SlidingWindowCompactor(Compactor):
                 }
             },
         )
-        return [*kept[:note_index], note, *kept[note_index:]]
+        compacted = [*kept[:note_index], note, *kept[note_index:]]
+        if token_counter.count(messages=compacted) >= before_tokens:
+            return None
+        return compacted
 
     def to_dict(self) -> dict[str, Any]:
         """

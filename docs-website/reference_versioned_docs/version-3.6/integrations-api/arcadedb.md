@@ -329,7 +329,7 @@ Updates the metadata of all documents that match the provided filters.
 count_documents_by_filter(filters: dict[str, Any]) -> int
 ```
 
-Counts the number of documents matching the provided filter
+Counts the number of documents matching the provided filter.
 
 **Parameters:**
 
@@ -399,8 +399,7 @@ get_metadata_field_unique_values(
 ) -> tuple[list[Any], int]
 ```
 
-Retrieves unique values for a field matching a search term or all possible values
-if no search term is given.
+Retrieves unique values for a field matching a search term, or all values if no search term is given.
 
 **Note**: values of different types are kept distinct even when they compare equal in Python, so
 the int `1`, the float `1.0`, the bool `True` and the str `"1"` are returned as four separate
