@@ -46,6 +46,16 @@ converter = PyPDFToDocument()
 docs = converter.run(sources=[Path("my_file.pdf")])
 ```
 
+Set `extract_metadata=True` to add the document information stored in the PDF to `Document.meta` under `pdf_title`,
+`pdf_author`, `pdf_subject`, `pdf_keywords`, `pdf_creator`, `pdf_producer`, `pdf_created` and `pdf_modified`
+(dates as ISO 8601). Missing or unreadable fields are skipped, and metadata passed to `run(meta=...)` takes precedence:
+
+```python
+converter = PyPDFToDocument(extract_metadata=True)
+docs = converter.run(sources=[Path("my_file.pdf")])
+print(docs[0].meta["pdf_title"])
+```
+
 ### In a pipeline
 
 ```python
