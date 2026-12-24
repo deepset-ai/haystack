@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    ``DocumentSplitter`` with ``split_by="token"`` no longer emits empty documents when a character is
+    encoded across several tokens. Such token windows decode to no text and are now skipped, like the
+    empty splits of the other splitting modes, when ``skip_empty_documents`` is ``True``.

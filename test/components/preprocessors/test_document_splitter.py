@@ -1257,6 +1257,38 @@ class TestSplittingByToken:
             assert docs[0].meta["split_id"] == 0
             assert docs[0].meta["page_number"] == 1
 
+    @staticmethod
+    def _mock_tokenizer_with_shared_offsets(text: str) -> Mock:
+        """
+        Build a tokenizer where the first character spans three tokens.
+
+        The three tokens share the same offsets, like the tokens of an emoji, so the windows that hold only
+        some of them decode to no text.
+        """
+        tokenizer = Mock()
+        tokenizer.encode_ordinary.return_value = list(range(len(text) + 2))
+        offsets = [0, 0, 0, *range(1, len(text))]
+        tokenizer.decode_with_offsets.return_value = (text, offsets)
+        return tokenizer
+
+    def test_split_by_token_skips_windows_without_text(self):
+        splitter = DocumentSplitter(split_by="token", split_length=1)
+        splitter._tiktoken_tokenizer = self._mock_tokenizer_with_shared_offsets("abc")
+
+        docs = splitter._split_by_token(Document(content="abc"))
+
+        assert [d.content for d in docs] == ["a", "b", "c"]
+        assert [d.meta["split_id"] for d in docs] == [0, 1, 2]
+        assert [d.meta["split_idx_start"] for d in docs] == [0, 1, 2]
+
+    def test_split_by_token_keeps_windows_without_text_when_not_skipping(self):
+        splitter = DocumentSplitter(split_by="token", split_length=1, skip_empty_documents=False)
+        splitter._tiktoken_tokenizer = self._mock_tokenizer_with_shared_offsets("abc")
+
+        docs = splitter._split_by_token(Document(content="abc"))
+
+        assert [d.content for d in docs] == ["", "", "a", "b", "c"]
+
 
 @pytest.mark.integration
 class TestSplittingByTokenIntegration:
@@ -1372,3 +1404,21 @@ class TestSplittingByTokenIntegration:
             expected_page = 1 + text[: d.meta["split_idx_start"] + leading_breaks].count("\f")
             assert d.meta["page_number"] == expected_page
         assert docs[-1].meta["page_number"] == 3
+
+    @pytest.mark.parametrize(("split_length", "split_overlap"), [(1, 0), (2, 1)])
+    def test_character_spanning_several_tokens_does_not_produce_empty_documents(self, split_length, split_overlap):
+        splitter = DocumentSplitter(
+            split_by="token", split_length=split_length, split_overlap=split_overlap, tokenizer_encoding="cl100k_base"
+        )
+        text = "🍕🍣🚀"
+        source = Document(content=text)
+
+        chunks = splitter.run(documents=[source])["documents"]
+
+        assert chunks
+        for chunk in chunks:
+            assert chunk.content
+            assert chunk.meta["source_id"] == source.id
+        if split_overlap == 0:
+            assert [chunk.content for chunk in chunks] == ["🍕", "🍣", "🚀"]
+            assert "".join(chunk.content for chunk in chunks) == text

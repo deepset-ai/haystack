@@ -276,6 +276,8 @@ class DocumentSplitter:
         Encodes the full document text to tokens, slices into chunks of `split_length` tokens
         with `split_overlap` overlap, then decodes each chunk back to a string.
         Stops once a chunk reaches the end of the document, avoiding overlap-only trailing chunks.
+        A character can span several tokens, so a chunk can decode to no text; those chunks are skipped
+        when `skip_empty_documents` is True, like the empty splits of the other splitting modes.
         """
         tokens = self._tiktoken_tokenizer.encode_ordinary(doc.content)  # type: ignore[union-attr, arg-type]
         if not tokens:
@@ -305,7 +307,7 @@ class DocumentSplitter:
             if chunk_token_count < self.split_threshold and len(text_splits) > 0:
                 overlap_start = offsets[min(i + self.split_overlap, len(tokens))]
                 text_splits[-1] += full_text[overlap_start:chunk_end]
-            else:
+            elif not (self.skip_empty_documents and chunk_start == chunk_end):
                 text_splits.append(full_text[chunk_start:chunk_end])
                 splits_pages.append(cur_page)
                 splits_start_idxs.append(chunk_start)
