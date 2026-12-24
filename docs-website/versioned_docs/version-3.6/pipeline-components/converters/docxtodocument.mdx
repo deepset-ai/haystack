@@ -38,6 +38,8 @@ pip install python-docx
 ### On its own
 
 ```python
+from datetime import datetime
+
 from haystack.components.converters.docx import DOCXToDocument, DOCXTableFormat
 
 converter = DOCXToDocument()
@@ -79,5 +81,5 @@ pipeline.connect("converter", "cleaner")
 pipeline.connect("cleaner", "splitter")
 pipeline.connect("splitter", "writer")
 
-pipeline.run({"converter": {"sources": file_names}})
+pipeline.run({"converter": {"sources": ["sample.docx"]}})
 ```
