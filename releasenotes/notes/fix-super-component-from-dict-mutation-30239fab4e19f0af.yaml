@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    Fixed ``SuperComponent.from_dict`` changing the dictionary passed to it.
+    The same dictionary can now be loaded more than once.
