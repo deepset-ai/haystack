@@ -79,9 +79,10 @@ class RichConsoleUI(ConfirmationUI):
         :param tool_description: The description of the tool.
         :param tool_params: The parameters to be passed to the tool.
         """
+        # Tool metadata can come from external MCP/OpenAPI servers, so render it as plain text like the params
         lines = [
-            f"[bold yellow]Tool:[/bold yellow] {tool_name}",
-            f"[bold yellow]Description:[/bold yellow] {tool_description}",
+            f"[bold yellow]Tool:[/bold yellow] {escape(_strip_control_characters(tool_name))}",
+            f"[bold yellow]Description:[/bold yellow] {escape(_strip_control_characters(tool_description))}",
             "\n[bold yellow]Arguments:[/bold yellow]",
         ]
 
@@ -191,8 +192,8 @@ class SimpleConsoleUI(ConfirmationUI):
         :param tool_params: The parameters to be passed to the tool.
         """
         print("\n--- Tool Execution Request ---")
-        print(f"Tool: {tool_name}")
-        print(f"Description: {tool_description}")
+        print(f"Tool: {_strip_control_characters(tool_name)}")
+        print(f"Description: {_strip_control_characters(tool_description)}")
         print("Arguments:")
         if tool_params:
             for k, v in tool_params.items():
