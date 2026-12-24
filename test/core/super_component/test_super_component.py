@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import copy
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
@@ -280,6 +281,16 @@ class TestSuperComponent:
 
         deserialized = SuperComponent.from_dict(serialized)
         assert isinstance(deserialized.pipeline, Pipeline)
+
+    def test_from_dict_does_not_mutate_caller_data(self):
+        pipeline = Pipeline()
+        pipeline.add_component("prompt_builder", PromptBuilder("{{query}}"))
+        data = SuperComponent(pipeline=pipeline).to_dict()
+
+        data["init_parameters"]["is_pipeline_async"] = False  # legacy key
+        original = copy.deepcopy(data)
+        SuperComponent.from_dict(data)
+        assert data == original
 
     def test_subclass_serialization(self, rag_pipeline):
         super_comp = SuperComponent(rag_pipeline)
