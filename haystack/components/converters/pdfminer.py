@@ -228,7 +228,8 @@ class PDFMinerToDocument:
             if page_links:
                 text += "\n\n" + "\n".join(page_links)
 
-        return text
+        # Replace stray form feeds within the page to avoid introducing extra page breaks.
+        return text.replace("\f", " ")
 
     def detect_undecoded_cid_characters(self, text: str) -> dict[str, Any]:
         """

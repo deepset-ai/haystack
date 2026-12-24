@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    ``PDFMinerToDocument`` now replaces form feed characters (``\f``) within
+    individual pages with spaces, preventing incorrect page numbers in
+    downstream components such as ``DocumentSplitter``.
