@@ -13,7 +13,7 @@ from haystack import component, default_from_dict, default_to_dict, logging
 from haystack.components.converters.utils import get_bytestream_from_source, normalize_metadata
 from haystack.dataclasses import ByteStream
 
-from haystack.utils.misc import _guess_mime_type  # ruff: isort: skip
+from haystack.utils.misc import _guess_mime_type, _invert_additional_mimetypes  # ruff: isort: skip
 
 # We import CUSTOM_MIMETYPES here to prevent breaking change from moving to haystack.utils.misc
 from haystack.utils.misc import CUSTOM_MIMETYPES  # noqa: F401
@@ -72,9 +72,12 @@ class FileTypeRouter:
             `"unclassified"` and `"failed"` are reserved output names and cannot be used here.
 
         :param additional_mimetypes:
-            A dictionary containing the MIME type to add to the mimetypes package to prevent unsupported or non-native
-            packages from being unclassified.
-            (for example: `{"application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx"}`).
+            A dictionary mapping MIME types to file extensions. Used to classify custom or non-native
+            extensions, and to override Haystack's built-in mappings (``.md``, ``.markdown``, ``.msg``, ``.csv``).
+            These entries take priority over the built-in ``CUSTOM_MIMETYPES`` table and the standard
+            ``mimetypes`` module.
+            (for example: `{"application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx"}`
+            or `{"text/x-markdown": ".md"}`).
 
         :param raise_on_failure:
             If True, raises FileNotFoundError when a file path doesn't exist.
@@ -99,6 +102,9 @@ class FileTypeRouter:
         if additional_mimetypes:
             for mime, ext in additional_mimetypes.items():
                 mimetypes.add_type(mime, ext)
+
+        # Inverted so user-supplied types beat CUSTOM_MIMETYPES when guessing from a path.
+        self._additional_mime_by_extension = _invert_additional_mimetypes(additional_mimetypes)
 
         self.mime_type_patterns = []
         for mime_type in mime_types:
@@ -183,7 +189,9 @@ class FileTypeRouter:
                     mime_types["failed"].append(source)
                     continue
 
-                mime_type = _guess_mime_type(source)
+                mime_type = self._additional_mime_by_extension.get(source.suffix.lower())
+                if mime_type is None:
+                    mime_type = _guess_mime_type(source)
 
             elif isinstance(source, ByteStream):
                 mime_type = source.mime_type

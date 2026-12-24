@@ -96,6 +96,7 @@ class TestDocumentTypeRouter:
         assert loaded_router.mime_type_meta_field == expected_router.mime_type_meta_field
         assert loaded_router.file_path_meta_field == expected_router.file_path_meta_field
         assert loaded_router.additional_mimetypes == expected_router.additional_mimetypes
+        assert loaded_router._additional_mime_by_extension == expected_router._additional_mime_by_extension
 
     def test_run_with_mime_type_meta_field(self):
         docs = [
@@ -250,6 +251,68 @@ class TestDocumentTypeRouter:
         assert len(result["application/vnd.openxmlformats-officedocument.wordprocessingml.document"]) == 1
         assert len(result["text/markdown"]) == 1
         assert len(result["application/vnd.ms-outlook"]) == 1
+
+    @pytest.mark.parametrize(
+        "file_path,override_mime,extension",
+        [
+            ("readme.md", "text/x-markdown", ".md"),
+            ("notes.markdown", "text/x-markdown", ".markdown"),
+            ("email.msg", "application/x-ole-storage", ".msg"),
+            ("data.csv", "application/vnd.ms-excel", ".csv"),
+        ],
+    )
+    def test_additional_mimetypes_override_custom_extensions(self, file_path, override_mime, extension):
+        """User-supplied additional_mimetypes take priority over CUSTOM_MIMETYPES for .md/.markdown/.msg/.csv."""
+        docs = [Document(content="content", meta={"file_path": file_path})]
+        router = DocumentTypeRouter(
+            file_path_meta_field="file_path",
+            mime_types=[override_mime],
+            additional_mimetypes={override_mime: extension},
+        )
+        result = router.run(documents=docs)
+
+        assert len(result[override_mime]) == 1
+        assert "unclassified" not in result
+
+    def test_additional_mimetypes_override_is_case_insensitive(self):
+        docs = [Document(content="content", meta={"file_path": "README.MD"})]
+        router = DocumentTypeRouter(
+            file_path_meta_field="file_path",
+            mime_types=["text/x-markdown"],
+            additional_mimetypes={"text/x-markdown": ".md"},
+        )
+        result = router.run(documents=docs)
+
+        assert len(result["text/x-markdown"]) == 1
+        assert "unclassified" not in result
+
+    def test_default_md_and_csv_without_additional_mimetypes(self):
+        docs = [
+            Document(content="Markdown", meta={"file_path": "readme.md"}),
+            Document(content="CSV", meta={"file_path": "data.csv"}),
+        ]
+        router = DocumentTypeRouter(file_path_meta_field="file_path", mime_types=["text/markdown", "text/csv"])
+        result = router.run(documents=docs)
+
+        assert len(result["text/markdown"]) == 1
+        assert len(result["text/csv"]) == 1
+        assert "unclassified" not in result
+
+    def test_additional_mimetypes_override_does_not_change_default_guess(self):
+        """A router with an override must not change default CUSTOM_MIMETYPES routing on another router."""
+        docs = [Document(content="Markdown", meta={"file_path": "readme.md"})]
+        override_router = DocumentTypeRouter(
+            file_path_meta_field="file_path",
+            mime_types=["text/x-markdown"],
+            additional_mimetypes={"text/x-markdown": ".md"},
+        )
+        default_router = DocumentTypeRouter(file_path_meta_field="file_path", mime_types=["text/markdown"])
+
+        override_result = override_router.run(documents=docs)
+        default_result = default_router.run(documents=docs)
+
+        assert len(override_result["text/x-markdown"]) == 1
+        assert len(default_result["text/markdown"]) == 1
 
     def test_serde_in_pipeline(self):
         document_type_router = DocumentTypeRouter(

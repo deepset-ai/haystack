@@ -1,0 +1,7 @@
+---
+fixes:
+  - |
+    ``FileTypeRouter`` and ``DocumentTypeRouter`` now honor ``additional_mimetypes`` for
+    ``.md``, ``.markdown``, ``.msg``, and ``.csv``. User-supplied mappings take priority
+    over Haystack's built-in MIME type table, so files of those extensions can be routed
+    to a custom type instead of landing in ``unclassified``.

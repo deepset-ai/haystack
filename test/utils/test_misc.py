@@ -12,6 +12,7 @@ from haystack import Document
 from haystack.utils.misc import (
     _deduplicate_documents,
     _guess_mime_type,
+    _invert_additional_mimetypes,
     _normalize_metadata_field_name,
     _parse_dict_from_json,
     _reciprocal_rank_fusion,
@@ -218,6 +219,18 @@ class TestExpandPageRange:
         assert expand_page_range(["3-3"]) == [3]
 
 
+class TestInvertAdditionalMimetypes:
+    def test_none_and_empty_return_empty_map(self):
+        assert _invert_additional_mimetypes(None) == {}
+        assert _invert_additional_mimetypes({}) == {}
+
+    def test_inverts_and_normalizes_extensions(self):
+        assert _invert_additional_mimetypes({"text/x-markdown": ".MD", "text/csv": "CSV"}) == {
+            ".md": "text/x-markdown",
+            ".csv": "text/csv",
+        }
+
+
 class TestGuessMimeType:
     @pytest.mark.parametrize("filename", ["data.csv", "DATA.CSV"])
     def test_csv_is_text_csv_even_if_the_system_maps_it_elsewhere(self, filename):
@@ -225,6 +238,13 @@ class TestGuessMimeType:
         # application/vnd.ms-excel. CSV files must still match "text/csv".
         with patch("haystack.utils.misc.mimetypes.guess_type", return_value=("application/vnd.ms-excel", None)):
             assert _guess_mime_type(Path(filename)) == "text/csv"
+
+    @pytest.mark.parametrize(
+        "filename,expected",
+        [("readme.md", "text/markdown"), ("README.MD", "text/markdown"), ("notes.markdown", "text/markdown")],
+    )
+    def test_markdown_is_text_markdown(self, filename, expected):
+        assert _guess_mime_type(Path(filename)) == expected
 
     def test_other_extensions_still_use_the_system_guess(self):
         with patch("haystack.utils.misc.mimetypes.guess_type", return_value=("application/pdf", None)):

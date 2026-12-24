@@ -9,7 +9,7 @@ from pathlib import Path
 
 from haystack import component
 from haystack.dataclasses import Document
-from haystack.utils.misc import _guess_mime_type
+from haystack.utils.misc import _guess_mime_type, _invert_additional_mimetypes
 
 
 @component
@@ -76,8 +76,10 @@ class DocumentTypeRouter:
             `mime_type_meta_field` is not provided or missing in a document.
         :param additional_mimetypes:
             Optional dictionary mapping MIME types to file extensions to enhance or override the standard
-            `mimetypes` module. Useful when working with uncommon or custom file types.
-            For example: `{"application/vnd.custom-type": ".custom"}`.
+            `mimetypes` module and Haystack's built-in ``CUSTOM_MIMETYPES`` (``.md``, ``.markdown``, ``.msg``,
+            ``.csv``). These entries take priority over the built-in table. Useful when working with uncommon
+            or custom file types, or when a downstream component is keyed to a different MIME type.
+            For example: `{"application/vnd.custom-type": ".custom"}` or `{"text/x-markdown": ".md"}`.
 
         :raises ValueError: If `mime_types` is empty, uses the reserved name `"unclassified"`, or if both
             `mime_type_meta_field` and `file_path_meta_field` are not provided.
@@ -102,6 +104,9 @@ class DocumentTypeRouter:
         if additional_mimetypes:
             for mime, ext in additional_mimetypes.items():
                 mimetypes.add_type(mime, ext)
+
+        # Inverted so user-supplied types beat CUSTOM_MIMETYPES when guessing from a path.
+        self._additional_mime_by_extension = _invert_additional_mimetypes(additional_mimetypes)
 
         self._mime_type_patterns = []
         for mime_type in mime_types:
@@ -136,7 +141,10 @@ class DocumentTypeRouter:
 
             if mime_type is None and file_path:
                 # if mime_type is not provided, try to guess it from the file path
-                mime_type = _guess_mime_type(Path(file_path))
+                path = Path(file_path)
+                mime_type = self._additional_mime_by_extension.get(path.suffix.lower())
+                if mime_type is None:
+                    mime_type = _guess_mime_type(path)
 
             matched = False
             if mime_type:

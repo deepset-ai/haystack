@@ -92,6 +92,7 @@ class TestFileTypeRouter:
 
         assert loaded_router.mime_types == expected_router.mime_types
         assert loaded_router._additional_mimetypes == expected_router._additional_mimetypes
+        assert loaded_router._additional_mime_by_extension == expected_router._additional_mime_by_extension
 
     def test_run(self, test_files_path):
         """
@@ -507,6 +508,66 @@ class TestFileTypeRouter:
         # assert the file was classified under the custom mime type
         assert custom_mime_type in mappings
         assert test_file in mappings[custom_mime_type]
+
+    @pytest.mark.parametrize(
+        "extension,override_mime",
+        [
+            (".md", "text/x-markdown"),
+            (".markdown", "text/x-markdown"),
+            (".msg", "application/x-ole-storage"),
+            (".csv", "application/vnd.ms-excel"),
+        ],
+    )
+    def test_additional_mimetypes_override_custom_extensions(self, tmp_path, extension, override_mime):
+        """User-supplied additional_mimetypes take priority over CUSTOM_MIMETYPES for .md/.markdown/.msg/.csv."""
+        test_file = tmp_path / f"test{extension}"
+        test_file.touch()
+
+        router = FileTypeRouter(mime_types=[override_mime], additional_mimetypes={override_mime: extension})
+        output = router.run(sources=[test_file])
+
+        assert override_mime in output
+        assert test_file in output[override_mime]
+        assert "unclassified" not in output
+
+    def test_additional_mimetypes_override_is_case_insensitive(self, tmp_path):
+        test_file = tmp_path / "README.MD"
+        test_file.touch()
+
+        router = FileTypeRouter(mime_types=["text/x-markdown"], additional_mimetypes={"text/x-markdown": ".md"})
+        output = router.run(sources=[test_file])
+
+        assert test_file in output["text/x-markdown"]
+        assert "unclassified" not in output
+
+    def test_default_md_and_csv_without_additional_mimetypes(self, tmp_path):
+        md_file = tmp_path / "readme.md"
+        csv_file = tmp_path / "data.csv"
+        md_file.touch()
+        csv_file.touch()
+
+        router = FileTypeRouter(mime_types=["text/markdown", "text/csv"])
+        output = router.run(sources=[md_file, csv_file])
+
+        assert md_file in output["text/markdown"]
+        assert csv_file in output["text/csv"]
+        assert "unclassified" not in output
+
+    def test_additional_mimetypes_override_does_not_change_default_guess(self, tmp_path):
+        """A router with an override must not change default CUSTOM_MIMETYPES routing on another router."""
+        md_file = tmp_path / "readme.md"
+        md_file.touch()
+
+        override_router = FileTypeRouter(
+            mime_types=["text/x-markdown"], additional_mimetypes={"text/x-markdown": ".md"}
+        )
+        default_router = FileTypeRouter(mime_types=["text/markdown"])
+
+        override_output = override_router.run(sources=[md_file])
+        default_output = default_router.run(sources=[md_file])
+
+        assert md_file in override_output["text/x-markdown"]
+        assert md_file in default_output["text/markdown"]
 
     def test_non_existent_file(self):
         """

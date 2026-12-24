@@ -109,9 +109,37 @@ def expit(x: float | ndarray[Any, Any]) -> float | ndarray[Any, Any]:
     return 1 / (1 + exp(-x))
 
 
+def _invert_additional_mimetypes(additional_mimetypes: dict[str, str] | None) -> dict[str, str]:
+    """
+    Invert ``additional_mimetypes`` (MIME type -> extension) into a lowercase extension -> MIME type map.
+
+    Extensions are lowercased and given a leading dot so lookups can use ``Path.suffix.lower()``.
+    User-supplied mappings take priority over ``CUSTOM_MIMETYPES`` when this map is consulted first.
+
+    :param additional_mimetypes: Optional dictionary mapping MIME types to file extensions.
+    :returns: A dictionary mapping normalized file extensions (e.g. ``".md"``) to MIME types.
+    """
+    if not additional_mimetypes:
+        return {}
+
+    inverted: dict[str, str] = {}
+    for mime_type, extension in additional_mimetypes.items():
+        normalized_extension = extension.lower()
+        if not normalized_extension.startswith("."):
+            normalized_extension = f".{normalized_extension}"
+        inverted[normalized_extension] = mime_type
+    return inverted
+
+
 def _guess_mime_type(path: Path) -> str | None:
     """
     Guess the MIME type of the provided file path.
+
+    For extensions in ``CUSTOM_MIMETYPES`` (``.md``, ``.markdown``, ``.msg``, ``.csv``), the built-in
+    table always wins over the system ``mimetypes`` guess. This keeps those types stable across
+    platforms, including the Windows ``.csv`` pin (Excel registers ``.csv`` as
+    ``application/vnd.ms-excel``). ``FileTypeRouter`` and ``DocumentTypeRouter`` apply
+    user-supplied ``additional_mimetypes`` before calling this function.
 
     :param path: The file path to get the MIME type for.
 
@@ -119,7 +147,7 @@ def _guess_mime_type(path: Path) -> str | None:
     """
     extension = path.suffix.lower()
     mime_type = mimetypes.guess_type(path.as_posix())[0]
-    # lookup custom mappings if the mime type is not found
+    # Prefer CUSTOM_MIMETYPES over the system guess so .md/.csv/etc. have a stable type.
     return CUSTOM_MIMETYPES.get(extension, mime_type)
 
 
