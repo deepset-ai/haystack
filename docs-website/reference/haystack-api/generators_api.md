@@ -115,8 +115,8 @@ __init__(
     ),
     organization: str | None = None,
     streaming_callback: StreamingCallbackT | None = None,
-    timeout: float | None = None,
-    max_retries: int | None = None,
+    timeout: float | None = _DEFAULT_TIMEOUT,
+    max_retries: int | None = _DEFAULT_MAX_RETRIES,
     generation_kwargs: dict[str, Any] | None = None,
     default_headers: dict[str, str] | None = None,
     tools: ToolsType | None = None,
@@ -151,12 +151,10 @@ Initialize the Azure OpenAI Chat Generator component.
 - **streaming_callback** (<code>StreamingCallbackT | None</code>) – A callback function called when a new token is received from the stream.
   It accepts [StreamingChunk](https://docs.haystack.deepset.ai/docs/data-classes#streamingchunk)
   as an argument.
-- **timeout** (<code>float | None</code>) – Timeout for OpenAI client calls. If not set, it defaults to either the
-  `OPENAI_TIMEOUT` environment variable, or 30 seconds.
-  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
-- **max_retries** (<code>int | None</code>) – Maximum number of retries to contact OpenAI after an internal error.
-  If not set, it defaults to either the `OPENAI_MAX_RETRIES` environment variable, or set to 5.
-  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
+- **timeout** (<code>float | None</code>) – Timeout for Azure OpenAI client calls, in seconds.
+  Defaults to 30, including when set to `None`.
+- **max_retries** (<code>int | None</code>) – Maximum number of retries for failed Azure OpenAI client calls.
+  Defaults to 5, including when set to `None`.
 - **generation_kwargs** (<code>dict\[str, Any\] | None</code>) – Other parameters to use for the model. These parameters are sent directly to
   the OpenAI endpoint. For details, see [OpenAI documentation](https://platform.openai.com/docs/api-reference/chat).
   Some of the supported parameters:
@@ -354,8 +352,8 @@ __init__(
     streaming_callback: StreamingCallbackT | None = None,
     organization: str | None = None,
     generation_kwargs: dict[str, Any] | None = None,
-    timeout: float | None = None,
-    max_retries: int | None = None,
+    timeout: float | None = _DEFAULT_TIMEOUT,
+    max_retries: int | None = _DEFAULT_MAX_RETRIES,
     tools: ToolsType | list[dict] | None = None,
     tools_strict: bool = False,
     http_client_kwargs: dict[str, Any] | None = None,
@@ -379,12 +377,10 @@ Initialize the AzureOpenAIResponsesChatGenerator component.
 - **streaming_callback** (<code>StreamingCallbackT | None</code>) – A callback function called when a new token is received from the stream.
   It accepts [StreamingChunk](https://docs.haystack.deepset.ai/docs/data-classes#streamingchunk)
   as an argument.
-- **timeout** (<code>float | None</code>) – Timeout for OpenAI client calls. If not set, it defaults to either the
-  `OPENAI_TIMEOUT` environment variable, or 30 seconds.
-  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
-- **max_retries** (<code>int | None</code>) – Maximum number of retries to contact OpenAI after an internal error.
-  If not set, it defaults to either the `OPENAI_MAX_RETRIES` environment variable, or set to 5.
-  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
+- **timeout** (<code>float | None</code>) – Timeout for Azure OpenAI client calls, in seconds.
+  Defaults to 30, including when set to `None`.
+- **max_retries** (<code>int | None</code>) – Maximum number of retries for failed Azure OpenAI client calls.
+  Defaults to 5, including when set to `None`.
 - **generation_kwargs** (<code>dict\[str, Any\] | None</code>) – Other parameters to use for the model. These parameters are sent
   directly to the OpenAI endpoint.
   See OpenAI [documentation](https://platform.openai.com/docs/api-reference/responses) for
@@ -460,33 +456,23 @@ Deserialize this component from a dictionary.
 
 A chat generator wrapper that tries multiple chat generators sequentially.
 
-It forwards all parameters transparently to the underlying chat generators and returns the first successful result.
-Calls chat generators sequentially until one succeeds. Falls back on any exception raised by a generator.
+If a generator raises an exception during generation, the wrapper tries the next generator in the list.
+It forwards the run parameters to each generator it tries and returns the replies from the first successful
+generator, along with metadata about which generators were tried.
+
 You can also enable fallback when any reply is blocked by a content filter or cut short by a token limit.
-If all chat generators fail, it raises a RuntimeError with details.
+If all chat generators fail, it raises a `RuntimeError` listing the failed generators and the last error.
 
-Timeout enforcement is fully delegated to the underlying chat generators. The fallback mechanism will only
-work correctly if the underlying chat generators implement proper timeout handling and raise exceptions
-when timeouts occur. For predictable latency guarantees, ensure your chat generators:
+Configure `timeout` and `max_retries` on the underlying chat generators. Each generator enforces its own timeout
+and handles its own retries before returning a reply or raising an exception.
 
-- Support a `timeout` parameter in their initialization
-- Implement timeout as total wall-clock time (shared deadline for both streaming and non-streaming)
-- Raise timeout exceptions (e.g., TimeoutError, asyncio.TimeoutError, httpx.TimeoutException) when exceeded
+Examples of exceptions that trigger fallback include:
 
-Note: Most well-implemented chat generators (OpenAI, Anthropic, Cohere, etc.) support timeout parameters
-with consistent semantics. For HTTP-based LLM providers, a single timeout value (e.g., `timeout=30`)
-typically applies to all connection phases: connection setup, read, write, and pool. For streaming
-responses, read timeout is the maximum gap between chunks. For non-streaming, it's the time limit for
-receiving the complete response.
-
-Fail over is automatically triggered when a generator raises any exception, including:
-
-- Timeout errors (if the generator implements and raises them)
+- Timeout errors
 - Rate limit errors (429)
 - Authentication errors (401)
 - Context length errors (400)
-- Server errors (500+)
-- Any other exception
+- Server errors (5xx)
 
 #### __init__
 
@@ -1069,8 +1055,8 @@ __init__(
     api_base_url: str | None = None,
     organization: str | None = None,
     generation_kwargs: dict[str, Any] | None = None,
-    timeout: float | None = None,
-    max_retries: int | None = None,
+    timeout: float | None = _DEFAULT_TIMEOUT,
+    max_retries: int | None = _DEFAULT_MAX_RETRIES,
     tools: ToolsType | None = None,
     tools_strict: bool = False,
     http_client_kwargs: dict[str, Any] | None = None,
@@ -1130,12 +1116,10 @@ Creates an instance of OpenAIChatGenerator. Unless specified otherwise in `model
     For detailed information on JSON mode, see the [OpenAI Structured Outputs documentation](https://platform.openai.com/docs/guides/structured-outputs#json-mode).
   - For structured outputs with streaming,
     the `response_format` must be a JSON schema and not a Pydantic model.
-- **timeout** (<code>float | None</code>) – Timeout for OpenAI client calls. If not set, it defaults to either the
-  `OPENAI_TIMEOUT` environment variable, or 30 seconds.
-  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
-- **max_retries** (<code>int | None</code>) – Maximum number of retries to contact OpenAI after an internal error.
-  If not set, it defaults to either the `OPENAI_MAX_RETRIES` environment variable, or set to 5.
-  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
+- **timeout** (<code>float | None</code>) – Timeout for OpenAI client calls, in seconds.
+  Defaults to 30, including when set to `None`.
+- **max_retries** (<code>int | None</code>) – Maximum number of retries for failed OpenAI client calls.
+  Defaults to 5, including when set to `None`.
 - **tools** (<code>ToolsType | None</code>) – A list of Tool and/or Toolset objects, or a single Toolset for which the model can prepare calls.
 - **tools_strict** (<code>bool</code>) – Whether to enable strict schema adherence for tool calls. If set to `True`, the model will follow exactly
   the schema provided in the `parameters` field of the tool definition, but this may increase latency.
@@ -1348,8 +1332,8 @@ __init__(
     api_base_url: str | None = None,
     organization: str | None = None,
     generation_kwargs: dict[str, Any] | None = None,
-    timeout: float | None = None,
-    max_retries: int | None = None,
+    timeout: float | None = _DEFAULT_TIMEOUT,
+    max_retries: int | None = _DEFAULT_MAX_RETRIES,
     tools: ToolsType | list[dict] | None = None,
     tools_strict: bool = False,
     http_client_kwargs: dict[str, Any] | None = None,
@@ -1417,12 +1401,10 @@ Creates an instance of OpenAIResponsesChatGenerator. Uses OpenAI's gpt-5.6-terra
     outputs. This enables reasoning items to be used in multi-turn conversations when using the
     Responses API statelessly (like when the store parameter is set to false, or when an organization
     is enrolled in the zero data retention program).
-- **timeout** (<code>float | None</code>) – Timeout for OpenAI client calls. If not set, it defaults to either the
-  `OPENAI_TIMEOUT` environment variable, or 30 seconds.
-  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
-- **max_retries** (<code>int | None</code>) – Maximum number of retries to contact OpenAI after an internal error.
-  If not set, it defaults to either the `OPENAI_MAX_RETRIES` environment variable, or set to 5.
-  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
+- **timeout** (<code>float | None</code>) – Timeout for OpenAI client calls, in seconds.
+  Defaults to 30, including when set to `None`.
+- **max_retries** (<code>int | None</code>) – Maximum number of retries for failed OpenAI client calls.
+  Defaults to 5, including when set to `None`.
 - **tools** (<code>ToolsType | list\[dict\] | None</code>) – The tools that the model can use to prepare calls. This parameter can accept either a
   mixed list of Haystack `Tool` objects and Haystack `Toolset`. Or you can pass a dictionary of
   OpenAI/MCP tool definitions.
@@ -1607,8 +1589,8 @@ __init__(
     api_key: Secret = Secret.from_env_var("OPENAI_API_KEY"),
     api_base_url: str | None = None,
     organization: str | None = None,
-    timeout: float | None = None,
-    max_retries: int | None = None,
+    timeout: float | None = _DEFAULT_TIMEOUT,
+    max_retries: int | None = _DEFAULT_MAX_RETRIES,
     http_client_kwargs: dict[str, Any] | None = None,
 ) -> None
 ```
@@ -1627,12 +1609,10 @@ Creates an instance of OpenAIImageGenerator. Unless specified otherwise in `mode
 - **api_key** (<code>Secret</code>) – The OpenAI API key to connect to OpenAI.
 - **api_base_url** (<code>str | None</code>) – An optional base URL.
 - **organization** (<code>str | None</code>) – The Organization ID, defaults to `None`.
-- **timeout** (<code>float | None</code>) – Timeout for OpenAI Client calls. If not set, it is inferred from the `OPENAI_TIMEOUT` environment variable
-  or set to 30.
-  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
-- **max_retries** (<code>int | None</code>) – Maximum retries to establish contact with OpenAI if it returns an internal error. If not set, it is inferred
-  from the `OPENAI_MAX_RETRIES` environment variable or set to 5.
-  Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
+- **timeout** (<code>float | None</code>) – Timeout for OpenAI client calls, in seconds.
+  Defaults to 30, including when set to `None`.
+- **max_retries** (<code>int | None</code>) – Maximum number of retries for failed OpenAI client calls.
+  Defaults to 5, including when set to `None`.
 - **http_client_kwargs** (<code>dict\[str, Any\] | None</code>) – A dictionary of keyword arguments to configure a custom `httpx.Client`or `httpx.AsyncClient`.
   For more information, see the [HTTPX documentation](https://www.python-httpx.org/api/#client).
 

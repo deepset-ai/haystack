@@ -68,8 +68,8 @@ run(documents: list[Document], top_p: float | None = None) -> dict[str, Any]
 
 Filters documents using top-p sampling based on their scores.
 
-If the specified top_p results in no documents being selected (especially in cases of a low top_p value), the
-method returns the document with the highest score.
+Includes the highest-scoring documents up to and including the one that brings the cumulative probability to
+or past `top_p`.
 
 **Parameters:**
 

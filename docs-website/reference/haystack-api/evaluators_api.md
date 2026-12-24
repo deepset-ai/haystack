@@ -435,7 +435,9 @@ All lists must have the same length.
 
 Evaluator that calculates the mean reciprocal rank of the retrieved documents.
 
-MRR measures how high the first retrieved document is ranked.
+For each question, the reciprocal rank is 1 divided by the rank of the first relevant document
+in the retrieved results, or 0 if no relevant document is found. MRR averages these scores
+across questions.
 Each question can have multiple ground truth documents and multiple retrieved documents.
 
 `DocumentMRREvaluator` doesn't normalize its inputs, the `DocumentCleaner` component
@@ -455,13 +457,13 @@ result = evaluator.run(
     ],
     retrieved_documents=[
         [Document(content="France")],
-        [Document(content="9th century"), Document(content="10th century"), Document(content="9th")],
+        [Document(content="10th century"), Document(content="9th century"), Document(content="9th")],
     ],
 )
 print(result["individual_scores"])
-# [1.0, 1.0]
+# [1.0, 0.5]
 print(result["score"])
-# 1.0
+# 0.75
 ```
 
 #### __init__

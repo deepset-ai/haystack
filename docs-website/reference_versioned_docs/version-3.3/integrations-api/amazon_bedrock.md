@@ -397,6 +397,8 @@ __init__(
     meta_fields_to_embed: list[str] | None = None,
     embedding_separator: str = "\n",
     boto3_config: dict[str, Any] | None = None,
+    *,
+    model_family: EmbeddingModelFamily | None = None,
     **kwargs: Any
 ) -> None
 ```
@@ -420,6 +422,7 @@ and `aws_region_name`.
   To find all supported models, refer to the Amazon Bedrock
   [documentation](https://docs.aws.amazon.com/bedrock/latest/userguide/models-supported.html) and
   filter for "embedding", then select models from the Amazon Titan and Cohere series.
+  Inference profile IDs and ARNs are accepted too. If the ID doesn't name the model, set `model_family`.
 - **aws_access_key_id** (<code>Secret | None</code>) – AWS access key ID.
 - **aws_secret_access_key** (<code>Secret | None</code>) – AWS secret access key.
 - **aws_session_token** (<code>Secret | None</code>) – AWS session token.
@@ -434,12 +437,19 @@ and `aws_region_name`.
 - **boto3_config** (<code>dict\[str, Any\] | None</code>) – Dictionary of configuration options for the underlying Boto3 client.
   Can be used to tune [retry behavior](https://docs.aws.amazon.com/boto3/latest/guide/retries.html)
   and other low-level settings like timeouts and connection management.
-- **kwargs** (<code>Any</code>) – Additional parameters to pass for model inference. For example, `input_type` and `truncate` for
-  Cohere models, or `dimensions` and `normalize` for Amazon Titan Text Embeddings V2.
+- **model_family** (<code>EmbeddingModelFamily | None</code>) – The model family that determines the request and response format, `"cohere"` or
+  `"titan"`. Set it when `model` doesn't name the model, for example for an
+  [application inference profile](https://docs.aws.amazon.com/bedrock/latest/userguide/inference-profiles.html)
+  ARN. If not set, the family is detected from `model`.
+  With `"titan"` and such an ARN, `dimensions` and `normalize` are sent as configured, so set them only if
+  the profile uses Amazon Titan Text Embeddings V2.
+- **kwargs** (<code>Any</code>) – Additional parameters to pass for model inference. For example, `input_type`, `truncate`, and
+  `output_dimension` (Cohere Embed v4 only) for Cohere models, or `dimensions` and `normalize` for
+  Amazon Titan Text Embeddings V2.
 
 **Raises:**
 
-- <code>ValueError</code> – If the model is not supported.
+- <code>ValueError</code> – If the model is not supported or `model_family` is invalid.
 - <code>AmazonBedrockConfigurationError</code> – If the AWS environment is not configured correctly.
 
 #### warm_up
@@ -573,6 +583,7 @@ __init__(
     meta_fields_to_embed: list[str] | None = None,
     embedding_separator: str = "\n",
     boto3_config: dict[str, Any] | None = None,
+    model_family: EmbeddingModelFamily | None = None,
     **kwargs: Any
 ) -> None
 ```
@@ -588,6 +599,7 @@ Creates a AmazonBedrockDocumentImageEmbedder component.
   To find all supported models, refer to the Amazon Bedrock
   [documentation](https://docs.aws.amazon.com/bedrock/latest/userguide/models-supported.html) and
   filter for "embedding", then select multimodal models from the Amazon Titan and Cohere series.
+  Inference profile IDs and ARNs are accepted too. If the ID doesn't name the model, set `model_family`.
 - **aws_access_key_id** (<code>Secret | None</code>) – AWS access key ID.
 - **aws_secret_access_key** (<code>Secret | None</code>) – AWS secret access key.
 - **aws_session_token** (<code>Secret | None</code>) – AWS session token.
@@ -601,19 +613,25 @@ Creates a AmazonBedrockDocumentImageEmbedder component.
   when working with models that have resolution constraints or when transmitting images to remote services.
 - **progress_bar** (<code>bool</code>) – If `True`, shows a progress bar when embedding documents.
 - **include_content** (<code>bool</code>) – Whether to embed `Document.content` together with the image. Currently supported only
-  for models whose identifier contains `cohere.embed-v4`.
+  for Cohere Embed v4. If `model` doesn't name the model and `model_family` is `"cohere"`, the model can't be
+  checked, so set it only if the inference profile uses Cohere Embed v4.
 - **meta_fields_to_embed** (<code>list\[str\] | None</code>) – Metadata fields to include with `Document.content` when `include_content=True`.
 - **embedding_separator** (<code>str</code>) – Separator used to concatenate metadata values and `Document.content`.
 - **boto3_config** (<code>dict\[str, Any\] | None</code>) – Dictionary of configuration options for the underlying Boto3 client.
   Can be used to tune [retry behavior](https://docs.aws.amazon.com/boto3/latest/guide/retries.html)
   and other low-level settings like timeouts and connection management.
+- **model_family** (<code>EmbeddingModelFamily | None</code>) – The model family that determines the request and response format, `"cohere"` or
+  `"titan"`. Set it when `model` doesn't name the model, for example for an
+  [application inference profile](https://docs.aws.amazon.com/bedrock/latest/userguide/inference-profiles.html)
+  ARN. If not set, the family is detected from `model`.
 - **kwargs** (<code>Any</code>) – Additional parameters to pass for model inference.
-  For example, `embeddingConfig` for Amazon Titan models and
-  `embedding_types` for Cohere models.
+  For example, `embeddingConfig` for Amazon Titan models, and `embedding_types` and
+  `output_dimension` (Cohere Embed v4 only) for Cohere models.
 
 **Raises:**
 
-- <code>ValueError</code> – If the model is not supported.
+- <code>ValueError</code> – If the model is not supported, `model_family` is invalid, `include_content` is set for a
+  model other than Cohere Embed v4, or multiple `embedding_types` are provided.
 - <code>AmazonBedrockConfigurationError</code> – If the AWS environment is not configured correctly.
 
 #### warm_up
@@ -726,6 +744,8 @@ __init__(
         "AWS_PROFILE", strict=False
     ),
     boto3_config: dict[str, Any] | None = None,
+    *,
+    model_family: EmbeddingModelFamily | None = None,
     **kwargs: Any
 ) -> None
 ```
@@ -749,6 +769,7 @@ and `aws_region_name`.
   To find all supported models, refer to the Amazon Bedrock
   [documentation](https://docs.aws.amazon.com/bedrock/latest/userguide/models-supported.html) and
   filter for "embedding", then select models from the Amazon Titan and Cohere series.
+  Inference profile IDs and ARNs are accepted too. If the ID doesn't name the model, set `model_family`.
 - **aws_access_key_id** (<code>Secret | None</code>) – AWS access key ID.
 - **aws_secret_access_key** (<code>Secret | None</code>) – AWS secret access key.
 - **aws_session_token** (<code>Secret | None</code>) – AWS session token.
@@ -757,12 +778,19 @@ and `aws_region_name`.
 - **boto3_config** (<code>dict\[str, Any\] | None</code>) – Dictionary of configuration options for the underlying Boto3 client.
   Can be used to tune [retry behavior](https://docs.aws.amazon.com/boto3/latest/guide/retries.html)
   and other low-level settings like timeouts and connection management.
-- **kwargs** (<code>Any</code>) – Additional parameters to pass for model inference. For example, `input_type` and `truncate` for
-  Cohere models, or `dimensions` and `normalize` for Amazon Titan Text Embeddings V2.
+- **model_family** (<code>EmbeddingModelFamily | None</code>) – The model family that determines the request and response format, `"cohere"` or
+  `"titan"`. Set it when `model` doesn't name the model, for example for an
+  [application inference profile](https://docs.aws.amazon.com/bedrock/latest/userguide/inference-profiles.html)
+  ARN. If not set, the family is detected from `model`.
+  With `"titan"` and such an ARN, `dimensions` and `normalize` are sent as configured, so set them only if
+  the profile uses Amazon Titan Text Embeddings V2.
+- **kwargs** (<code>Any</code>) – Additional parameters to pass for model inference. For example, `input_type`, `truncate`, and
+  `output_dimension` (Cohere Embed v4 only) for Cohere models, or `dimensions` and `normalize` for
+  Amazon Titan Text Embeddings V2.
 
 **Raises:**
 
-- <code>ValueError</code> – If the model is not supported.
+- <code>ValueError</code> – If the model is not supported or `model_family` is invalid.
 - <code>AmazonBedrockConfigurationError</code> – If the AWS environment is not configured correctly.
 
 #### warm_up

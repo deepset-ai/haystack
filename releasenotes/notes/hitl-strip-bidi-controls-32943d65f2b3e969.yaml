@@ -1,0 +1,7 @@
+---
+security:
+  - |
+    ``RichConsoleUI`` and ``SimpleConsoleUI`` now also remove Unicode bidirectional control characters, such as the
+    right-to-left override (U+202E), from tool parameter keys and values before showing them. These characters
+    reorder the text around them, so an LLM-generated parameter could be displayed differently from what the tool
+    receives. Only the displayed text changes: the parameters passed to the tool stay the same.

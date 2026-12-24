@@ -40,7 +40,8 @@ except ImportError:
 
 _NEEDS_PACKAGES = (
     "check_spec.py needs PyYAML and jsonschema. Both come with Haystack: run the script with the Python of a project "
-    "that has haystack-ai installed, or with: uv run --with pyyaml --with jsonschema python check_spec.py ..."
+    "that has haystack-ai installed, or with: "
+    "uv run --no-project --with pyyaml --with jsonschema python check_spec.py ..."
 )
 _SCHEMA_PATH = Path(__file__).resolve().parent.parent / "assets" / "spec-0.1.schema.json"
 

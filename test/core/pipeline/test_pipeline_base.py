@@ -2319,6 +2319,22 @@ class TestPipelineConnect:
         with pytest.raises(PipelineConnectError, match=re.escape(expected)):
             pipe.connect(sender="producer.callback", receiver="consumer.callback")
 
+    def test_connect_error_displays_variable_length_tuple_types(self):
+        producer = component_class(name="Producer", output_types={"values": tuple[int, ...]})()
+        consumer = component_class(name="Consumer", input_types={"values": tuple[str, ...]})()
+        pipe = Pipeline()
+        pipe.add_component(name="producer", instance=producer)
+        pipe.add_component(name="consumer", instance=consumer)
+
+        expected = (
+            "Cannot connect 'producer.values' with 'consumer.values': "
+            "their declared input and output types do not match.\n"
+            "'producer':\n - values: tuple[int, ...]\n"
+            "'consumer':\n - values: tuple[str, ...] (available)"
+        )
+        with pytest.raises(PipelineConnectError, match=re.escape(expected)):
+            pipe.connect(sender="producer.values", receiver="consumer.values")
+
     def test_connect_with_multiple_sender_connections_with_same_type_and_differing_name(self):
         comp1 = component_class("Comp1", output_types={"val1": int, "val2": int})()
         comp2 = component_class("Comp2", input_types={"value": int})()
@@ -2894,7 +2910,7 @@ class TestValidateInput:
         ):
             pipe.validate_input(data={"comp1": {"input_": "test"}, "comp2": {"input_": "extra_input"}})
 
-    def test_validate_multiple_connections_to_auto_variadic_input(self):
+    def test_validate_connected_list_input_preserves_socket(self):
         @component
         class ListAcceptor:
             @component.output_types(result=list[int])
@@ -2909,10 +2925,7 @@ class TestValidateInput:
         pipe.connect("comp1.result", "comp2.numbers")
         pipe.validate_input(data={"comp1": {"numbers": [1]}, "comp2": {"numbers": [2]}})
         inp_socket = InputSocket(name="numbers", type=list[int], senders=["comp1"])
-        inp_socket.is_lazy_variadic = True
-        inp_socket.wrap_input_in_list = False
-        assert comp2.__haystack_input__._sockets_dict == {"numbers": inp_socket}  # type: ignore[attr-defined]
-        assert comp2.__haystack_input__._sockets_dict["numbers"].senders == ["comp1"]  # type: ignore[attr-defined]
+        assert pipe.graph.nodes["comp2"]["input_sockets"] == {"numbers": inp_socket}
 
 
 class TestFindComponentsBlockingPipeline:

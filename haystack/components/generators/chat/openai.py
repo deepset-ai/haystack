@@ -4,7 +4,6 @@
 
 import asyncio
 import json
-import os
 from datetime import datetime
 from typing import Any, ClassVar
 
@@ -54,13 +53,14 @@ from haystack.tools import (
     serialize_tools_or_toolset,
 )
 from haystack.utils import Secret, deserialize_callable, serialize_callable
-from haystack.utils.misc import _warn_if_using_openai_env_vars
 
 logger = logging.getLogger(__name__)
 
 # These models reason by default, but Chat Completions accepts function tools for them only with
 # `reasoning_effort="none"` and returns HTTP 400 otherwise.
 _NO_REASONING_TOOL_CALL_MODEL_PREFIXES = ("gpt-5.6", "gpt-6-sol", "gpt-6-luna", "gpt-6.1-terra")
+_DEFAULT_TIMEOUT = 30.0
+_DEFAULT_MAX_RETRIES = 5
 
 
 @component
@@ -135,8 +135,8 @@ class OpenAIChatGenerator:
         api_base_url: str | None = None,
         organization: str | None = None,
         generation_kwargs: dict[str, Any] | None = None,
-        timeout: float | None = None,
-        max_retries: int | None = None,
+        timeout: float | None = _DEFAULT_TIMEOUT,
+        max_retries: int | None = _DEFAULT_MAX_RETRIES,
         tools: ToolsType | None = None,
         tools_strict: bool = False,
         http_client_kwargs: dict[str, Any] | None = None,
@@ -194,13 +194,11 @@ class OpenAIChatGenerator:
                 - For structured outputs with streaming,
                   the `response_format` must be a JSON schema and not a Pydantic model.
         :param timeout:
-            Timeout for OpenAI client calls. If not set, it defaults to either the
-            `OPENAI_TIMEOUT` environment variable, or 30 seconds.
-            Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
+            Timeout for OpenAI client calls, in seconds.
+            Defaults to 30, including when set to `None`.
         :param max_retries:
-            Maximum number of retries to contact OpenAI after an internal error.
-            If not set, it defaults to either the `OPENAI_MAX_RETRIES` environment variable, or set to 5.
-            Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
+            Maximum number of retries for failed OpenAI client calls.
+            Defaults to 5, including when set to `None`.
         :param tools:
             A list of Tool and/or Toolset objects, or a single Toolset for which the model can prepare calls.
         :param tools_strict:
@@ -235,11 +233,8 @@ class OpenAIChatGenerator:
         self.async_client: AsyncOpenAI | None = None
 
     def _client_kwargs(self) -> dict[str, Any]:
-        timeout = self.timeout if self.timeout is not None else float(os.environ.get("OPENAI_TIMEOUT", "30.0"))
-        max_retries = (
-            self.max_retries if self.max_retries is not None else int(os.environ.get("OPENAI_MAX_RETRIES", "5"))
-        )
-        _warn_if_using_openai_env_vars(timeout=self.timeout, max_retries=self.max_retries)
+        timeout = self.timeout if self.timeout is not None else _DEFAULT_TIMEOUT
+        max_retries = self.max_retries if self.max_retries is not None else _DEFAULT_MAX_RETRIES
         return {
             "api_key": self.api_key.resolve_value(),
             "organization": self.organization,
@@ -421,7 +416,7 @@ class OpenAIChatGenerator:
             completions = self._handle_stream_response(
                 # we cannot check isinstance(chat_completion, Stream) because some observability tools wrap Stream
                 # and return a different type. See https://github.com/deepset-ai/haystack/issues/9014.
-                chat_completion,  # type: ignore
+                chat_completion,
                 streaming_callback,
             )
 
@@ -504,7 +499,7 @@ class OpenAIChatGenerator:
             completions = await self._handle_async_stream_response(
                 # we cannot check isinstance(chat_completion, AsyncStream) because some observability tools wrap
                 # AsyncStream and return a different type. See https://github.com/deepset-ai/haystack/issues/9014.
-                chat_completion,  # type: ignore
+                chat_completion,
                 streaming_callback,
             )
 

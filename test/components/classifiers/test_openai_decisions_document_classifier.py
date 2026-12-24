@@ -132,9 +132,7 @@ class TestSerialization:
 @pytest.mark.usefixtures("api_key")
 class TestLifecycle:
     @patch("haystack.components.classifiers.openai_decisions_document_classifier.OpenAI")
-    def test_warm_up(self, mock_client, monkeypatch):
-        monkeypatch.setenv("OPENAI_TIMEOUT", "45.5")
-        monkeypatch.setenv("OPENAI_MAX_RETRIES", "2")
+    def test_warm_up(self, mock_client):
         component = OpenAIDecisionsDocumentClassifier(
             questions=[{"name": "refund", "type": "predicate", "instructions": "Is this a refund request?"}],
             api_base_url="https://example.com/v1",
@@ -150,9 +148,7 @@ class TestLifecycle:
 
     @pytest.mark.asyncio
     @patch("haystack.components.classifiers.openai_decisions_document_classifier.AsyncOpenAI")
-    async def test_warm_up_async(self, mock_client, monkeypatch):
-        monkeypatch.delenv("OPENAI_TIMEOUT", raising=False)
-        monkeypatch.delenv("OPENAI_MAX_RETRIES", raising=False)
+    async def test_warm_up_async(self, mock_client):
         component = OpenAIDecisionsDocumentClassifier(
             questions=[{"name": "refund", "type": "predicate", "instructions": "Is this a refund request?"}]
         )
