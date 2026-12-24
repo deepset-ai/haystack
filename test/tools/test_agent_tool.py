@@ -123,6 +123,18 @@ class TestAgentResultToString:
         result = {"messages": [tool_msg, reply], "last_message": reply, "exit_reason": "custom_stop"}
         assert agent_result_to_string(result=result) == "Stopped by hook"
 
+    def test_exit_reason_tool_preserves_hook_appended_last_message(self):
+        submit_msg = ChatMessage.from_tool(
+            tool_result="SUBMITTED:$84",
+            origin=ToolCall(id="1", tool_name="submit_answer", arguments={"answer": "$84"}),
+        )
+        hook_reply = ChatMessage.from_assistant("REPORT")
+        result = {
+            "messages": [submit_msg, hook_reply],
+            "last_message": hook_reply,
+            "exit_reason": "submit_answer",
+        }
+        assert agent_result_to_string(result=result) == "REPORT"
 
 class TestAgentTool:
     def test_init(self):
