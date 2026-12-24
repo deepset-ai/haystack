@@ -48,7 +48,7 @@ def agent_result_to_string(result: dict[str, Any]) -> str:
     """Default `outputs_to_string` handler"""
     exit_reason = result["exit_reason"]
     message = result["last_message"]
-    if exit_reason and exit_reason not in _NON_TOOL_EXIT_REASONS:
+    if exit_reason and exit_reason not in _NON_TOOL_EXIT_REASONS and message.tool_call_result is not None:
         for msg in reversed(result.get("messages", ())):
             if msg.tool_call_result is not None and msg.tool_call_result.origin.tool_name == exit_reason:
                 message = msg
