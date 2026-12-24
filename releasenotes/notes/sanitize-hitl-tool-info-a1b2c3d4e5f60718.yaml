@@ -1,0 +1,9 @@
+---
+fixes:
+  - |
+    Sanitize the tool name and description shown by the human-in-the-loop
+    confirmation UIs (``RichConsoleUI`` and ``SimpleConsoleUI``), matching how
+    tool parameters are already handled. Rich markup, ANSI escape codes, and
+    bidi control characters in tool metadata — which can come from external
+    MCP/OpenAPI servers — are now rendered as plain text instead of being
+    interpreted by the terminal.
