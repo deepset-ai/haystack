@@ -109,7 +109,7 @@ def expit(x: float | ndarray[Any, Any]) -> float | ndarray[Any, Any]:
     return 1 / (1 + exp(-x))
 
 
-def _guess_mime_type(path: Path) -> str | None:
+def _guess_mime_type(path: Path, additional_mimetypes: dict[str, str] | None = None) -> str | None:
     """
     Guess the MIME type of the provided file path.
 
@@ -118,6 +118,11 @@ def _guess_mime_type(path: Path) -> str | None:
     :returns: The MIME type of the provided file path, or `None` if the MIME type cannot be determined.
     """
     extension = path.suffix.lower()
+    if additional_mimetypes:
+        for mime_type, ext in additional_mimetypes.items():
+            extensions = ext if isinstance(ext, (list, tuple)) else [ext]
+            if extension in [e.lower() for e in extensions]:
+                return mime_type
     mime_type = mimetypes.guess_type(path.as_posix())[0]
     # lookup custom mappings if the mime type is not found
     return CUSTOM_MIMETYPES.get(extension, mime_type)
