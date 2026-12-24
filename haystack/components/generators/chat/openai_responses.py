@@ -1165,8 +1165,6 @@ def _convert_chat_message_to_responses_api_format(message: ChatMessage) -> list[
 
     formatted_messages: list[dict[str, Any]] = []
     openai_msg: dict[str, Any] = {"role": message._role.value}
-    if message._name is not None:
-        openai_msg["name"] = message._name
 
     # user message
     if message._role.value == "user":
