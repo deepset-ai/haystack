@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -22,6 +23,7 @@ from haystack.components.converters import (
     XLSXToDocument,
 )
 from haystack.components.converters.image import ImageFileToDocument
+from haystack.dataclasses import ByteStream
 
 CONVERTERS: list[tuple[Callable[..., Any], str]] = [
     (TextFileToDocument, "txt/doc_1.txt"),
@@ -55,3 +57,36 @@ def test_file_path_passed_in_meta_wins(
     assert documents
     expected = original if store_full_path else "quarterly report"
     assert {document.meta["file_path"] for document in documents} == {expected}
+
+
+@pytest.mark.parametrize("content_file_path", ["a/b/c.txt", 123])
+@pytest.mark.parametrize(
+    "source_meta, caller_meta, expected",
+    [
+        ({}, {}, None),
+        ({"file_path": "tmp/source.json"}, {}, "source.json"),
+        ({}, {"file_path": "uploads/report.json"}, "report.json"),
+        ({"file_path": "tmp/source.json"}, {"file_path": "uploads/report.json"}, "report.json"),
+    ],
+)
+def test_file_path_from_the_content_is_not_shortened(
+    source_meta: dict[str, str], caller_meta: dict[str, str], expected: str | None, content_file_path: str | int
+) -> None:
+    """
+    A `file_path` field in a JSON record or in Markdown frontmatter is content, not a source path. It is kept as is
+    unless the source or the caller has a `file_path`.
+    """
+    record = json.dumps({"content": "x", "file_path": content_file_path})
+    json_source = ByteStream.from_string(record, meta=source_meta)
+    markdown_source = ByteStream.from_string(f"---\nfile_path: {content_file_path}\n---\n\nx", meta=source_meta)
+
+    documents = [
+        *JSONConverter(content_key="content", extra_meta_fields={"file_path"}).run([json_source], meta=caller_meta)[
+            "documents"
+        ],
+        *MarkdownToDocument(progress_bar=False, extract_frontmatter=True).run([markdown_source], meta=caller_meta)[
+            "documents"
+        ],
+    ]
+
+    assert [document.meta["file_path"] for document in documents] == [expected or content_file_path] * 2
