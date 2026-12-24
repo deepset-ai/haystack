@@ -1,0 +1,5 @@
+---
+enhancements:
+  - |
+    ``DocumentSplitter`` and ``RecursiveDocumentSplitter`` now split sentences on the Arabic question mark (``؟``) and
+    the Urdu full stop (``۔``) when ``language`` is set to ``ar`` (Arabic), ``fa`` (Persian) or ``ur`` (Urdu).
