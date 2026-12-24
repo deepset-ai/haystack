@@ -441,7 +441,12 @@ class DOCXToDocument:
         :param cell: The DOCX table cell.
         :returns: The cell's paragraphs joined by newlines, as `cell.text` joins them.
         """
-        return "\n".join(self._process_links_in_paragraph(paragraph) for paragraph in cell.paragraphs)
+        paragraphs = [
+            self._process_links_in_paragraph(Paragraph(element, cell))
+            for element in self._block_elements(cell._tc)
+            if element.tag.endswith("p")
+        ]
+        return "\n".join(paragraphs)
 
     def _table_to_markdown(self, table: "Table") -> str:
         """
