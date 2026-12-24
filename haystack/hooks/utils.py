@@ -12,10 +12,21 @@ from haystack.utils.deserialization import deserialize_component_inplace
 # Meta key marking a user message that a system reminder hook added rather than the user.
 _SYSTEM_REMINDER_META_KEY = "system_reminder"
 
+# Meta key marking a message that a compactor produced. Its value records which strategy ran.
+_COMPACTION_META_KEY = "context_compaction"
+
 
 def _is_system_reminder(message: ChatMessage) -> bool:
     """Return whether a message is a user message that a system reminder hook added."""
     return message.is_from(role=ChatRole.USER) and _SYSTEM_REMINDER_META_KEY in message.meta
+
+
+def _is_real_user_message(message: ChatMessage) -> bool:
+    """Return whether a message is a user message not produced by compaction or by a system reminder."""
+    if not message.is_from(role=ChatRole.USER) or _is_system_reminder(message=message):
+        return False
+    marker = message.meta.get(_COMPACTION_META_KEY)
+    return not (isinstance(marker, dict) and isinstance(marker.get("strategy"), str))
 
 
 def _with_tool_calls(message: ChatMessage, tool_calls: list[ToolCall], keep_content: bool) -> ChatMessage:
