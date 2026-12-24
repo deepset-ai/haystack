@@ -65,6 +65,7 @@ from haystack.hooks.human_in_the_loop import (
 from haystack.tools import tool
 
 
+# Example stub: this tool returns a message without sending an email.
 @tool
 def send_email(
     to: Annotated[str, "The recipient email address"],
@@ -94,6 +95,11 @@ result = agent.run(
     messages=[ChatMessage.from_user("Send a welcome email to alice@example.com")],
 )
 ```
+
+:::note[Example stub]
+`send_email` in this example is a stub that returns a confirmation message without sending an email. Confirming the
+tool call authorizes its execution, but the returned message alone does not establish that an external effect occurred.
+:::
 
 When the agent calls `send_email`, the terminal will pause and show:
 
