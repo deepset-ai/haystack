@@ -75,5 +75,5 @@ pipeline.connect("router.application/vnd.ms-outlook", "converter.sources")
 pipeline.connect("converter.documents", "writer.documents")
 
 file_names = ["email1.msg", "email2.msg"]
-pipeline.run({"converter": {"sources": file_names}})
+pipeline.run({"router": {"sources": file_names}})
 ```
