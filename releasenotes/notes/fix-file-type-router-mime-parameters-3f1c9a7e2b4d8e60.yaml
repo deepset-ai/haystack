@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    Fixed ``FileTypeRouter`` sending ``ByteStream`` objects to ``unclassified`` when their MIME type
+    contains parameters or uses different capitalization, for example ``text/plain; charset=utf-8`` or
+    ``TEXT/PLAIN``. Such streams are now routed to the matching MIME type output.
