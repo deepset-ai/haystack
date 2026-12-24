@@ -138,6 +138,22 @@ class TestRichConsoleUI:
         assert 'Modify \'cities\' (["東京", "दिल्ली"])' in rendered
         assert 'Modify \'guest\' ({"name": "Zoë"})' in rendered
 
+    def test_display_tool_info_shows_tool_name_and_description_literally(self):
+        output = StringIO()
+        ui = RichConsoleUI(console=Console(file=output, force_terminal=True, width=200))
+
+        ui._display_tool_info(
+            "tool\u202ename\x1b[8m",
+            "[bold red]FAKE APPROVED[/bold red] [black on black]hidden[/black on black]\x1b[8m",
+            {"x": 1},
+        )
+
+        rendered = output.getvalue()
+        assert "toolname[8m" in rendered
+        assert "[bold red]FAKE APPROVED[/bold red] [black on black]hidden[/black on black][8m" in rendered
+        assert "\x1b[8m" not in rendered
+        assert "\u202e" not in rendered
+
     def test_display_tool_info_strips_bidi_controls_from_tool_params(self, tool):
         output = StringIO()
         ui = RichConsoleUI(console=Console(file=output, force_terminal=True, width=200))
@@ -294,6 +310,15 @@ class TestSimpleConsoleUI:
 
         assert result.new_tool_params == {"text": value}
         assert "broken  emoji" in mock_input.call_args.args[0]
+
+    def test_display_tool_info_strips_control_characters_from_tool_name_and_description(self, capsys):
+        ui = SimpleConsoleUI()
+
+        ui._display_tool_info("tool\u202ename\x1b[8m", "desc\x1b[2K\x1b[1Gription\x07", {"x": 1})
+
+        out = capsys.readouterr().out
+        assert "Tool: toolname[8m\n" in out
+        assert "Description: desc[2K[1Gription\n" in out
 
     def test_display_tool_info_strips_bidi_controls_from_tool_params(self, tool, capsys):
         ui = SimpleConsoleUI()
