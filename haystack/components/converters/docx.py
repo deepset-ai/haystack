@@ -462,6 +462,9 @@ class DOCXToDocument:
                 else:
                     max_col_widths[i] = max(max_col_widths[i], len(cell_text))
 
+        # A column can be empty in every row, but the separator row still needs a dash to stay a table.
+        max_col_widths = [max(1, width) for width in max_col_widths]
+
         # Process rows
         for i, row in enumerate(table.rows):
             md_row = [

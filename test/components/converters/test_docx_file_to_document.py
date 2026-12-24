@@ -374,6 +374,12 @@ class TestDOCXToDocument:
             assert rows[1] == expected_row_one
             assert rows[2] == expected_row_two
 
+    def test_markdown_table_with_an_empty_column_keeps_its_separator(self, tmp_path):
+        """A separator cell without a dash stops the whole block from being read as a table."""
+        output = _convert_docx_table(tmp_path, cells=[["Name", ""], ["Asha", ""]], table_format="markdown")
+
+        assert output.split("\n") == ["| Name |   |", "| ---- | - |", "| Asha |   |"]
+
     @pytest.mark.parametrize(
         ("cells", "expected_row"),
         [
