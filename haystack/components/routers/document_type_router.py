@@ -136,7 +136,7 @@ class DocumentTypeRouter:
 
             if mime_type is None and file_path:
                 # if mime_type is not provided, try to guess it from the file path
-                mime_type = _guess_mime_type(Path(file_path))
+                mime_type = _guess_mime_type(Path(file_path), self.additional_mimetypes)
 
             matched = False
             if mime_type:
