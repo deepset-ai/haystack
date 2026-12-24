@@ -11,9 +11,12 @@ from math import inf
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, overload
 
+import numpy as np
 from numpy import exp, ndarray
 
 from haystack import logging
+
+_BOOL_TYPES = (bool, np.bool_)
 
 if TYPE_CHECKING:
     from haystack.dataclasses import Document
@@ -33,19 +36,37 @@ CUSTOM_MIMETYPES = {
 logger = logging.getLogger(__name__)
 
 
-def _make_metadata_value_hashable(value: Any) -> Any:
-    """Convert nested metadata values into values that can be used for deduplication."""
+def _make_metadata_value_hashable(value: Any, *, keep_bool_type: bool = False) -> Any:
+    """
+    Convert nested metadata values into values that can be used for deduplication.
+
+    When ``keep_bool_type`` is enabled, booleans are tagged so they do not compare equal to
+    numeric values such as ``1`` and ``0``. Other scalar equality semantics are preserved.
+    """
     if isinstance(value, list):
-        return ("list", tuple(_make_metadata_value_hashable(item) for item in value))
+        return ("list", tuple(_make_metadata_value_hashable(item, keep_bool_type=keep_bool_type) for item in value))
     if isinstance(value, tuple):
-        return ("tuple", tuple(_make_metadata_value_hashable(item) for item in value))
+        return ("tuple", tuple(_make_metadata_value_hashable(item, keep_bool_type=keep_bool_type) for item in value))
     if isinstance(value, dict):
         return (
             "dict",
             frozenset(
-                (_make_metadata_value_hashable(key), _make_metadata_value_hashable(item)) for key, item in value.items()
+                (
+                    _make_metadata_value_hashable(key, keep_bool_type=keep_bool_type),
+                    _make_metadata_value_hashable(item, keep_bool_type=keep_bool_type),
+                )
+                for key, item in value.items()
             ),
         )
+    if isinstance(value, set):
+        return ("set", frozenset(_make_metadata_value_hashable(item, keep_bool_type=keep_bool_type) for item in value))
+    if isinstance(value, frozenset):
+        return (
+            "frozenset",
+            frozenset(_make_metadata_value_hashable(item, keep_bool_type=keep_bool_type) for item in value),
+        )
+    if keep_bool_type and isinstance(value, _BOOL_TYPES):
+        return ("bool", value)
     return value
 
 
