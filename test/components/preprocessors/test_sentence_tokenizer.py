@@ -290,6 +290,68 @@ def test_split_sentences_does_not_split_on_danda_for_english(keep_white_spaces: 
     assert splitter.split_sentences(text) == [{"sentence": text, "start": 0, "end": len(text)}]
 
 
+@pytest.mark.parametrize("keep_white_spaces", [False, True])
+def test_split_sentences_splits_on_full_width_terminators(keep_white_spaces: bool) -> None:
+    # Chinese and Japanese put no space between sentences
+    text = "我今天去了银行。利息是多少？我不知道！  \n今日は銀行に行きました。わかりません。"
+    splitter = SentenceSplitter(language="en", keep_white_spaces=keep_white_spaces)
+
+    sentences = splitter.split_sentences(text)
+    expected = ["我今天去了银行。", "利息是多少？", "我不知道！  \n", "今日は銀行に行きました。", "わかりません。"]
+    if not keep_white_spaces:
+        expected = [sentence.rstrip() for sentence in expected]
+
+    assert [sentence["sentence"] for sentence in sentences] == expected
+    for sentence in sentences:
+        assert text[sentence["start"] : sentence["end"]] == sentence["sentence"]
+    if keep_white_spaces:
+        assert "".join(sentence["sentence"] for sentence in sentences) == text
+
+
+@pytest.mark.parametrize("keep_white_spaces", [False, True])
+def test_split_sentences_does_not_split_on_a_full_width_terminator_inside_quotes(keep_white_spaces: bool) -> None:
+    # stacked terminators before a closing quote, as in `？！」`, must not be split in the middle either
+    text = "他说：“我走了。”然后离开了。「利息はいくらですか？！」と聞きました。"
+    splitter = SentenceSplitter(language="en", keep_white_spaces=keep_white_spaces)
+
+    sentences = splitter.split_sentences(text)
+
+    assert [sentence["sentence"] for sentence in sentences] == [
+        "他说：“我走了。”然后离开了。",
+        "「利息はいくらですか？！」と聞きました。",
+    ]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "“你来了。”“嗯，来了。”“吃饭了吗？”“还没有。”他们沉默了一会儿。",
+        "“你来了。”\n“嗯，来了。”\n“吃饭了吗？”\n“还没有。”\n他们沉默了一会儿。",
+    ],
+)
+def test_split_sentences_splits_quoted_dialogue(text: str) -> None:
+    # a closing quote that a new quote follows ends a line of dialogue, with or without whitespace in between
+    splitter = SentenceSplitter(language="en")
+
+    sentences = splitter.split_sentences(text)
+
+    assert [sentence["sentence"] for sentence in sentences] == [
+        "“你来了。”",
+        "“嗯，来了。”",
+        "“吃饭了吗？”",
+        text[text.index("“还没有。”") :],
+    ]
+
+
+def test_split_sentences_splits_on_full_width_full_stop_but_not_next_to_digits() -> None:
+    text = "１．はじめに\n結果は３．５でした．次の文．"
+    splitter = SentenceSplitter(language="en")
+
+    sentences = splitter.split_sentences(text)
+
+    assert [sentence["sentence"] for sentence in sentences] == ["１．はじめに\n結果は３．５でした．", "次の文．"]
+
+
 def test_split_sentences_performance() -> None:
     # make sure our regex is not vulnerable to Regex Denial of Service (ReDoS)
     # https://owasp.org/www-community/attacks/Regular_expression_Denial_of_Service_-_ReDoS
@@ -301,6 +363,18 @@ def test_split_sentences_performance() -> None:
     end = time.time()
 
     assert end - start < 3, f"Execution time exceeded 3 seconds: {end - start:.2f} seconds"
+
+
+def test_split_sentences_performance_on_a_run_of_full_width_terminators() -> None:
+    # a long run of terminators before a closing quote must take linear time, see test_split_sentences_performance
+    splitter = SentenceSplitter(language="en")
+    text = "他说：“" + "。" * 1_000_000 + "”"
+    start = time.time()
+    sentences = splitter.split_sentences(text)
+    end = time.time()
+
+    assert [sentence["sentence"] for sentence in sentences] == [text]
+    assert end - start < 2, f"Execution time exceeded 2 seconds: {end - start:.2f} seconds"
 
 
 def test_period_context_re_does_not_swallow_unexpected_errors() -> None:
