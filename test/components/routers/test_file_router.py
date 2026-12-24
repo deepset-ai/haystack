@@ -378,6 +378,28 @@ class TestFileTypeRouter:
         assert output[literal_mime] == [bs]
         assert "unclassified" not in output
 
+    @pytest.mark.parametrize(
+        "mime_type",
+        ["text/plain; charset=utf-8", "TEXT/PLAIN", "Text/Plain; charset=UTF-8", " text/plain ; charset=utf-8"],
+    )
+    def test_bytestream_mime_type_with_parameters_or_capitals(self, mime_type: str) -> None:
+        router = FileTypeRouter(mime_types=["text/plain", "image/jpeg"])
+        stream = ByteStream(data=b"hello", mime_type=mime_type)
+
+        result = router.run([stream])
+
+        assert result.get("text/plain") == [stream]
+        assert "unclassified" not in result
+
+    def test_bytestream_unknown_mime_type_with_parameters_stays_unclassified(self) -> None:
+        router = FileTypeRouter(mime_types=["text/plain"])
+        stream = ByteStream(data=b"hello", mime_type="Application/JSON; charset=utf-8")
+
+        result = router.run([stream])
+
+        assert result.get("unclassified") == [stream]
+        assert "text/plain" not in result
+
     def test_to_dict_from_dict_preserves_literal_and_regex_mix(self):
         """A literal + regex mix survives serde and still routes correctly."""
         router = FileTypeRouter(mime_types=["image/svg+xml", r"audio/.*"])

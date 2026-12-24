@@ -214,6 +214,17 @@ class FileTypeRouter:
                         mime_types[bucket_key].append(source)
                         matched = True
                         break
+
+                # MIME types are case-insensitive and may carry parameters (e.g. `text/plain; charset=utf-8`).
+                # If the raw value didn't match, retry with the media type normalized.
+                if not matched:
+                    normalized = mime_type.split(";", 1)[0].strip().lower()
+                    if normalized and normalized != mime_type:
+                        for bucket_key, pattern in zip(self.mime_types, self.mime_type_patterns, strict=True):
+                            if normalized == bucket_key.lower() or pattern.fullmatch(normalized):
+                                mime_types[bucket_key].append(source)
+                                matched = True
+                                break
             if not matched:
                 mime_types["unclassified"].append(source)
 
