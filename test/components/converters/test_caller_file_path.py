@@ -59,6 +59,26 @@ def test_file_path_passed_in_meta_wins(
     assert {document.meta["file_path"] for document in documents} == {expected}
 
 
+@pytest.mark.parametrize("store_full_path", [False, True])
+@pytest.mark.parametrize("source_file_path", [None, "tmp/source"])
+@pytest.mark.parametrize("make_converter, relative_path", CONVERTERS)
+def test_file_path_in_meta_that_is_not_a_path_is_kept(
+    make_converter: Callable[..., Any],
+    relative_path: str,
+    source_file_path: str | None,
+    store_full_path: bool,
+    test_files_path: Path,
+) -> None:
+    source = ByteStream.from_file_path(test_files_path / relative_path)
+    if source_file_path:
+        source.meta["file_path"] = source_file_path
+    converter = make_converter(store_full_path=store_full_path)
+    documents = converter.run(sources=[source], meta={"file_path": 123})["documents"]
+
+    assert documents
+    assert {document.meta["file_path"] for document in documents} == {123}
+
+
 @pytest.mark.parametrize("content_file_path", ["a/b/c.txt", 123])
 @pytest.mark.parametrize(
     "source_meta, caller_meta, expected",

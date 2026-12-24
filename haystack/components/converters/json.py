@@ -3,12 +3,11 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import json
-import os
 from pathlib import Path
 from typing import Any, Literal
 
 from haystack import component, default_from_dict, default_to_dict, logging
-from haystack.components.converters.utils import get_bytestream_from_source, normalize_metadata
+from haystack.components.converters.utils import _shorten_file_path, get_bytestream_from_source, normalize_metadata
 from haystack.dataclasses import ByteStream, Document
 from haystack.lazy_imports import LazyImport
 
@@ -318,7 +317,7 @@ class JSONConverter:
                 # A `file_path` that comes from the JSON content is not a source path, so it is not shortened.
                 file_path = metadata.get("file_path") or bytestream.meta.get("file_path")
                 if not self._store_full_path and file_path:
-                    merged_metadata["file_path"] = os.path.basename(file_path)
+                    merged_metadata["file_path"] = _shorten_file_path(file_path)
                 document = Document(content=text, meta=merged_metadata)
                 documents.append(document)
 

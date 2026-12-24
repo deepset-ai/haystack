@@ -4,14 +4,13 @@
 
 import csv
 import io
-import os
 from collections.abc import Iterable, Iterator
 from io import StringIO
 from pathlib import Path
 from typing import Any, Literal
 
 from haystack import Document, component, default_to_dict, logging
-from haystack.components.converters.utils import get_bytestream_from_source, normalize_metadata
+from haystack.components.converters.utils import _shorten_file_path, get_bytestream_from_source, normalize_metadata
 from haystack.dataclasses import ByteStream
 from haystack.lazy_imports import LazyImport
 
@@ -245,7 +244,7 @@ class PPTXToDocument:
             merged_metadata = {**bytestream.meta, **metadata}
 
             if not self.store_full_path and (file_path := merged_metadata.get("file_path")):
-                merged_metadata["file_path"] = os.path.basename(file_path)
+                merged_metadata["file_path"] = _shorten_file_path(file_path)
             documents.append(Document(content=text, meta=merged_metadata))
 
         return {"documents": documents}
