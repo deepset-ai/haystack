@@ -2,12 +2,11 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-import os
 from pathlib import Path
 from typing import Any
 
 from haystack import Document, component, default_from_dict, default_to_dict, logging
-from haystack.components.converters.utils import get_bytestream_from_source, normalize_metadata
+from haystack.components.converters.utils import _shorten_file_path, get_bytestream_from_source, normalize_metadata
 from haystack.dataclasses import ByteStream
 from haystack.lazy_imports import LazyImport
 
@@ -167,10 +166,8 @@ class HTMLToDocument:
             page_metadata = self._extract_page_metadata(html_content, source) if self.extract_metadata else {}
             merged_metadata = {**page_metadata, **bytestream.meta, **metadata}
 
-            if not self.store_full_path and "file_path" in bytestream.meta:
-                file_path = bytestream.meta.get("file_path")
-                if file_path:  # Ensure the value is not None for mypy
-                    merged_metadata["file_path"] = os.path.basename(file_path)
+            if not self.store_full_path and (file_path := merged_metadata.get("file_path")):
+                merged_metadata["file_path"] = _shorten_file_path(file_path)
 
             document = Document(content=text, meta=merged_metadata)
             documents.append(document)

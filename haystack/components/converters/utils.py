@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import os
 from copy import deepcopy
 from enum import Enum
 from pathlib import Path
@@ -77,3 +78,13 @@ def normalize_metadata(meta: dict[str, Any] | list[dict[str, Any]] | None, sourc
             raise ValueError("The length of the metadata list must match the number of sources.")
         return [deepcopy(item) for item in meta]
     raise ValueError("meta must be either None, a dictionary or a list of dictionaries.")
+
+
+def _shorten_file_path(file_path: Any) -> Any:
+    """
+    Get the file name from a `file_path` metadata value.
+
+    :param file_path: The metadata value. Users can pass any value in `meta`, so it might not be a path.
+    :returns: The base name if the value is a path, otherwise the value unchanged.
+    """
+    return os.path.basename(file_path) if isinstance(file_path, (str, os.PathLike)) else file_path

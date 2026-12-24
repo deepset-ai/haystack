@@ -4,12 +4,11 @@
 
 import csv
 import io
-import os
 from pathlib import Path
 from typing import Any, Literal
 
 from haystack import Document, component, logging
-from haystack.components.converters.utils import get_bytestream_from_source, normalize_metadata
+from haystack.components.converters.utils import _shorten_file_path, get_bytestream_from_source, normalize_metadata
 from haystack.dataclasses import ByteStream
 
 logger = logging.getLogger(__name__)
@@ -139,10 +138,8 @@ class CSVToDocument:
 
             merged_metadata = {**bytestream.meta, **metadata}
 
-            if not self.store_full_path and "file_path" in bytestream.meta:
-                file_path = bytestream.meta.get("file_path")
-                if file_path:  # Ensure the value is not None for mypy
-                    merged_metadata["file_path"] = os.path.basename(file_path)
+            if not self.store_full_path and (file_path := merged_metadata.get("file_path")):
+                merged_metadata["file_path"] = _shorten_file_path(file_path)
 
             # Mode: file (backward-compatible default) -> one Document per file
             if self.conversion_mode == "file":
