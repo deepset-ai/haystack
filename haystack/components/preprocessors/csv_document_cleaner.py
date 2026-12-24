@@ -133,12 +133,14 @@ class CSVDocumentCleaner:
         ignored_columns = self._get_ignored_columns(df=df, ignore_columns=ignore_columns)
         final_df = df.iloc[ignore_rows:, ignore_columns:]
 
-        # Drop rows that are entirely empty
-        if self.remove_empty_rows:
+        # Drop rows that are entirely empty. Skip this when no columns are left to check,
+        # because pandas then counts every row as empty and the ignored columns would be lost.
+        if self.remove_empty_rows and final_df.shape[1] > 0:
             final_df = final_df.dropna(axis=0, how="all")
 
-        # Drop columns that are entirely empty
-        if self.remove_empty_columns:
+        # Drop columns that are entirely empty. Skip this when no rows are left to check,
+        # because pandas then counts every column as empty and the ignored rows would be lost.
+        if self.remove_empty_columns and final_df.shape[0] > 0:
             final_df = final_df.dropna(axis=1, how="all")
 
         # Reattach ignored rows
