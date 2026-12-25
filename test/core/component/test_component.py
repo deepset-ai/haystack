@@ -292,6 +292,28 @@ def test_set_input_types_postponed_annotations_variadic():
     assert result["variadic"]["total"] == 3
 
 
+def test_set_input_types_postponed_annotations_non_marker_annotated():
+    # Annotated metadata that is not a variadic marker must not leak into the socket type.
+    from haystack.testing.sample_components import AnnotatedUsingFutureAnnotations
+
+    socket = AnnotatedUsingFutureAnnotations().__haystack_input__._sockets_dict["word"]
+    assert socket.type == str
+    assert not socket.is_variadic
+
+    @component
+    class Producer:
+        @component.output_types(value=str)
+        def run(self, value: str) -> dict[str, str]:
+            return {"value": value}
+
+    pipe = Pipeline()
+    pipe.add_component("producer", Producer())
+    pipe.add_component("annotated", AnnotatedUsingFutureAnnotations())
+    pipe.connect("producer.value", "annotated.word")
+    result = pipe.run({"producer": {"value": "Alice"}})
+    assert result["annotated"]["output"] == "Hello, Alice!"
+
+
 def test_set_output_types():
     @component
     class MockComponent:
