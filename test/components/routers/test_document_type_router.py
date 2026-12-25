@@ -251,6 +251,16 @@ class TestDocumentTypeRouter:
         assert len(result["text/markdown"]) == 1
         assert len(result["application/vnd.ms-outlook"]) == 1
 
+    def test_additional_mimetypes_override_built_in_mapping(self):
+        docs = [Document(content="CSV file", meta={"file_path": "data.csv"})]
+
+        router = DocumentTypeRouter(
+            file_path_meta_field="file_path", mime_types=["text/x-csv"], additional_mimetypes={"text/x-csv": ".csv"}
+        )
+        result = router.run(documents=docs)
+
+        assert result == {"text/x-csv": docs}
+
     def test_serde_in_pipeline(self):
         document_type_router = DocumentTypeRouter(
             mime_type_meta_field="mime_type", mime_types=["text/plain", "application/pdf"]

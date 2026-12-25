@@ -120,8 +120,7 @@ def _guess_mime_type(path: Path, additional_mimetypes: dict[str, str] | None = N
     extension = path.suffix.lower()
     if additional_mimetypes:
         for mime_type, ext in additional_mimetypes.items():
-            extensions = ext if isinstance(ext, (list, tuple)) else [ext]
-            if extension in [e.lower() for e in extensions]:
+            if extension == ext.lower():
                 return mime_type
     mime_type = mimetypes.guess_type(path.as_posix())[0]
     # lookup custom mappings if the mime type is not found
