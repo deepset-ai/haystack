@@ -371,3 +371,27 @@ def test_comparative_detailed_report_warns_and_pads_when_row_counts_differ(
     assert report["a_faithfulness"] == expected_a
     assert report["b_faithfulness"] == expected_b
     assert message in caplog.text
+
+
+def test_comparative_detailed_report_colliding_run_metric_keys_raises():
+    run_a = EvaluationRunResult(
+        "bm25",
+        inputs={"question": ["Berlin"]},
+        results={
+            "recall": {"score": 1.0, "individual_scores": [1.0]},
+            "multi_recall": {"score": 0.5, "individual_scores": [0.5]},
+        },
+    )
+    run_b = EvaluationRunResult(
+        "bm25_multi",
+        inputs={"question": ["Berlin"]},
+        results={
+            "recall": {"score": 1.0, "individual_scores": [1.0]},
+            "multi_recall": {"score": 1.0, "individual_scores": [1.0]},
+        },
+    )
+
+    with pytest.raises(ValueError, match="bm25_multi_recall"):
+        run_a.comparative_detailed_report(run_b)
+    with pytest.raises(ValueError, match="bm25_multi_recall"):
+        run_b.comparative_detailed_report(run_a)

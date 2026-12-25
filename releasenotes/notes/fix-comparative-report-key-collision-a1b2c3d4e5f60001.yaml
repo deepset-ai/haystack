@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    Raise a ``ValueError`` in ``EvaluationRunResult.comparative_detailed_report`` when generated
+    ``{run_name}_{metric}`` column names collide instead of silently overwriting one of the columns.

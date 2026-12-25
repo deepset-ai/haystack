@@ -205,8 +205,8 @@ class EvaluationRunResult:
              a message confirming the successful write or an error message.
         :raises TypeError: If `other` is not an EvaluationRunResult instance, or if the detailed reports are not
             dictionaries.
-        :raises ValueError: If the `other` parameter is missing required attributes, or if `align_on` is not an input
-            column of both runs.
+        :raises ValueError: If the `other` parameter is missing required attributes, if `align_on` is not an input
+            column of both runs, or if generated `{run_name}_{metric}` column names collide.
         """
 
         if not isinstance(other, EvaluationRunResult):
@@ -251,6 +251,7 @@ class EvaluationRunResult:
             ignore = [col for col in list(self.inputs.keys()) if col not in keep_columns]
 
         combined_results: dict[str, list[Any]] = {}
+        column_sources: dict[str, str] = {}
         for key, values in detailed_a.items():
             if key in ignore:
                 # Shared input columns are shown once; rows only in the other run take its values
@@ -259,11 +260,28 @@ class EvaluationRunResult:
                     values[i] if i is not None else (values_b[j] if values_b is not None and j is not None else None)
                     for i, j in rows
                 ]
+                column_sources[key] = f"shared input column '{key}'"
             else:
-                combined_results[f"{name_a}_{key}"] = [values[i] if i is not None else None for i, _ in rows]
+                column_name = f"{name_a}_{key}"
+                source = f"run '{name_a}' metric '{key}'"
+                if column_name in combined_results:
+                    raise ValueError(
+                        f"Column name collision on '{column_name}' between {column_sources[column_name]} and "
+                        f"{source}. Rename one of the runs or metrics to avoid losing values."
+                    )
+                combined_results[column_name] = [values[i] if i is not None else None for i, _ in rows]
+                column_sources[column_name] = source
         for key, values in detailed_b.items():
             if key not in ignore:
-                combined_results[f"{name_b}_{key}"] = [values[j] if j is not None else None for _, j in rows]
+                column_name = f"{name_b}_{key}"
+                source = f"run '{name_b}' metric '{key}'"
+                if column_name in combined_results:
+                    raise ValueError(
+                        f"Column name collision on '{column_name}' between {column_sources[column_name]} and "
+                        f"{source}. Rename one of the runs or metrics to avoid losing values."
+                    )
+                combined_results[column_name] = [values[j] if j is not None else None for _, j in rows]
+                column_sources[column_name] = source
 
         return self._handle_output(combined_results, output_format, csv_file)
 
