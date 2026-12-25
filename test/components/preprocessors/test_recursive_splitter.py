@@ -1699,3 +1699,30 @@ def test_run_sentence_separator_char_unit_whitespace_after_last_sentence_does_no
     assert "".join(contents) == text
     assert [chunk.meta["split_id"] for chunk in chunks] == [0, 1, 2, 3]
     assert [chunk.meta["split_idx_start"] for chunk in chunks] == [0, 10, 16, 29]
+
+
+def test_run_sentence_separator_preserves_leading_whitespace_and_page_break(monkeypatch):
+    # Some sentence tokenizers start the first span after leading whitespace or a leading form feed.
+    text = "\f  First sentence. Second sentence."
+    splitter = RecursiveDocumentSplitter(split_length=15, split_overlap=0, split_unit="char", separators=["sentence"])
+    splitter.warm_up()
+    monkeypatch.setattr(
+        splitter.nltk_tokenizer,
+        "split_sentences",
+        lambda _text: [
+            {"sentence": "First sentence.", "start": 3, "end": 18},
+            {"sentence": "Second sentence.", "start": 19, "end": 35},
+        ],
+    )
+
+    chunks = splitter.run([Document(content=text)])["documents"]
+
+    contents: list[str] = []
+    for chunk in chunks:
+        assert chunk.content is not None
+        contents.append(chunk.content)
+    assert contents == ["\f  First senten", "ce. ", "Second sentence", "."]
+    assert "".join(contents) == text
+    assert [chunk.meta["split_id"] for chunk in chunks] == [0, 1, 2, 3]
+    assert [chunk.meta["split_idx_start"] for chunk in chunks] == [0, 15, 19, 34]
+    assert [chunk.meta["page_number"] for chunk in chunks] == [2, 2, 2, 2]
