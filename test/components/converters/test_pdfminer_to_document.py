@@ -284,6 +284,23 @@ class TestPDFMinerToDocument:
                     converter.run(sources=[test_data])
                     assert "Detected 18 undecoded CID characters in 52 characters (34.62%)" in caplog.text
 
+    def test_run_replaces_form_feeds_inside_page_text(self):
+        from unittest.mock import MagicMock
+
+        from pdfminer.layout import LTTextContainer
+
+        def page(text):
+            container = MagicMock(spec=LTTextContainer)
+            container.get_text.return_value = text
+            return [container], MagicMock(annots=None)
+
+        pages = [page("Diagram label\x0cmore text"), page("Page 2 content")]
+        with patch.object(PDFMinerToDocument, "_iter_pages", return_value=iter(pages)):
+            docs = PDFMinerToDocument().run(sources=[ByteStream(data=b"%PDF")])["documents"]
+
+        assert docs[0].content == "\n\nDiagram label more text\f\n\nPage 2 content"
+        assert docs[0].content.count("\f") == len(pages) - 1
+
     def test_converter_with_link_format(self):
         from unittest.mock import MagicMock
 
