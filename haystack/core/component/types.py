@@ -35,6 +35,16 @@ class _empty:
     """Custom object for marking InputSocket.default_value as not set."""
 
 
+class _InputOmitted:
+    """
+    Sentinel used as the default for optional input sockets whose missing value should be omitted.
+
+    When a Pipeline omits an optional input using this sentinel, `_add_missing_input_defaults` passes
+    it to the component so `run` can distinguish an omitted input from an explicitly supplied value
+    (such as `""` or `None`), while `Pipeline.inputs()` omits it from public socket metadata.
+    """
+
+
 @dataclass
 class InputSocket:
     """
