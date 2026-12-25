@@ -109,6 +109,9 @@ class InputSocket:
                     f"Got bare {inner_type!r} without a type argument."
                 )
             self.type = inner_args[0]
+        elif hasattr(self.type, "__metadata__"):
+            # Non-marker metadata is documentation and must not reach connection type validation.
+            self.type = get_args(self.type)[0]
 
 
 class InputSocketTypeDescriptor(TypedDict):
