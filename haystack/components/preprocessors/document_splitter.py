@@ -361,6 +361,8 @@ class DocumentSplitter:
         cur_start_idx = 0
         cur_page = 1
         prev_start_idx = 0
+        counted_until = 0
+        counted_page = 1
 
         for split in splits:
             if self.skip_empty_documents and len(split) == 0:
@@ -378,7 +380,14 @@ class DocumentSplitter:
 
             if found_idx != -1:
                 cur_start_idx = found_idx
-                cur_page = 1 + content.count("\f", 0, found_idx)
+                # Count each source interval once for forward-moving chunks. Keep this
+                # separate from cur_page, which may include transformed, unmatched text.
+                if found_idx < counted_until:
+                    counted_until = 0
+                    counted_page = 1
+                counted_page += content.count("\f", counted_until, found_idx)
+                counted_until = found_idx
+                cur_page = counted_page
 
             text_splits.append(split)
             splits_start_idxs.append(cur_start_idx)
