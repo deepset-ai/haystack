@@ -8,6 +8,7 @@ from haystack.testing.sample_components.concatenate import Concatenate
 from haystack.testing.sample_components.double import Double
 from haystack.testing.sample_components.fstring import FString
 from haystack.testing.sample_components.future_annotations import (
+    AnnotatedUsingFutureAnnotations,
     HelloUsingFutureAnnotations,
     VariadicUsingFutureAnnotations,
 )
@@ -38,6 +39,7 @@ __all__ = [
     "Hello",
     "HelloUsingFutureAnnotations",
     "VariadicUsingFutureAnnotations",
+    "AnnotatedUsingFutureAnnotations",
     "TextSplitter",
     "StringListJoiner",
     "FString",
