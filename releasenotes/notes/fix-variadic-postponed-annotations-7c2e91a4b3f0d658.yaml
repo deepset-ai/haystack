@@ -1,0 +1,10 @@
+---
+fixes:
+  - |
+    Preserve Variadic and GreedyVariadic input markers for components defined in modules using
+    ``from __future__ import annotations``. Previously the markers were stripped when resolving postponed
+    annotations, causing connection errors and incorrect input aggregation.
+  - |
+    Strip ``Annotated`` metadata that is not a Variadic or GreedyVariadic marker from input socket types.
+    Such metadata is documentation only: keeping it made connection validation compare ``Annotated[str, ...]``
+    against the sender's plain ``str`` and raise a connection error.

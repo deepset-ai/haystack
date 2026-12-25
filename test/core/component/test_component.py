@@ -268,6 +268,52 @@ def test_set_input_types_postponed_annotations():
     assert HelloUsingFutureAnnotations().__haystack_input__._sockets_dict == {"word": InputSocket("word", str)}  # type: ignore[attr-defined]
 
 
+def test_set_input_types_postponed_annotations_variadic():
+    # Variadic markers must survive the resolution of postponed annotations.
+    from haystack.testing.sample_components import VariadicUsingFutureAnnotations
+
+    socket = VariadicUsingFutureAnnotations().__haystack_input__._sockets_dict["values"]
+    assert socket.is_variadic
+    assert socket.type == int
+
+    @component
+    class Producer:
+        @component.output_types(value=int)
+        def run(self, value: int) -> dict[str, int]:
+            return {"value": value}
+
+    pipe = Pipeline()
+    pipe.add_component("producer1", Producer())
+    pipe.add_component("producer2", Producer())
+    pipe.add_component("variadic", VariadicUsingFutureAnnotations())
+    pipe.connect("producer1.value", "variadic.values")
+    pipe.connect("producer2.value", "variadic.values")
+    result = pipe.run({"producer1": {"value": 1}, "producer2": {"value": 2}})
+    assert result["variadic"]["total"] == 3
+
+
+def test_set_input_types_postponed_annotations_non_marker_annotated():
+    # Annotated metadata that is not a variadic marker must not leak into the socket type.
+    from haystack.testing.sample_components import AnnotatedUsingFutureAnnotations
+
+    socket = AnnotatedUsingFutureAnnotations().__haystack_input__._sockets_dict["word"]
+    assert socket.type == str
+    assert not socket.is_variadic
+
+    @component
+    class Producer:
+        @component.output_types(value=str)
+        def run(self, value: str) -> dict[str, str]:
+            return {"value": value}
+
+    pipe = Pipeline()
+    pipe.add_component("producer", Producer())
+    pipe.add_component("annotated", AnnotatedUsingFutureAnnotations())
+    pipe.connect("producer.value", "annotated.word")
+    result = pipe.run({"producer": {"value": "Alice"}})
+    assert result["annotated"]["output"] == "Hello, Alice!"
+
+
 def test_set_output_types():
     @component
     class MockComponent:
