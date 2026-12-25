@@ -390,10 +390,13 @@ class RecursiveDocumentSplitter:
                 # Each split runs from where its sentence starts to where the next one does, so the splits keep the
                 # whitespace between sentences even where the tokenizer leaves it out (keep_white_spaces=False).
                 # Leaving it out would glue sentences together, lose page breaks and shift every later chunk's offset.
-                # Likewise, the last split runs to the end of the text, keeping the whitespace after the last sentence.
-                split_bounds = [sentence["start"] for sentence in sentence_with_spans]
-                if split_bounds:
-                    split_bounds.append(len(text))
+                # The first split starts at 0 and the last runs to the end of the text, keeping leading and trailing
+                # whitespace and page breaks as well.
+                split_bounds = (
+                    [0, *(sentence["start"] for sentence in sentence_with_spans[1:]), len(text)]
+                    if sentence_with_spans
+                    else []
+                )
                 splits = [text[start:end] for start, end in zip(split_bounds, split_bounds[1:], strict=False)]
             else:
                 # add escape "\" to the separator and wrapped it in a group so that it's included in the splits as well

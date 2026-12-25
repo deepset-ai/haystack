@@ -1,0 +1,7 @@
+---
+fixes:
+  - |
+    Fixed ``RecursiveDocumentSplitter`` dropping leading whitespace and leading form-feed (``\f``) page breaks before
+    the first sentence when splitting with ``separators=["sentence"]`` and the sentence tokenizer starts its first span
+    after index ``0``. The first split now starts at index ``0``, preserving the full input text, ``page_number``, and
+    ``split_idx_start`` offsets.
