@@ -80,6 +80,9 @@ QUOTE_SPANS_RE = re.compile(r'"[^"]*"|(?<!\w)\'(?:[^\']|(?<=\w)\'(?=\w))*\'(?!\w
 # Closing brackets and quotes that can trail a sentence ending, as in `He said "Hi." Bye.` or `(Hi.) Bye.`
 SENTENCE_CLOSING_CHARS_RE = r"[\)\]}\"'’”»]*"
 
+# Danda sentence terminators can be followed directly by the next word in some Indic-language text.
+_DANDA_SENTENCE_BOUNDARY_RE = re.compile(r"(?<=[।॥])(?=\w)")
+
 if nltk_imports.is_successful():
 
     def load_sentence_tokenizer(
@@ -203,6 +206,8 @@ class SentenceSplitter:
         :returns: list of sentences with positions.
         """
         sentence_spans = list(self.sentence_tokenizer.span_tokenize(text))
+        if self.language in DANDA_LANGUAGES:
+            sentence_spans = SentenceSplitter._split_adjacent_danda_spans(text, sentence_spans)
         if self.use_split_rules:
             sentence_spans = SentenceSplitter._apply_split_rules(text, sentence_spans)
 
@@ -215,6 +220,25 @@ class SentenceSplitter:
                     sentence_spans[i] = (start, next_start)
 
         return [{"sentence": text[start:end], "start": start, "end": end} for start, end in sentence_spans]
+
+    @staticmethod
+    def _split_adjacent_danda_spans(text: str, sentence_spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
+        """
+        Splits sentence spans at danda terminators followed directly by a word.
+
+        :param text: The text containing the sentence spans.
+        :param sentence_spans: The sentence spans to split.
+        :returns: The sentence spans after splitting adjacent danda boundaries.
+        """
+        new_sentence_spans = []
+        for start, end in sentence_spans:
+            previous_start = start
+            for match in _DANDA_SENTENCE_BOUNDARY_RE.finditer(text, start, end):
+                boundary = match.start()
+                new_sentence_spans.append((previous_start, boundary))
+                previous_start = boundary
+            new_sentence_spans.append((previous_start, end))
+        return new_sentence_spans
 
     @staticmethod
     def _apply_split_rules(text: str, sentence_spans: list[tuple[int, int]]) -> list[tuple[int, int]]:

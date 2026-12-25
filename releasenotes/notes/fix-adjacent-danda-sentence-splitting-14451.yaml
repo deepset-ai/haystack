@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    ``DocumentSplitter`` now separates adjacent sentences in danda languages when a danda (``।``) or double danda
+    (``॥``) is immediately followed by a word, including Nepali text without whitespace after the terminator.
