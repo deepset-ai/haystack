@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    Ordering comparisons in metadata filters (``>``, ``>=``, ``<``, ``<=``) now accept only ISO 8601 dates and
+    raise ``FilterError`` for anything else. Free-form strings such as "March" or "123" used to be parsed as
+    dates, so a filter quietly compared something other than what it said.
