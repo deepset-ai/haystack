@@ -293,6 +293,23 @@ class TestLLMMetadataExtractor:
             "metadata_extraction_response": None,
         }
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("content,page_range", [("\f\f", None), ("\fPage 2", ["1"]), ("Page 1", ["2"])])
+    async def test_run_async_skips_llm_call_when_there_is_no_text(self, content, page_range):
+        chat_generator = Mock(spec=["run", "run_async"])
+        chat_generator.run_async = AsyncMock()
+        extractor = LLMMetadataExtractor(prompt="prompt {{document.content}}", chat_generator=chat_generator)
+        document = Document(content=content)
+
+        result = await extractor.run_async(documents=[document], page_range=page_range)
+
+        chat_generator.run.assert_not_called()
+        chat_generator.run_async.assert_not_awaited()
+        assert result["documents"] == []
+        assert result["failed_documents"] == [document]
+        assert document.content == content
+        assert document.meta["metadata_extraction_error"] == "Document has no content, skipping LLM call."
+
     def test_run_no_documents(self, monkeypatch):
         monkeypatch.setenv("OPENAI_API_KEY", "test-api-key")
         extractor = LLMMetadataExtractor(prompt="prompt {{document.content}}", chat_generator=OpenAIChatGenerator())
