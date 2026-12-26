@@ -625,6 +625,44 @@ class TestMemoryDocumentStore(
             # BM25L / BM25Plus filter out non-positive scores.
             assert results == []
 
+    def test_bm25_okapi_retrieval_with_b_one_and_empty_document(self) -> None:
+        # With b=1.0, an empty (tokenless) document in a non-empty corpus has doc_len=0 and freq_term=0,
+        # so freq_norm collapses to 0 and must not raise ZeroDivisionError.
+        store = InMemoryDocumentStore(bm25_algorithm="BM25Okapi", bm25_parameters={"b": 1.0}, shared=False)
+        store.write_documents(
+            [
+                Document(id="1", content="Hello world"),
+                Document(id="2", content="Goodbye moon"),
+                Document(id="3", content=""),
+            ]
+        )
+        results = store.bm25_retrieval(query="world")
+        assert results[0].id == "1"
+        assert results[0].score is not None and results[0].score > 0.0
+        scores_by_id = {doc.id: doc.score for doc in results}
+        assert scores_by_id["2"] == 0.0
+        assert scores_by_id["3"] == 0.0
+        store.shutdown()
+
+    def test_bm25_okapi_retrieval_with_zero_k1(self) -> None:
+        # With k1=0 (binary term-presence weighting), a non-matching document has freq_term=0 and freq_norm=0,
+        # which must not raise ZeroDivisionError.
+        store = InMemoryDocumentStore(bm25_algorithm="BM25Okapi", bm25_parameters={"k1": 0}, shared=False)
+        store.write_documents(
+            [
+                Document(id="1", content="Hello world"),
+                Document(id="2", content="Goodbye moon"),
+                Document(id="3", content="Another document"),
+            ]
+        )
+        results = store.bm25_retrieval(query="world")
+        assert results[0].id == "1"
+        assert results[0].score is not None and results[0].score > 0.0
+        scores_by_id = {doc.id: doc.score for doc in results}
+        assert scores_by_id["2"] == 0.0
+        assert scores_by_id["3"] == 0.0
+        store.shutdown()
+
     def test_bm25_retrieval_empty_query(self, document_store: InMemoryDocumentStore) -> None:
         # Tests if the bm25_retrieval method returns a document when the query is an empty string.
         docs = [Document(content="Hello world"), Document(content="Haystack supports multiple languages")]
