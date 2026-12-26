@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import re
 from dataclasses import fields
 from datetime import datetime
 from typing import Any
@@ -178,24 +179,53 @@ def _greater_than(value: Any, filter_value: Any, strict_datetime_comparison: boo
     return value > filter_value
 
 
+# ISO 8601 strings that `datetime.fromisoformat` can reject but that ordering comparisons accept through the
+# dateutil fallback: partial dates ("2024", "2024-06"), a lowercase "z" UTC designator, and offsets with a
+# one-digit hour ("+5", "+5:30"). Anything not matching, such as "March" or "123", is not treated as a date.
+_ISO_DATE_FALLBACK_PATTERN = re.compile(
+    r"""
+    ^(?:
+        [0-9]{4}(?:-[0-9]{2})?  # partial date: year or year-month
+        | (?:[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{8})  # full date, extended or basic format
+          (?:[Tt\ ][0-9]{2}(?::?[0-9]{2}(?::?[0-9]{2}(?:[.,][0-9]+)?)?)?
+             (?:[Zz]|[+-][0-9]{1,2}(?::?[0-9]{2})?)?
+          )?
+    )$
+    """,
+    re.VERBOSE,
+)
+
+
+def _looks_like_iso_date_or_partial(value: Any) -> bool:
+    """Return whether a string is shaped like an ISO 8601 date, allowing partial dates such as "2024"."""
+    # fullmatch, unlike `$`, does not accept a trailing newline.
+    return isinstance(value, str) and _ISO_DATE_FALLBACK_PATTERN.fullmatch(value) is not None
+
+
 def _parse_date(value: str) -> datetime:
     """
     Try parsing the value as an ISO format date, then fall back to dateutil.parser.
 
     Partial dates (e.g. "2024" or "2024-06") are completed to the start of the period, so "2024" becomes
     2024-01-01.
+
+    The dateutil fallback is only used for strings shaped like an ISO 8601 date, including partial dates.
+    Other strings that dateutil could parse, such as "March" or "123", raise `FilterError`.
     """
     try:
         return datetime.fromisoformat(value)
-    except (ValueError, TypeError):
-        try:
-            return dateutil.parser.parse(value, default=datetime(1, 1, 1))
-        except (ValueError, TypeError) as exc:
-            msg = (
-                "Can't compare strings using operators '>', '>=', '<', '<='. "
-                "Strings are only comparable if they are ISO formatted dates."
-            )
-            raise FilterError(msg) from exc
+    except (ValueError, TypeError) as fromisoformat_exc:
+        cause: Exception = fromisoformat_exc
+        if _looks_like_iso_date_or_partial(value):
+            try:
+                return dateutil.parser.parse(value, default=datetime(1, 1, 1))
+            except (ValueError, TypeError) as parse_exc:
+                cause = parse_exc
+        msg = (
+            "Can't compare strings using operators '>', '>=', '<', '<='. "
+            "Strings are only comparable if they are ISO formatted dates."
+        )
+        raise FilterError(msg) from cause
 
 
 def _ensure_both_dates_naive_or_aware(date1: datetime, date2: datetime) -> tuple[datetime, datetime]:
