@@ -270,6 +270,29 @@ class TestLLMMetadataExtractor:
             )
         ]
 
+    @pytest.mark.parametrize(
+        ("content", "page_range"),
+        [
+            pytest.param("\f\f", None, id="scanned_pdf_without_text"),
+            pytest.param("\fPage 2", ["1"], id="selected_page_is_blank"),
+            pytest.param("Page 1", ["2"], id="selected_page_does_not_exist"),
+        ],
+    )
+    def test_run_skips_llm_call_when_there_is_no_text(self, content: str, page_range: list[str | int] | None) -> None:
+        chat_generator = Mock()
+        extractor = LLMMetadataExtractor(prompt="prompt {{document.content}}", chat_generator=chat_generator)
+
+        result = extractor.run(documents=[Document(content=content)], page_range=page_range)
+
+        chat_generator.run.assert_not_called()
+        assert result["documents"] == []
+        assert len(result["failed_documents"]) == 1
+        assert result["failed_documents"][0].content == content
+        assert result["failed_documents"][0].meta == {
+            "metadata_extraction_error": "Document has no content, skipping LLM call.",
+            "metadata_extraction_response": None,
+        }
+
     def test_run_no_documents(self, monkeypatch):
         monkeypatch.setenv("OPENAI_API_KEY", "test-api-key")
         extractor = LLMMetadataExtractor(prompt="prompt {{document.content}}", chat_generator=OpenAIChatGenerator())

@@ -273,12 +273,7 @@ class LLMMetadataExtractor:
     ) -> list[ChatMessage | None]:
         all_prompts: list[ChatMessage | None] = []
         for document in documents:
-            if not document.content:
-                logger.warning("Document {doc_id} has no content. Skipping metadata extraction.", doc_id=document.id)
-                all_prompts.append(None)
-                continue
-
-            if expanded_range:
+            if document.content and expanded_range:
                 doc_copy = copy.deepcopy(document)
                 pages = self.splitter.run(documents=[doc_copy])
                 content = ""
@@ -288,6 +283,12 @@ class LLMMetadataExtractor:
                 doc_copy = replace(doc_copy, content=content)
             else:
                 doc_copy = document
+
+            # Converters keep the page breaks of pages without text, so the content can be non-empty but blank
+            if not doc_copy.content or not doc_copy.content.strip():
+                logger.warning("Document {doc_id} has no content. Skipping metadata extraction.", doc_id=document.id)
+                all_prompts.append(None)
+                continue
 
             prompt_with_doc = self.builder.run(template=self.prompt, template_variables={"document": doc_copy})
 
