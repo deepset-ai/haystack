@@ -2,12 +2,13 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import asyncio
 import contextvars
 import logging
 
 import pytest
 
-from haystack.utils.async_utils import _execute_component_async
+from haystack.utils.async_utils import _execute_component_async, _gather_tasks_with_cancel
 
 _test_context_var: contextvars.ContextVar[str] = contextvars.ContextVar("_test_context_var", default="unset")
 
@@ -74,3 +75,41 @@ class TestRunComponentAsync:
         _test_context_var.set("propagated")
         result = await _execute_component_async(component)
         assert result == {"value": "propagated"}
+
+
+class TestGatherTasksWithCancel:
+    @pytest.mark.asyncio
+    async def test_waits_for_running_siblings_to_finish_cleanup(self):
+        ready = [asyncio.Event() for _ in range(3)]
+        cleaned = []
+
+        async def worker(index):
+            ready[index].set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                await asyncio.sleep(0)
+                cleaned.append(index)
+
+        tasks = [asyncio.create_task(worker(index)) for index in range(3)]
+        try:
+            await asyncio.gather(*(event.wait() for event in ready))
+            tasks[1].cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await _gather_tasks_with_cancel(tasks)
+            assert sorted(cleaned) == [0, 1, 2]
+            assert all(task.done() for task in tasks)
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+    @pytest.mark.asyncio
+    async def test_cancels_siblings_when_one_task_is_cancelled(self):
+        tasks = [asyncio.create_task(asyncio.sleep(60)) for _ in range(3)]
+        tasks[1].cancel()
+
+        with pytest.raises(asyncio.CancelledError):
+            await _gather_tasks_with_cancel(tasks)
+
+        assert all(task.cancelled() for task in tasks)

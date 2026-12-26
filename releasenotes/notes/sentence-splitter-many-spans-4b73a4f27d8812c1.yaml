@@ -1,0 +1,4 @@
+---
+fixes:
+  - |
+    Improved performance of ``SentenceSplitter`` for documents containing many short sentences or quoted passages.

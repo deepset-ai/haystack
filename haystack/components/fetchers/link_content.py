@@ -153,6 +153,7 @@ class LinkContentFetcher:
         # httpx clients are built lazily in warm_up / warm_up_async (resource lifecycle)
         self._client: httpx.Client | None = None
         self._async_client: httpx.AsyncClient | None = None
+        self._async_connection_limit: int | None = None
 
         # register default content handlers that extract data from the response
         self.handlers: dict[str, Callable[[httpx.Response], ByteStream]] = defaultdict(lambda: _text_content_handler)
@@ -233,7 +234,13 @@ class LinkContentFetcher:
         Initializes the asynchronous httpx client on the serving event loop.
         """
         if self._async_client is None:
-            self._async_client = httpx.AsyncClient(**self._build_client_kwargs())
+            client_kwargs = self._build_client_kwargs()
+            self._async_client = httpx.AsyncClient(**client_kwargs)
+            # A custom transport or mount need not honor the client's `limits`, and a mixed configuration
+            # would need per-route accounting, so leave the whole call on the previous scheduling path.
+            has_custom_mount = any(transport is not None for transport in (client_kwargs.get("mounts") or {}).values())
+            if client_kwargs.get("transport") is None and not has_custom_mount:
+                self._async_connection_limit = getattr(client_kwargs.get("limits"), "max_connections", 100)
 
     def close(self) -> None:
         """
@@ -250,6 +257,7 @@ class LinkContentFetcher:
         if self._async_client is not None:
             await self._async_client.aclose()
             self._async_client = None
+            self._async_connection_limit = None
 
     def _get_headers(self, client: httpx.Client | httpx.AsyncClient, user_agent: str) -> dict[str, str]:
         """
@@ -311,6 +319,11 @@ class LinkContentFetcher:
         Asynchronously fetches content from a list of URLs and returns a list of extracted content streams.
 
         This is the asynchronous version of the `run` method with the same parameters and return values.
+        When HTTPX creates all the client's transports, each call caps concurrent URL fetches at the
+        finite, positive `limits.max_connections` configured when the client opens (100 by default).
+        A fetch holds its slot through retries; waiting for a slot does not count toward the HTTPX pool
+        timeout. The cap is not shared across calls. If a custom transport is supplied directly or via
+        a mount, or if the limit is unbounded or non-positive, the cap does not apply to any URL in the call.
 
         :param urls: A list of URLs to fetch content from.
         :returns: `ByteStream` objects representing the extracted content.
@@ -322,8 +335,19 @@ class LinkContentFetcher:
             return {"streams": streams}
 
         assert self._async_client is not None  # mypy: async_client is built by warm_up_async above
-        # Create tasks for all URLs using _fetch_async directly
-        tasks = [self._fetch_async(url, self._async_client) for url in urls]
+        client = self._async_client
+        max_concurrency = self._async_connection_limit
+        if max_concurrency is None or max_concurrency <= 0:
+            # Leave non-positive limits to HTTPX; waiting on a zero-sized semaphore would hang.
+            tasks = [self._fetch_async(url, client) for url in urls]
+        else:
+            semaphore = asyncio.Semaphore(max_concurrency)
+
+            async def _bounded_fetch_async(url: str) -> tuple[dict[str, str] | None, ByteStream | None]:
+                async with semaphore:
+                    return await self._fetch_async(url, client)
+
+            tasks = [_bounded_fetch_async(url) for url in urls]
 
         # Only capture exceptions when we have multiple URLs or raise_on_failure=False
         # This ensures errors propagate appropriately for single URLs with raise_on_failure=True
