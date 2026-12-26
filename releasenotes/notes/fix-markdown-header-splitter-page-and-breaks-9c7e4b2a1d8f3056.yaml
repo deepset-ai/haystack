@@ -1,0 +1,8 @@
+---
+fixes:
+  - |
+    Fixed ``MarkdownHeaderSplitter`` raising a ``TypeError`` when a document's ``meta["page_number"]`` is ``None`` by
+    falling back to page ``1``.
+  - |
+    Fixed ``MarkdownHeaderSplitter`` missing markdown headers that immediately follow one or more page break characters
+    (including multi-character page break markers such as ``<PAGE>``).
