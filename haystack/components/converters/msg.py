@@ -127,9 +127,12 @@ class MSGToDocument:
         if msg.subject != "":
             txt += f"Subject: {msg.subject}\n"
 
-        # Body
-        if msg.body is not None:
-            txt += "\n" + msg.body
+        # Body: some messages, such as those saved from Outlook on the web, only have an HTML body
+        body = msg.body
+        if body is None or not body.strip():
+            body = msg.html_body or body
+        if body is not None:
+            txt += "\n" + body
 
         # attachments
         attachments = [
