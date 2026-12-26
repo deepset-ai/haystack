@@ -244,7 +244,21 @@ class TestSearchableToolsetBM25Mode:
         assert "get_weather" in result
         assert "get_weather" in toolset._discovered_tools
 
-    @pytest.mark.parametrize(("tool_name", "keyword"), [("book_flight", "flight"), ("getWeather", "weather")])
+    @pytest.mark.parametrize(
+        ("tool_name", "keyword"),
+        [
+            ("book_flight", "flight"),
+            ("getWeather", "weather"),
+            ("getPDFReport", "report"),
+            ("getPDFReport", "pdf"),
+            ("getPDFReport", "pdfreport"),
+            ("getPDFReport", "getPDFReport"),
+            ("HTTPServerStatus", "server"),
+            ("createCDATASection", "section"),
+            ("listURLs", "urls"),
+            ("listAPIs", "apis"),
+        ],
+    )
     def test_search_tools_matches_word_inside_tool_name(self, tool_name, keyword):
         """Test that search_tools finds a tool by a word that only appears inside its snake_case or camelCase name."""
         params = {"type": "object", "properties": {}}
@@ -259,6 +273,17 @@ class TestSearchableToolsetBM25Mode:
         result = toolset._bootstrap_tool.invoke(tool_keywords=keyword)
         assert tool_name in result
         assert tool_name in toolset._discovered_tools
+
+    @pytest.mark.parametrize(("tool_name", "keyword"), [("listURLs", "ls"), ("listAPIs", "is")])
+    def test_search_tools_does_not_split_plural_acronyms(self, tool_name, keyword):
+        params = {"type": "object", "properties": {}}
+        tool = Tool(name=tool_name, description="Fetch records.", parameters=params, function=lambda: None)
+        toolset = SearchableToolset(catalog=[tool], search_threshold=1)
+        toolset.warm_up()
+        assert toolset._bootstrap_tool is not None
+
+        toolset._bootstrap_tool.invoke(tool_keywords=keyword)
+        assert tool_name not in toolset._discovered_tools
 
     def test_search_tools_auto_loads(self, large_catalog):
         """Test that search_tools auto-loads found tools."""

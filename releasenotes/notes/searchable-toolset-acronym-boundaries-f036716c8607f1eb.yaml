@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    ``SearchableToolset`` now finds tools such as ``getPDFReport`` when searching for
+    ``pdf`` or ``report``, even when neither word occurs in the description.
+    Searches for ``pdfreport`` and the full tool name still work.

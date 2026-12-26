@@ -25,6 +25,8 @@ Enable agents to dynamically discover tools from large catalogs using keyword-ba
 `SearchableToolset` is designed for working with large tool catalogs.
 Instead of exposing all tools at once, which can overwhelm the LLM context, it provides a single `search_tools` bootstrap tool.
 The agent uses this tool to find and load specific tools from the catalog using BM25 keyword search.
+For example, an agent can find `getPDFReport` by searching for `pdf`, `report`, or `pdfreport`,
+even when the tool description contains none of those terms.
 
 Once the agent calls `search_tools`, the matching tools become immediately available and the agent can invoke them in
 subsequent iterations.
