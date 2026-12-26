@@ -1,0 +1,7 @@
+---
+fixes:
+  - |
+    Fixed the ``>``, ``>=``, ``<`` and ``<=`` metadata filter operators silently comparing non-ISO strings such as
+    ``"March"`` or ``"123"`` as dates. These strings now raise a ``FilterError``, matching the error message that
+    says strings are only comparable if they are ISO formatted dates. ISO formatted dates, including partial dates
+    such as ``"2024"`` and ``"2024-06"``, are still compared as before.

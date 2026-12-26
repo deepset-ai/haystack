@@ -853,3 +853,56 @@ def test_dotted_field_with_unknown_root_is_treated_as_missing():
     assert document_matches_filter({"field": "typo.x", "operator": "!=", "value": 1}, document) is True
     not_filter = {"operator": "NOT", "conditions": [{"field": "typo.x", "operator": "==", "value": 1}]}
     assert document_matches_filter(not_filter, document) is True
+
+
+@pytest.mark.parametrize("operator", [">", ">=", "<", "<="])
+@pytest.mark.parametrize(
+    ("document_value", "filter_value"),
+    [
+        ("March", "February"),
+        ("May 5", "May 4"),
+        ("123", "45"),
+        ("2024/06/01", "2024/05/01"),
+        ("01-06-2024", "01-05-2024"),
+    ],
+)
+def test_ordering_filter_raises_filter_error_for_non_iso_strings(operator, document_value, filter_value):
+    # dateutil can parse these, but they are not ISO formatted dates, so they must not be compared as dates.
+    filters = {"field": "meta.name", "operator": operator, "value": filter_value}
+
+    with pytest.raises(FilterError, match="Strings are only comparable if they are ISO formatted dates"):
+        document_matches_filter(filters, Document(meta={"name": document_value}))
+
+
+@pytest.mark.parametrize(
+    ("operator", "document_value", "filter_value", "expected_result"),
+    [
+        (">=", "2024-01-01", "2024", True),
+        (">=", "2023-12-31", "2024", False),
+        (">", "2024-06-01", "2024-06", False),
+        ("<", "2024-06-15", "2024-06", False),
+        ("<=", "2024-06-01", "2024-06", True),
+        (">", "2025", "2024", True),
+        ("<", "2024-05-31", "2024-06", True),
+    ],
+)
+def test_ordering_filter_compares_partial_iso_dates(operator, document_value, filter_value, expected_result):
+    # Partial ISO dates are completed to the start of the period, so "2024" is 2024-01-01 and "2024-06" is 2024-06-01.
+    filters = {"field": "meta.date", "operator": operator, "value": filter_value}
+
+    assert document_matches_filter(filters, Document(meta={"date": document_value})) is expected_result
+
+
+@pytest.mark.parametrize(
+    ("document_value", "filter_value", "expected_result"),
+    [
+        ("2024-06-01T12:00:00z", "2024-06-01T10:00:00z", True),
+        ("2024-06-01T10:00:00+5:30", "2024-06-01T04:00:00+00:00", True),
+        ("2024-06-01T10:00:00+05:30", "2024-06-01T04:30:00Z", False),
+        ("20240601T100000", "2024-06-01T09:00:00", True),
+    ],
+)
+def test_ordering_filter_compares_iso_datetime_spellings(document_value, filter_value, expected_result):
+    filters = {"field": "meta.date", "operator": ">", "value": filter_value}
+
+    assert document_matches_filter(filters, Document(meta={"date": document_value})) is expected_result
