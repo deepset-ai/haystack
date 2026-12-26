@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    ``DOCXToDocument`` now extracts paragraphs, links, and tables inside non-placeholder content controls
+    (``<w:sdt><w:sdtContent>``) nested within anchored text boxes (``<w:txbxContent>``), while continuing
+    to skip placeholder-only controls (``<w:showingPlcHdr/>``).
