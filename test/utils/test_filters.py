@@ -853,3 +853,44 @@ def test_dotted_field_with_unknown_root_is_treated_as_missing():
     assert document_matches_filter({"field": "typo.x", "operator": "!=", "value": 1}, document) is True
     not_filter = {"operator": "NOT", "conditions": [{"field": "typo.x", "operator": "==", "value": 1}]}
     assert document_matches_filter(not_filter, document) is True
+
+
+@pytest.mark.parametrize("operator", [">", ">=", "<", "<="])
+@pytest.mark.parametrize("non_iso_value", ["March", "123", "1 March 2024", "tomorrow"])
+def test_ordering_comparison_rejects_non_iso_strings(operator, non_iso_value):
+    # A string that is not ISO 8601 is not a date: reading one as a date would silently compare
+    # something other than what the filter says.
+    filters = {"field": "meta.name", "operator": operator, "value": non_iso_value}
+
+    with pytest.raises(FilterError, match="Strings are only comparable if they are ISO formatted dates"):
+        document_matches_filter(filters, Document(meta={"name": "March"}))
+
+
+def test_ordering_comparison_treats_partial_iso_dates_as_start_of_period():
+    # "2024" is 2024-01-01 and "2024-06" is 2024-06-01, so a later date is greater than either.
+    assert (
+        document_matches_filter({"field": "meta.date", "operator": ">", "value": "2024"}, Document(meta={"date": "2024-01-02"}))
+        is True
+    )
+    assert (
+        document_matches_filter(
+            {"field": "meta.date", "operator": ">", "value": "2024-06"}, Document(meta={"date": "2024-06-15"})
+        )
+        is True
+    )
+    assert (
+        document_matches_filter(
+            {"field": "meta.date", "operator": "<", "value": "2024-06"}, Document(meta={"date": "2024-05-31"})
+        )
+        is True
+    )
+
+
+def test_ordering_comparison_still_accepts_iso_datetimes_with_offsets():
+    assert (
+        document_matches_filter(
+            {"field": "meta.date", "operator": ">=", "value": "2024-06-01T00:00:00+02:00"},
+            Document(meta={"date": "2024-06-01T00:00:00+00:00"}),
+        )
+        is True
+    )
