@@ -80,8 +80,8 @@ QUOTE_SPANS_RE = re.compile(r'"[^"]*"|(?<!\w)\'(?:[^\']|(?<=\w)\'(?=\w))*\'(?!\w
 # Closing brackets and quotes that can trail a sentence ending, as in `He said "Hi." Bye.` or `(Hi.) Bye.`
 SENTENCE_CLOSING_CHARS_RE = r"[\)\]}\"'’”»]*"
 
-# Danda sentence terminators can be followed directly by the next word in some Indic-language text.
-_DANDA_SENTENCE_BOUNDARY_RE = re.compile(r"(?<=[।॥])(?=\w)")
+# Keep verse numbers such as ॥१२॥ with the preceding verse, but split before ordinary numeric text.
+_DANDA_SENTENCE_BOUNDARY_RE = re.compile(r"(?:।|॥(?!\d+॥))(?=\w)")
 
 if nltk_imports.is_successful():
 
@@ -234,7 +234,7 @@ class SentenceSplitter:
         for start, end in sentence_spans:
             previous_start = start
             for match in _DANDA_SENTENCE_BOUNDARY_RE.finditer(text, start, end):
-                boundary = match.start()
+                boundary = match.end()
                 new_sentence_spans.append((previous_start, boundary))
                 previous_start = boundary
             new_sentence_spans.append((previous_start, end))

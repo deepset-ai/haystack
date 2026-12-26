@@ -294,6 +294,23 @@ def test_split_sentences_splits_adjacent_danda_in_nepali() -> None:
         assert text[sentence["start"] : sentence["end"]] == sentence["sentence"]
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("रामः वनं गच्छति॥१॥ सीता अपि गच्छति॥२॥", ["रामः वनं गच्छति॥१॥ ", "सीता अपि गच्छति॥२॥"]),
+        ("रामः॥१२॥सीता॥२॥", ["रामः॥१२॥", "सीता॥२॥"]),
+        ("रामः।१२॥३ दिनानि।", ["रामः।", "१२॥", "३ दिनानि।"]),
+    ],
+)
+def test_split_sentences_keeps_verse_numbers_with_their_verse(text: str, expected: list[str]) -> None:
+    sentences = SentenceSplitter(language="sa", keep_white_spaces=True).split_sentences(text)
+
+    assert [sentence["sentence"] for sentence in sentences] == expected
+    assert "".join(sentence["sentence"] for sentence in sentences) == text
+    for sentence in sentences:
+        assert text[sentence["start"] : sentence["end"]] == sentence["sentence"]
+
+
 @pytest.mark.parametrize("keep_white_spaces", [False, True])
 def test_split_sentences_does_not_split_on_danda_for_english(keep_white_spaces: bool) -> None:
     text = "भारत एक विशाल देश है। हिमालय उत्तर में स्थित है॥ गंगा एक नदी है।"
