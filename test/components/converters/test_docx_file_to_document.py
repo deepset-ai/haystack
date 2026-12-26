@@ -730,6 +730,48 @@ class TestDOCXToDocument:
 
         assert output["documents"][0].content == "BEFORE\nAFTER"
 
+    def test_run_reads_content_controls_inside_a_text_box(self):
+        """A text box keeps paragraphs, links, nested controls, and tables inside `w:sdtContent`."""
+        sdt_xml = (
+            "<w:sdt>"
+            "<w:sdtPr/>"
+            "<w:sdtContent>"
+            '<w:p><w:hyperlink r:id="{rid}"><w:r><w:t>SDT LINK</w:t></w:r></w:hyperlink></w:p>'
+            "<w:sdt>"
+            '<w:sdtPr><w:showingPlcHdr w:val="0"/></w:sdtPr>'
+            "<w:sdtContent><w:p><w:r><w:t>NESTED SDT</w:t></w:r></w:p></w:sdtContent>"
+            "</w:sdt>"
+            "<w:tbl><w:tr>"
+            "<w:tc><w:p><w:r><w:t>COL A</w:t></w:r></w:p></w:tc>"
+            "<w:tc><w:p><w:r><w:t>COL B</w:t></w:r></w:p></w:tc>"
+            "</w:tr></w:tbl>"
+            "</w:sdtContent>"
+            "</w:sdt>"
+        )
+        docx_bytes = _docx_with_block(_MODERN_TEXT_BOX, sdt_xml, link_url="https://example.com")
+
+        output = DOCXToDocument(table_format=DOCXTableFormat.CSV, link_format=DOCXLinkFormat.MARKDOWN).run(
+            sources=[ByteStream(data=docx_bytes)]
+        )
+
+        assert output["documents"][0].content == (
+            "BEFORE\n\n[SDT LINK](https://example.com)\nNESTED SDT\nCOL A,COL B\nAFTER"
+        )
+
+    def test_run_skips_a_placeholder_content_control_inside_a_text_box(self):
+        """An empty placeholder content control inside a text box does not emit its prompt."""
+        sdt_xml = (
+            "<w:sdt>"
+            "<w:sdtPr><w:showingPlcHdr/></w:sdtPr>"
+            "<w:sdtContent><w:p><w:r><w:t>Click here to enter text.</w:t></w:r></w:p></w:sdtContent>"
+            "</w:sdt>"
+        )
+        docx_bytes = _docx_with_block(_MODERN_TEXT_BOX, sdt_xml)
+
+        output = DOCXToDocument().run(sources=[ByteStream(data=docx_bytes)])
+
+        assert output["documents"][0].content == "BEFORE\n\nAFTER"
+
     @pytest.mark.parametrize("table_format", ["markdown", "csv"])
     @pytest.mark.parametrize(
         ("link_format", "expected_link"),
