@@ -306,9 +306,12 @@ class TestLLMMetadataExtractor:
         chat_generator.run.assert_not_called()
         chat_generator.run_async.assert_not_awaited()
         assert result["documents"] == []
-        assert result["failed_documents"] == [document]
-        assert document.content == content
-        assert document.meta["metadata_extraction_error"] == "Document has no content, skipping LLM call."
+        assert len(result["failed_documents"]) == 1
+        failed_document = result["failed_documents"][0]
+        assert failed_document.id == document.id
+        assert failed_document.content == content
+        assert failed_document.meta["metadata_extraction_error"] == "Document has no content, skipping LLM call."
+        assert document.meta == {}
 
     def test_run_no_documents(self, monkeypatch):
         monkeypatch.setenv("OPENAI_API_KEY", "test-api-key")
