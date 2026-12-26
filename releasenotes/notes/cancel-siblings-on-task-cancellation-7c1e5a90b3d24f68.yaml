@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    Cancel and await the remaining concurrent tasks when one of them is cancelled in ``MultiRetriever``,
+    ``MultiQueryTextRetriever``, ``MultiQueryEmbeddingRetriever``, ``EmbeddingBasedDocumentSplitter``, and
+    ``LLMEvaluator``. Previously, they kept running in the background.
