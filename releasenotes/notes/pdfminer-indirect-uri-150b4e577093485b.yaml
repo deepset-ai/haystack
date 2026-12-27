@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    ``PDFMinerToDocument`` now resolves link annotations whose ``/URI`` value is an
+    indirect PDF object (for example ``/URI 7 0 R``), so ``link_format="markdown"``
+    and ``link_format="plain"`` output the URL instead of ``<PDFObjRef:N>``.

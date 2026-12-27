@@ -214,7 +214,7 @@ class PDFMinerToDocument:
                                     and a_obj.get("S")
                                     and resolve1(a_obj.get("S")).name == "URI"
                                 ):
-                                    uri = a_obj.get("URI")
+                                    uri = resolve1(a_obj.get("URI"))  # /URI can be an indirect object
                                     if uri:
                                         # Decode bytes if needed (pdfminer sometimes returns bytes for strings)
                                         uri_str = uri.decode("utf-8") if isinstance(uri, bytes) else str(uri)
