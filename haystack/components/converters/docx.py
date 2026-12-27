@@ -33,11 +33,13 @@ _CONTENT_CONTROL_CONTENT_TAG = f"{{{_WORD_NS}}}sdtContent"
 _PLACEHOLDER_TAG = f"{{{_WORD_NS}}}showingPlcHdr"
 # Runs a paragraph shows can sit inside these wrappers, which python-docx's `Paragraph.text`
 # and `iter_inner_content()` do not enter: a tracked insertion, the new place of moved
-# text, a smart tag, a custom XML element and a simple field such as a page number.
+# text, a smart tag, a custom XML element, a simple field such as a page number, and the
+# bidirectional embedding (`w:dir`) and override (`w:bdo`) that Word writes around
+# right-to-left text such as Hebrew or Arabic.
 # A tracked deletion (`w:del`) and the old place of moved text (`w:moveFrom`) are not
 # shown, so they are left out.
 _RUN_CONTAINER_TAGS = frozenset(
-    f"{{{_WORD_NS}}}{name}" for name in ("ins", "moveTo", "smartTag", "customXml", "fldSimple")
+    f"{{{_WORD_NS}}}{name}" for name in ("ins", "moveTo", "smartTag", "customXml", "fldSimple", "dir", "bdo")
 )
 
 # A Markdown table row ends at a line break and its columns are separated by pipes, so
@@ -397,8 +399,9 @@ class DOCXToDocument:
         Lists the runs and hyperlinks a paragraph shows, in reading order.
 
         Unlike `Paragraph.iter_inner_content()`, this also enters tracked insertions, moved
-        text, smart tags, custom XML, simple fields and inline content controls. A content
-        control that still shows its placeholder prompt is skipped, as its text is not
+        text, smart tags, custom XML, simple fields, bidirectional embeddings and overrides,
+        and inline content controls. A content control that still shows its placeholder
+        prompt is skipped, as its text is not
         part of the document.
 
         :param element: The `w:p` element, or a wrapper inside it.

@@ -648,6 +648,66 @@ class TestDOCXToDocument:
 
         assert output["documents"][0].content == f"BEFORE\n{expected}\nAFTER"
 
+    @pytest.mark.parametrize(
+        "content, expected",
+        [
+            pytest.param(
+                '<w:r><w:t xml:space="preserve">Hello </w:t></w:r>'
+                '<w:dir w:val="rtl"><w:r><w:t>שלום</w:t></w:r></w:dir>'
+                '<w:bdo w:val="ltr"><w:r><w:t xml:space="preserve"> world</w:t></w:r></w:bdo>',
+                "Hello שלום world",
+                id="Hebrew in w:dir and w:bdo",
+            ),
+            pytest.param(
+                '<w:dir w:val="rtl"><w:r><w:t>مرحبا</w:t></w:r>'
+                '<w:bdo w:val="rtl"><w:r><w:t xml:space="preserve"> بالعالم</w:t></w:r></w:bdo></w:dir>'
+                '<w:r><w:t xml:space="preserve">!</w:t></w:r>',
+                "مرحبا بالعالم!",
+                id="Arabic in nested w:dir and w:bdo",
+            ),
+            pytest.param(
+                '<w:dir w:val="rtl"><w:ins w:id="1" w:author="A"><w:r><w:t>נוסף</w:t></w:r></w:ins>'
+                '<w:del w:id="2" w:author="A"><w:r><w:delText>נמחק</w:delText></w:r></w:del></w:dir>'
+                '<w:ins w:id="3" w:author="A"><w:bdo w:val="rtl"><w:r><w:t xml:space="preserve"> עוד</w:t></w:r>'
+                "</w:bdo></w:ins>",
+                "נוסף עוד",
+                id="tracked changes mixed with w:dir and w:bdo",
+            ),
+        ],
+    )
+    @pytest.mark.parametrize("link_format", ["none", "markdown"])
+    def test_run_reads_right_to_left_text_inside_dir_and_bdo(self, content, expected, link_format):
+        """Word wraps right-to-left text in `w:dir` (embedding) and `w:bdo` (override)."""
+        docx_bytes = _docx_with_block("<w:p {ns}>{content}</w:p>", content)
+
+        output = DOCXToDocument(link_format=link_format).run(sources=[ByteStream(data=docx_bytes)])
+
+        assert output["documents"][0].content == f"BEFORE\n{expected}\nAFTER"
+
+    def test_run_formats_a_link_inside_a_dir_wrapper(self):
+        docx_bytes = _docx_with_block(
+            "<w:p {ns}>{content}</w:p>",
+            '<w:dir w:val="rtl"><w:hyperlink r:id="{rid}"><w:r><w:t>קישור</w:t></w:r></w:hyperlink></w:dir>',
+            link_url="https://example.com",
+        )
+
+        output = DOCXToDocument(link_format="markdown").run(sources=[ByteStream(data=docx_bytes)])
+
+        assert output["documents"][0].content == "BEFORE\n[קישור](https://example.com)\nAFTER"
+
+    @pytest.mark.parametrize("table_format", ["markdown", "csv"])
+    def test_run_reads_bdo_text_inside_a_table_cell(self, tmp_path, table_format):
+        doc = docx.Document()
+        paragraph = doc.add_table(rows=1, cols=1).cell(0, 0).paragraphs[0]
+        paragraph.add_run("Cell ")
+        paragraph._p.append(parse_xml(f'<w:bdo {_NAMESPACE_DECLARATIONS} w:val="rtl"><w:r><w:t>תא</w:t></w:r></w:bdo>'))
+        path = tmp_path / "table_with_bdo.docx"
+        doc.save(str(path))
+
+        content = DOCXToDocument(table_format=table_format).run(sources=[path])["documents"][0].content
+
+        assert "Cell תא" in content
+
     def test_run_formats_a_link_inside_a_tracked_insertion(self):
         docx_bytes = _docx_with_block(
             "<w:p {ns}>{content}</w:p>",

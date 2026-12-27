@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    Fixed ``DOCXToDocument`` dropping text that Word wraps in the bidirectional embedding (``w:dir``) or
+    override (``w:bdo``) elements, which are used for right-to-left text such as Hebrew or Arabic inside a
+    paragraph. This text is now kept, in reading order.
