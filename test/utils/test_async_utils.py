@@ -80,10 +80,21 @@ class TestRunComponentAsync:
 class TestGatherTasksWithCancel:
     @pytest.mark.asyncio
     async def test_cancels_siblings_when_one_task_is_cancelled(self):
-        tasks = [asyncio.create_task(asyncio.sleep(60)) for _ in range(3)]
+        cleaned_up = []
+
+        async def worker(name):
+            try:
+                await asyncio.sleep(60)
+            finally:
+                await asyncio.sleep(0)
+                cleaned_up.append(name)
+
+        tasks = [asyncio.create_task(worker(name)) for name in ("a", "b", "c")]
+        await asyncio.sleep(0)  # let the workers start
         tasks[1].cancel()
 
         with pytest.raises(asyncio.CancelledError):
             await _gather_tasks_with_cancel(tasks)
 
         assert all(task.cancelled() for task in tasks)
+        assert sorted(cleaned_up) == ["a", "b", "c"]
