@@ -116,6 +116,30 @@ class TestMarkdownToDocument:
 
         assert documents[0].content == "H2O and ab"
 
+    @pytest.mark.parametrize(
+        ("html", "expected"),
+        [
+            (
+                "<table>\n<tr><th>Plan</th><th>Limit</th></tr>\n<tr><td>Free</td><td>100 requests</td></tr>\n</table>",
+                "Plan Limit\nFree 100 requests",
+            ),
+            ("<ul><li>Create users</li><li>Reset passwords</li></ul>", "Create users Reset passwords"),
+            ("<p>Monday<br>Tuesday</p>", "Monday Tuesday"),
+        ],
+        ids=["table", "list", "line_break"],
+    )
+    def test_run_keeps_words_in_html_block_apart(self, html, expected):
+        documents = MarkdownToDocument().run(sources=[ByteStream.from_string(html)])["documents"]
+
+        assert documents[0].content == expected
+
+    def test_run_drops_inline_tags_in_html_block_without_adding_spaces(self):
+        source = ByteStream.from_string("<p>H<sub>2</sub>O is <b>wet</b>.</p>")
+
+        documents = MarkdownToDocument().run(sources=[source])["documents"]
+
+        assert documents[0].content == "H2O is wet."
+
     def test_run_with_store_full_path_false(self, test_files_path):
         """
         Test if the component runs correctly with store_full_path=False
