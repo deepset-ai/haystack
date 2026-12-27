@@ -777,3 +777,20 @@ def test_from_function_pydantic_reserved_parameter_name(param_name: str) -> None
     assert created.parameters["required"] == [param_name]
     payload = {"lr": 0.1}
     assert created.invoke(**{param_name: payload}) == str(payload)
+
+
+def test_from_function_annotated_non_string_metadata() -> None:
+    def fn(
+        count: Annotated[int, Field(description="Number of items")],
+        positive: Annotated[int, Field(gt=0)],
+        raw: Annotated[int, 42],
+    ) -> int:
+        """Process numbers."""
+        return count + positive + raw
+
+    created = create_tool_from_function(fn)
+
+    assert created.parameters["properties"]["count"] == {"type": "integer", "description": "Number of items"}
+    assert created.parameters["properties"]["positive"] == {"type": "integer", "exclusiveMinimum": 0}
+    assert created.parameters["properties"]["raw"] == {"type": "integer"}
+    assert created.invoke(count=1, positive=2, raw=3) == 6
