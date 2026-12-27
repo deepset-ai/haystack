@@ -5,6 +5,7 @@
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import replace
+from datetime import datetime
 from typing import Any, Literal
 
 from dateutil.parser import parse as date_parse
@@ -13,6 +14,17 @@ from haystack import Document, component, logging
 from haystack.utils.misc import _deduplicate_documents
 
 logger = logging.getLogger(__name__)
+
+
+def _parse_date(value: str) -> datetime:
+    """
+    Parse a date string, completing a partial date to the start of its period.
+
+    ``dateutil`` fills the parts a value leaves out from the current date, so ``"2024"`` would mean December 27,
+    2024 today and January 1, 2024 in January, and the ranking would change from one day to the next. Completing a
+    partial date to the start of its period keeps the ranking stable, as the metadata filters already do.
+    """
+    return date_parse(value, default=datetime(1, 1, 1))
 
 
 @component
@@ -361,7 +373,7 @@ class MetaFieldRanker:
         elif meta_value_type == "int":
             parse_fn = int
         else:
-            parse_fn = date_parse
+            parse_fn = _parse_date
 
         try:
             meta_values = [parse_fn(d.meta[self.meta_field]) for d in docs_with_meta_field]

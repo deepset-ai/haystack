@@ -3,11 +3,12 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import logging
+from datetime import datetime
 
 import pytest
 
 from haystack import Document
-from haystack.components.rankers.meta_field import MetaFieldRanker
+from haystack.components.rankers.meta_field import MetaFieldRanker, _parse_date
 
 
 class TestMetaFieldRanker:
@@ -111,6 +112,20 @@ class TestMetaFieldRanker:
         docs_after = ranker.run(documents=docs_before)["documents"]
         assert len(docs_after) == 3
         assert [doc.meta["rating"] for doc in docs_after] == ["2023-01", "2022-11", "2022-10"]
+
+    def test_meta_value_type_date_completes_a_partial_date_to_the_start_of_its_period(self):
+        """
+        A year or a month on its own means the start of that period, not the same part of today's date.
+        """
+        assert _parse_date("2024") == datetime(2024, 1, 1)
+        assert _parse_date("2024-06") == datetime(2024, 6, 1)
+        assert _parse_date("2024-06-15") == datetime(2024, 6, 15)
+
+    def test_meta_value_type_date_ranks_a_partial_date_before_a_later_full_date_in_the_same_year(self):
+        ranker = MetaFieldRanker(meta_field="rating", weight=1.0, meta_value_type="date")
+        docs_before = [Document(content="abc", meta={"rating": value}) for value in ["2024", "2024-06-15"]]
+        docs_after = ranker.run(documents=docs_before)["documents"]
+        assert [doc.meta["rating"] for doc in docs_after] == ["2024-06-15", "2024"]
 
     def test_returns_empty_list_if_no_documents_are_provided(self):
         ranker = MetaFieldRanker(meta_field="rating")
