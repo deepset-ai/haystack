@@ -12,7 +12,7 @@ from haystack.components.agents.state.state_utils import replace_values
 from haystack.core.serialization import component_to_dict, default_from_dict, default_to_dict
 from haystack.dataclasses import ChatMessage, ChatRole, TextContent
 from haystack.hooks.prompt_injection.types import PromptInjectionRouter
-from haystack.hooks.prompt_injection.utils import _message_texts, _trailing_tool_results_start
+from haystack.hooks.prompt_injection.utils import _trailing_tool_results_start, get_message_texts
 from haystack.hooks.utils import _is_system_reminder
 from haystack.utils.deserialization import deserialize_component_inplace
 
@@ -313,8 +313,8 @@ class PromptInjectionHook:
             action=action,
             score=score,
             errored=classified is None,
-            inputs=[text for index in indices for text in _message_texts(messages[index])],
-            outputs=[text for index in indices for text in _message_texts(rewritten[index])],
+            inputs=[text for index in indices for text in get_message_texts(messages[index])],
+            outputs=[text for index in indices for text in get_message_texts(rewritten[index])],
         )
 
     def _block(self, message: ChatMessage, note: str) -> ChatMessage:

@@ -7,8 +7,8 @@ from typing import Literal
 
 import pytest
 
-from haystack.dataclasses import ChatMessage, ChatRole, ToolCall
-from haystack.hooks.prompt_injection import route_prompt_injection
+from haystack.dataclasses import ChatMessage, ChatRole, ImageContent, TextContent, ToolCall
+from haystack.hooks.prompt_injection import get_message_texts, route_prompt_injection
 from test.hooks.prompt_injection.helpers import INJECTION, FakeRouter
 
 BENIGN = "What is the capital of France?"
@@ -114,3 +114,27 @@ class TestRoutePromptInjection:
         assert result["injection"][0] is messages[0]
         assert result["injection"][1].meta == {"prompt_injection_error": "out of memory"}
         assert "Prompt injection check failed" in caplog.text
+
+
+class TestGetMessageTexts:
+    IMAGE = ImageContent(base64_image="aGVsbG8=", mime_type="image/png", validation=False)
+    TOOL_CALL = ToolCall(tool_name="search", arguments={"query": "Lisbon"})
+
+    @pytest.mark.parametrize(
+        ("message", "texts"),
+        [
+            pytest.param(ChatMessage.from_user("hello"), ["hello"], id="text"),
+            pytest.param(
+                ChatMessage.from_user(content_parts=["first", IMAGE, "second"]), ["first", "second"], id="text-image"
+            ),
+            pytest.param(ChatMessage.from_tool("result", origin=TOOL_CALL), ["result"], id="tool-result-string"),
+            pytest.param(
+                ChatMessage.from_tool([TextContent("first"), IMAGE, TextContent("second")], origin=TOOL_CALL),
+                ["first", "second"],
+                id="tool-result-parts",
+            ),
+            pytest.param(ChatMessage.from_assistant(tool_calls=[TOOL_CALL]), [], id="no-text"),
+        ],
+    )
+    def test_returns_text_parts_and_tool_result_text(self, message, texts):
+        assert get_message_texts(message) == texts
