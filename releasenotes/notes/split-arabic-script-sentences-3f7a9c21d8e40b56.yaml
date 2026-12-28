@@ -1,0 +1,6 @@
+---
+enhancements:
+  - |
+    ``DocumentSplitter`` and the other components that split text by sentence now support Arabic (``ar``),
+    Persian (``fa``) and Urdu (``ur``). Sentences ending with the Arabic question mark (``؟``) or the Urdu full stop
+    (``۔``) are split instead of being merged into one chunk.
