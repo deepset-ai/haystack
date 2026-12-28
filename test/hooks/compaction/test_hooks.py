@@ -4,7 +4,7 @@
 
 import logging
 from typing import Annotated, Any
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -424,6 +424,14 @@ class TestCompactionHookAsync:
         compactor = _RecordingCompactor()
         await _hook(compactor).run_async(make_state(fresh_conversation_with_two_steps(), context_tokens=800))
         assert compactor.calls == ["compact_async"]
+
+    @pytest.mark.asyncio
+    async def test_async_warm_up_prefers_async_token_counter(self):
+        counter = Mock(spec=["warm_up", "warm_up_async"])
+        counter.warm_up_async = AsyncMock()
+        await _hook(token_counter=counter).warm_up_async()
+        counter.warm_up_async.assert_awaited_once_with()
+        counter.warm_up.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_lifecycle_prefers_async_methods_with_sync_fallback(self):
