@@ -41,9 +41,9 @@ Find all the available mode details in our Optimum [API Reference](/reference/in
 
 ### Authentication
 
-Authentication with a Hugging Face API Token is only required to access private or gated models through Serverless Inference API or the Inference Endpoints.
+To download a private or gated model from the Hugging Face Hub, provide a token with access to the model. The embedder runs inference locally.
 
-The component uses an `HF_API_TOKEN` or `HF_TOKEN` environment variable, or you can pass a Hugging Face API token at initialization. See our [Secret Management](../../concepts/secret-management.mdx) page for more information.
+The component reads `HF_API_TOKEN` by default. You can also pass a Haystack `Secret` with the `token` parameter at initialization. See our [Secret Management](../../concepts/secret-management.mdx) page for more information.
 
 ## Usage
 

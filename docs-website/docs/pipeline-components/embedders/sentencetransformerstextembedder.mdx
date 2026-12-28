@@ -31,11 +31,16 @@ This component should be used to embed a simple string (such as a query) into a 
 
 ### Authentication
 
-Authentication with a Hugging Face API Token is only required to access private or gated models through Serverless Inference API or the Inference Endpoints.
+To download a private or gated model from the Hugging Face Hub, provide a token with access to the model. The embedder runs inference locally.
 
 The component uses an `HF_API_TOKEN` or `HF_TOKEN` environment variable, or you can pass a Hugging Face API token at initialization. See our [Secret Management](../../concepts/secret-management.mdx) page for more information.
 
 ```python
+from haystack.utils import Secret
+from haystack_integrations.components.embedders.sentence_transformers import (
+    SentenceTransformersTextEmbedder,
+)
+
 text_embedder = SentenceTransformersTextEmbedder(
     token=Secret.from_token("<your-api-key>"),
 )
@@ -58,7 +63,11 @@ For example, if you use [BAAI/bge-large-en-v1.5](https://huggingface.co/BAAI/bge
 This is how it works with `SentenceTransformersTextEmbedder`:
 
 ```python
-instruction = "Represent this sentence for searching relevant passages:"
+from haystack_integrations.components.embedders.sentence_transformers import (
+    SentenceTransformersTextEmbedder,
+)
+
+instruction = "Represent this sentence for searching relevant passages: "
 embedder = SentenceTransformersTextEmbedder(
     model="BAAI/bge-large-en-v1.5",
     prefix=instruction,

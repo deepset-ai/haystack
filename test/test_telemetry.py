@@ -3,7 +3,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import datetime
+import errno
 import logging
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 from haystack import Pipeline, component
@@ -11,7 +13,8 @@ from haystack.components.agents import Agent
 from haystack.components.generators.chat import MockChatGenerator
 from haystack.core.serialization import generate_qualified_class_name
 from haystack.dataclasses import ChatMessage
-from haystack.telemetry._telemetry import pipeline_running, tutorial_running
+from haystack.telemetry import _telemetry as telemetry_module
+from haystack.telemetry._telemetry import Telemetry, _get_config_path, pipeline_running, tutorial_running
 from haystack.tools import Tool, Toolset
 from haystack.utils.auth import Secret, TokenSecret
 
@@ -218,3 +221,40 @@ def test_send_telemetry_preserves_function_metadata():
     # ``functools.wraps`` also exposes the undecorated function through ``__wrapped__``.
     assert hasattr(pipeline_running, "__wrapped__")
     assert pipeline_running.__wrapped__.__name__ == "pipeline_running"
+
+
+def test_telemetry_init_handles_readonly_home_dir(tmp_path, monkeypatch, caplog):
+    config_path = tmp_path / ".haystack" / "config.yaml"
+    monkeypatch.setattr(telemetry_module, "CONFIG_PATH", config_path)
+    monkeypatch.setattr(
+        Path, "mkdir", Mock(side_effect=OSError(errno.EROFS, "Read-only file system", str(config_path.parent)))
+    )
+
+    with caplog.at_level(logging.DEBUG):
+        t = Telemetry()
+
+    assert t.user_id != ""
+    assert not config_path.exists()
+    assert "Telemetry could not write config file" in caplog.text
+
+
+def test_telemetry_init_handles_unresolvable_home_dir(monkeypatch):
+    monkeypatch.setattr(Path, "expanduser", Mock(side_effect=RuntimeError("Could not determine home directory.")))
+    assert _get_config_path() is None
+
+    monkeypatch.setattr(telemetry_module, "CONFIG_PATH", None)
+    t = Telemetry()
+    assert t.user_id != ""
+
+
+def test_telemetry_init_handles_unreadable_config_path(tmp_path, monkeypatch, caplog):
+    config_path = tmp_path / ".haystack" / "config.yaml"
+    monkeypatch.setattr(telemetry_module, "CONFIG_PATH", config_path)
+    monkeypatch.setattr(Path, "exists", Mock(side_effect=PermissionError("Permission denied")))
+    monkeypatch.setattr(Path, "mkdir", Mock(side_effect=PermissionError("Permission denied")))
+
+    with caplog.at_level(logging.DEBUG):
+        t = Telemetry()
+
+    assert t.user_id != ""
+    assert "Telemetry could not check the config file" in caplog.text

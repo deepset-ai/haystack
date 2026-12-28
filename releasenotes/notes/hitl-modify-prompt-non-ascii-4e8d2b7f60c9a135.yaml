@@ -1,0 +1,8 @@
+---
+fixes:
+  - |
+    When the user chooses to modify tool parameters, ``RichConsoleUI`` and ``SimpleConsoleUI`` now show non-ASCII text
+    in lists, dictionaries and other non-string values as readable text in the modify prompt, not as ``\uXXXX`` escapes.
+  - |
+    ``RichConsoleUI`` and ``SimpleConsoleUI`` no longer raise ``UnicodeEncodeError`` when a tool parameter contains a lone
+    surrogate, such as half of an emoji.

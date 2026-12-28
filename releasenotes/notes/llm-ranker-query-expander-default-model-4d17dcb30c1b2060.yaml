@@ -1,0 +1,8 @@
+---
+upgrade:
+  - |
+    The default chat generator of ``LLMRanker`` and ``QueryExpander`` now uses ``gpt-6-luna`` instead of
+    ``gpt-4.1-mini``, which OpenAI shuts down on January 14, 2027. The default generator also sets
+    ``reasoning: {"effort": "none"}``, because ``gpt-6-luna`` accepts ``temperature`` only with reasoning disabled.
+    Pipelines serialized with the old default still contain ``gpt-4.1-mini``: update ``model`` and add the
+    ``reasoning`` setting to the ``generation_kwargs`` of their chat generator.

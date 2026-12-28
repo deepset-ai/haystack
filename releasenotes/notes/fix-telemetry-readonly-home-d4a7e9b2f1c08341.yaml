@@ -1,0 +1,4 @@
+fixes:
+  - |
+    Fix ``import haystack`` crashing with ``OSError`` or ``RuntimeError`` when the home directory is read-only or
+    cannot be determined by guarding telemetry config directory creation and home path expansion.

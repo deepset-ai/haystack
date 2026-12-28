@@ -1,0 +1,109 @@
+---
+title: "OtariWebFetchTool"
+id: otariwebfetchtool
+slug: "/otariwebfetchtool"
+description: "A Tool that allows Agents to read web pages through an Otari LLM gateway."
+---
+
+# OtariWebFetchTool
+
+A Tool that allows Agents to read web pages through an [Otari](https://github.com/mozilla-ai/otari) LLM gateway.
+
+<div className="key-value-table">
+
+|  |  |
+| --- | --- |
+| **Mandatory init variables** | `api_key`: An Otari API key. Can be set with `OTARI_API_KEY` env var. |
+| **API reference**            | [Otari](/reference/integrations-otari) |
+| **GitHub link**              | https://github.com/deepset-ai/haystack-core-integrations/blob/main/integrations/otari/src/haystack_integrations/tools/otari/web_tools.py |
+| **Package name**             | `otari-haystack` |
+
+</div>
+
+## Overview
+
+`OtariWebFetchTool` wraps the [`OtariFetcher`](../../pipeline-components/fetchers/otarifetcher.mdx) component, providing a tool interface for use in agent workflows. The gateway reads the page, so the request comes from the gateway's network, and the allowed and blocked domains of your Otari workspace apply. See [Web fetch on the gateway](../../pipeline-components/fetchers/otarifetcher.mdx#web-fetch-on-the-gateway) for the setup.
+
+The LLM can only pass a `url`. The length of the returned text, the gateway, and the end user that a request is tracked for are set by your application when it creates the tool.
+
+The result is a string with the title of the page, its URL after redirects, and its text. If the text was cut, the string ends with `[truncated]`. The default description tells the LLM to treat the page as untrusted data.
+
+To let an Agent find pages first, add the [`OtariWebSearchTool`](otariwebsearchtool.mdx).
+
+### Parameters
+
+All parameters are keyword-only.
+
+- `api_key` is _mandatory_ and holds the Otari API key. The default setting reads it from the `OTARI_API_KEY` environment variable.
+- `api_base_url` is _optional_ and sets the gateway to call. If unset, the `OTARI_BASE_URL` environment variable or otari.ai at `https://api.otari.ai/api/v1` applies. See [Gateways](../../pipeline-components/fetchers/otarifetcher.mdx#gateways).
+- `max_chars` is _optional_ and sets the maximum number of characters of page text to return, from 1 to 50,000. It defaults to 10,000.
+- `user` and `end_user_budget_id` are _optional_ and name the end user of a service key that the requests are tracked for, and the budget to start a new end user on.
+- `timeout` and `max_retries` are _optional_ and default to 30 seconds and no retries.
+- `name` is _optional_ and defaults to "otari_web_fetch". Specifies the name of the tool.
+- `description` is _optional_ and provides context to the LLM about what the tool does. If not provided, a default description is applied.
+
+To create the tool for the same gateway and API key as an [`OtariChatGenerator`](../../pipeline-components/generators/otarichatgenerator.mdx), use `OtariWebFetchTool.from_chat(generator)`. It accepts all parameters except `api_key` and `api_base_url`.
+
+## Usage
+
+Install the Otari integration to use the `OtariWebFetchTool`:
+
+```shell
+pip install otari-haystack
+```
+
+### On its own
+
+Basic usage to read a web page:
+
+```python
+from haystack_integrations.tools.otari import OtariWebFetchTool
+
+tool = OtariWebFetchTool(max_chars=130)
+
+print(tool.invoke(url="https://docs.haystack.deepset.ai/docs/intro"))
+# >>
+# >> https://docs.haystack.deepset.ai/docs/intro
+# >> Version: 3.6
+# >> On this page
+# >> Copy
+# >> # Introduction to Haystack
+# >> Haystack is an open-source AI framework for building production-ready AI
+# >> [truncated]
+```
+
+The first line of the result is the title of the page, which is empty here because the gateway reported none.
+
+### With an Agent
+
+You can use `OtariWebFetchTool` with the [Agent](../../pipeline-components/agents-1/agent.mdx) component. In this example, the Agent searches the web with the [`OtariWebSearchTool`](otariwebsearchtool.mdx) and then reads the pages it found.
+
+```python
+from haystack.components.agents import Agent
+from haystack.dataclasses import ChatMessage
+from haystack_integrations.components.generators.otari import OtariChatGenerator
+from haystack_integrations.tools.otari import OtariWebFetchTool, OtariWebSearchTool
+
+generator = OtariChatGenerator()
+
+agent = Agent(
+    chat_generator=generator,
+    tools=[
+        OtariWebSearchTool.from_chat(generator, top_k=3),
+        OtariWebFetchTool.from_chat(generator, max_chars=5000),
+    ],
+    system_prompt="Search the web, then read the most relevant page. Cite the URLs you use.",
+)
+
+result = agent.run(
+    messages=[
+        ChatMessage.from_user("What does the Haystack documentation say about Agents?"),
+    ],
+)
+
+print(result["last_message"].text)
+# >> Haystack describes agents as LLM-powered systems that use tools, memory, and
+# >> reasoning to pursue a goal. They can interpret input, retrieve information,
+# >> generate responses, and take actions such as calling APIs or executing
+# >> functions. ... [Haystack Agents documentation](https://docs.haystack.deepset.ai/docs/agents)
+```

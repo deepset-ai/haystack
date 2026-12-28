@@ -79,6 +79,20 @@ See [Add and manage MCP servers in VS Code](https://code.visualstudio.com/docs/c
 </TabItem>
 </Tabs>
 
+## The search tool
+
+`search_haystack_docs` searches the documentation and the API reference of the latest stable Haystack release. It takes these parameters:
+
+| Parameter | Description |
+| --- | --- |
+| `query` | What to look for. Exact class, method, and parameter names work best, with a few words on what you want to know, such as `OpenSearchBM25Retriever fuzziness` or `Agent exit_conditions`. You can also pass an error message as it is. |
+| `doc_type` | Optional. `documentation` limits the search to guides, concepts, and component pages with usage examples. `api-reference` limits it to classes and methods with their signatures and parameters. |
+| `max_results` | Optional. How many sections to return, from 1 to 10. The default is 5. |
+
+Each result is one section of a page. It comes with the path of headings that leads to it, the Haystack version it documents, and two links: `url` points to the section, and `page_markdown_url` to the whole page as Markdown. Your agent can fetch the second link when it needs more than the section.
+
+If nothing in the docs answers a query, the tool returns no results.
+
 ## Verifying it works
 
 Ask your agent a question that requires current Haystack knowledge, for example:

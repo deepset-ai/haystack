@@ -496,8 +496,10 @@ class InMemoryDocumentStore:
         """
         data: dict[str, Any] = self.to_dict()
         data["documents"] = [doc.to_dict(flatten=False) for doc in self.storage.values()]
+        # Opening the file truncates it, so serialize first to keep the previous snapshot if that fails.
+        serialized = json.dumps(data)
         with open(path, "w") as f:
-            json.dump(data, f)
+            f.write(serialized)
 
     @classmethod
     def load_from_disk(cls, path: str) -> "InMemoryDocumentStore":

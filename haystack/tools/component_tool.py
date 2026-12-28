@@ -17,6 +17,7 @@ from haystack.tools.parameters_schema_utils import (
     _contains_callable_type,
     _get_component_param_descriptions,
     _is_state_annotation,
+    _pydantic_schema_field_name,
     _resolve_type,
     _unwrap_optional,
 )
@@ -399,7 +400,9 @@ class ComponentTool(Tool):
             # to explicitly indicate that the parameter is required
             default = ... if socket.is_mandatory else socket.default_value
             resolved_type = _resolve_type(input_type)
-            fields[input_name] = (resolved_type, Field(default=default, description=description))
+            field_name = _pydantic_schema_field_name(input_name)
+            alias = input_name if field_name != input_name else None
+            fields[field_name] = (resolved_type, Field(default=default, description=description, alias=alias))
 
         parameters_schema: dict[str, Any] = {}
         try:

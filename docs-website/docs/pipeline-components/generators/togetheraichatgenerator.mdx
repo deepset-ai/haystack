@@ -26,11 +26,15 @@ This component enables chat completion using models hosted on Together AI.
 
 ## Overview
 
-`TogetherAIChatGenerator` supports models hosted on [Together AI](https://docs.together.ai/intro), such as `meta-llama/Llama-3.3-70B-Instruct-Turbo`. For the full list of supported models, see [Together AI documentation](https://docs.together.ai/docs/serverless/models).
+`TogetherAIChatGenerator` supports models hosted on [Together AI](https://docs.together.ai/intro), such as `zai-org/GLM-5.3-Flash` (default). For the full list of supported models, see [Together AI documentation](https://docs.together.ai/docs/serverless/models).
+
+Together AI regularly removes older models. If a request fails with `404 - Model not found`, check whether the model is on the list of [removed models](https://docs.together.ai/docs/deprecations) and set `model` to one that is still available.
 
 This component needs a list of [`ChatMessage`](../../concepts/data-classes/chatmessage.mdx) objects to operate. `ChatMessage` is a data class that contains a message, a role (who generated the message, such as `user`, `assistant`, `system`, `tool`), and optional metadata.
 
 You can pass any text generation parameters valid for the Together AI chat completion API directly to this component using the `generation_kwargs` parameter in `__init__` or the `generation_kwargs` parameter in `run` method. For more details on the parameters supported by the Together AI API, see [Together AI API documentation](https://docs.together.ai/reference/chat-completions-1).
+
+The default model reasons before it answers, and its reasoning tokens count toward `max_tokens`. If you set `max_tokens` too low, the reply can be empty or cut off.
 
 To use this integration, you need to have an active TogetherAI subscription with sufficient credits and an API key. You can provide it with:
 
@@ -110,7 +114,6 @@ from haystack_integrations.components.generators.togetherai import (
 )
 
 client = TogetherAIChatGenerator(
-    model="meta-llama/Llama-3.3-70B-Instruct-Turbo",
     streaming_callback=lambda chunk: print(chunk.content, end="", flush=True),
 )
 
@@ -131,7 +134,7 @@ from haystack_integrations.components.generators.togetherai import (
 )
 
 prompt_builder = ChatPromptBuilder()
-llm = TogetherAIChatGenerator(model="meta-llama/Llama-3.3-70B-Instruct-Turbo")
+llm = TogetherAIChatGenerator()
 
 pipe = Pipeline()
 pipe.add_component("builder", prompt_builder)

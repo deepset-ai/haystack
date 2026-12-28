@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    In ``merge`` and ``reciprocal_rank_fusion`` modes, ``DocumentJoiner`` now reports mismatched weight
+    and input list counts in a ``ValueError`` instead of a generic ``zip()`` error.

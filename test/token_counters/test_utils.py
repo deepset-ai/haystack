@@ -52,6 +52,14 @@ class TestRenderMessage:
             "[assistant] <no content>"
         )
 
+    def test_keeps_non_ascii_tool_call_arguments_readable(self):
+        message = ChatMessage.from_assistant(
+            tool_calls=[ToolCall(tool_name="search", arguments={"city": "München", "query": "北京天气"})]
+        )
+        rendered = _render_message(message)
+        assert rendered == '[assistant -> tool_call] search({"city": "München", "query": "北京天气"})'
+        assert "\\u" not in rendered
+
 
 class TestToolResultText:
     @pytest.mark.parametrize(
@@ -121,3 +129,14 @@ class TestRenderedTools:
         assert "search" in rendered
         assert "Search the web for a query." in rendered
         assert "the search query" in rendered
+
+    def test_keeps_non_ascii_tool_schema_readable(self):
+        @tool
+        def search_docs(query: Annotated[str, "搜索关键词"]) -> str:
+            """在文档库中搜索相关内容。"""
+            return "结果"
+
+        rendered = _rendered_tools([search_docs])
+        assert "在文档库中搜索相关内容。" in rendered
+        assert "搜索关键词" in rendered
+        assert "\\u" not in rendered

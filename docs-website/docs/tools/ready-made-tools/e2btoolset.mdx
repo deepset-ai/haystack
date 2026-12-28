@@ -64,7 +64,7 @@ from haystack.dataclasses import ChatMessage
 from haystack_integrations.tools.e2b import E2BToolset
 
 agent = Agent(
-    chat_generator=OpenAIChatGenerator(model="gpt-4o-mini"),
+    chat_generator=OpenAIChatGenerator(model="gpt-6-luna"),
     tools=E2BToolset(),
     system_prompt=(
         "You are a helpful coding assistant with access to a live Linux sandbox. "
@@ -107,7 +107,7 @@ from haystack_integrations.tools.e2b import (
 sandbox = E2BSandbox(sandbox_template="base", timeout=300)
 
 agent = Agent(
-    chat_generator=OpenAIChatGenerator(model="gpt-4o-mini"),
+    chat_generator=OpenAIChatGenerator(model="gpt-6-luna"),
     tools=[
         RunBashCommandTool(sandbox=sandbox),
         ReadFileTool(sandbox=sandbox),
@@ -132,7 +132,7 @@ from haystack.dataclasses import ChatMessage
 from haystack_integrations.tools.e2b import E2BToolset
 
 agent = Agent(
-    chat_generator=OpenAIChatGenerator(model="gpt-4o-mini"),
+    chat_generator=OpenAIChatGenerator(model="gpt-6-luna"),
     tools=E2BToolset(sandbox_template="base", timeout=120),
     system_prompt="You are a helpful coding assistant with access to a live Linux sandbox.",
     max_agent_steps=10,

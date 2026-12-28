@@ -26,47 +26,28 @@ A ChatGenerator wrapper that tries multiple Chat Generators sequentially until o
 
 ## Overview
 
-`FallbackChatGenerator` is a wrapper component that tries multiple Chat Generators sequentially until one succeeds. If a Generator fails, the component tries the next one in the list. This handles provider outages, rate limits, and other transient failures.
+`FallbackChatGenerator` is a wrapper component that tries multiple Chat Generators sequentially until one succeeds. If a Generator fails, the component tries the next one in the list. This handles provider outages, rate limits, and other transient failures. If all Generators fail, `FallbackChatGenerator` raises a `RuntimeError`.
 
-The component forwards all parameters to the underlying Chat Generators and returns the first successful result. When a Generator raises any exception, the component tries the next Generator. This includes timeout errors, rate limit errors (429), authentication errors (401), context length errors (400), server errors (500+), and any other exception.
+If a Generator raises an exception while generating a reply, the component tries the next Generator. This includes timeout errors, rate limit errors (429), authentication errors (401), context length errors (400), and server errors (5xx).
 
 The component returns execution metadata including which Generator succeeded, how many attempts were made, and which Generators failed. All parameters (`messages`, `generation_kwargs`, `tools`, `streaming_callback`) are forwarded to the underlying Generators. If a string is passed to `messages`, it is converted into a list containing a single `ChatMessage` with the `user` role before forwarding.
 
-Timeout enforcement is delegated to the underlying Chat Generators. To control latency, configure your Chat Generators with a `timeout` parameter. Chat Generators like OpenAI, Anthropic, and Cohere support timeout parameters that raise exceptions when exceeded.
+### Setting timeouts and retries
 
-### Monitoring and Telemetry
+For predictable fallback timing, configure `timeout` and `max_retries` on each Chat Generator. Most Chat Generators expose these parameters. A Generator handles its own retries before `FallbackChatGenerator` moves on to the next one.
+
+For example, give the primary Generator a short timeout and disable retries so the backup can take over sooner. Give the backup a longer timeout and allow retries to increase the chance of getting a response.
+
+### Execution metadata
 
 The `meta` dictionary in the output contains useful information for monitoring:
 
-```python
-from haystack.components.generators.chat import (
-    FallbackChatGenerator,
-    OpenAIChatGenerator,
-)
-from haystack.dataclasses import ChatMessage
-
-# Set up generators
-primary = OpenAIChatGenerator(model="gpt-4o")
-backup = OpenAIChatGenerator(model="gpt-4o-mini")
-generator = FallbackChatGenerator(chat_generators=[primary, backup])
-
-# Run and inspect metadata
-result = generator.run(messages=[ChatMessage.from_user("Hello")])
-
-meta = result["meta"]
-print(
-    f"Successful generator index: {meta['successful_chat_generator_index']}",
-)  # 0 for first, 1 for second, etc.
-print(
-    f"Successful generator class: {meta['successful_chat_generator_class']}",
-)  # e.g., "OpenAIChatGenerator"
-print(
-    f"Total attempts made: {meta['total_attempts']}",
-)  # How many Generators were tried
-print(
-    f"Failed generators: {meta['failed_chat_generators']}",
-)  # List of failed Generator names
-```
+| Field | Meaning |
+| --- | --- |
+| `successful_chat_generator_index` | Zero-based position of the successful Generator in `chat_generators`. |
+| `successful_chat_generator_class` | Class name of the successful Generator. |
+| `total_attempts` | Number of Generators tried. Retries within a Generator count as part of the same attempt. |
+| `failed_chat_generators` | Class names of the Generators that failed before one succeeded, in attempt order. |
 
 You can use this metadata to:
 
@@ -75,26 +56,33 @@ You can use this metadata to:
 - Set up alerts when fallbacks occur
 - Adjust Generator ordering based on success rates
 
-### Streaming
+### Additional fallback conditions
 
-`FallbackChatGenerator` supports [streaming](guides-to-generators/choosing-the-right-generator.mdx#streaming-support) through the `streaming_callback` parameter. The callback is passed directly to the underlying Generators.
+If a content filter interrupts generation, a Chat Generator can return an empty or partial reply. If the model reaches its output token limit, the reply can end before the answer is complete.
+
+By default, `FallbackChatGenerator` accepts these replies. To give the next Generator a chance to produce a complete answer, enable either or both options when initializing `FallbackChatGenerator`:
+
+- `fallback_on_content_filter=True` tries the next Generator if any reply has `finish_reason="content_filter"`.
+- `fallback_on_incomplete_response=True` tries the next Generator if any reply has `finish_reason="length"`.
 
 ## Usage
 
 ### On its own
+
+To run this example, set the `OPENAI_API_KEY` environment variable to your OpenAI API key.
 
 Basic usage with fallback from a primary to a backup model:
 
 ```python
 from haystack.components.generators.chat import (
     FallbackChatGenerator,
-    OpenAIChatGenerator,
+    OpenAIResponsesChatGenerator,
 )
 from haystack.dataclasses import ChatMessage
 
 # Create primary and backup generators
-primary = OpenAIChatGenerator(model="gpt-4o", timeout=30)
-backup = OpenAIChatGenerator(model="gpt-4o-mini", timeout=30)
+primary = OpenAIResponsesChatGenerator(model="gpt-6-sol", timeout=30, max_retries=0)
+backup = OpenAIResponsesChatGenerator(model="gpt-6-luna", timeout=120, max_retries=5)
 
 # Wrap them in a FallbackChatGenerator
 generator = FallbackChatGenerator(chat_generators=[primary, backup])
@@ -104,42 +92,46 @@ messages = [ChatMessage.from_user("What's Natural Language Processing? Be brief.
 result = generator.run(messages=messages)
 
 print(result["replies"][0].text)
-print(f"Successful generator: {result['meta']['successful_chat_generator_class']}")
+print(
+    f"Successful generator index: {result['meta']['successful_chat_generator_index']}"
+)  # 0 for Sol, 1 for Luna
 print(f"Total attempts: {result['meta']['total_attempts']}")
 
 # Natural Language Processing (NLP) is a field of artificial intelligence that
 # focuses on the interaction between computers and humans through natural language...
-# Successful generator: OpenAIChatGenerator
+# Successful generator index: 0
 # Total attempts: 1
 ```
 
-With multiple providers:
+If all Generators fail, `FallbackChatGenerator` raises a `RuntimeError` with details about which Generators failed and the last error encountered:
+
+```python
+try:
+    result = generator.run(messages=[ChatMessage.from_user("Hello")])
+except RuntimeError as e:
+    print(e)
+    # >> All 2 chat generators failed. Last error: ... Failed chat generators: [OpenAIResponsesChatGenerator, OpenAIResponsesChatGenerator]
+```
+
+#### With multiple providers
+
+You can use Chat Generators from different providers in the same fallback list. To run this example, install `google-genai-haystack` and set `GOOGLE_API_KEY` in addition to `OPENAI_API_KEY`.
 
 ```python
 from haystack.components.generators.chat import (
     FallbackChatGenerator,
-    OpenAIChatGenerator,
-    AzureOpenAIChatGenerator,
+    OpenAIResponsesChatGenerator,
 )
 from haystack.dataclasses import ChatMessage
-from haystack.utils import Secret
+from haystack_integrations.components.generators.google_genai import (
+    GoogleGenAIChatGenerator,
+)
 
 # Create generators from different providers
-openai_gen = OpenAIChatGenerator(
-    model="gpt-4o-mini",
-    api_key=Secret.from_env_var("OPENAI_API_KEY"),
-    timeout=30,
-)
+openai_gen = OpenAIResponsesChatGenerator(model="gpt-6-sol", timeout=30, max_retries=0)
+google_gen = GoogleGenAIChatGenerator(model="gemini-4-neon", timeout=120, max_retries=5)
 
-azure_gen = AzureOpenAIChatGenerator(
-    azure_endpoint="<Your Azure endpoint>",
-    api_key=Secret.from_env_var("AZURE_OPENAI_API_KEY"),
-    azure_deployment="gpt-4o-mini",
-    timeout=30,
-)
-
-# Fallback will try OpenAI first, then Azure
-generator = FallbackChatGenerator(chat_generators=[openai_gen, azure_gen])
+generator = FallbackChatGenerator(chat_generators=[openai_gen, google_gen])
 
 messages = [ChatMessage.from_user("Explain quantum computing briefly.")]
 result = generator.run(messages=messages)
@@ -147,43 +139,48 @@ result = generator.run(messages=messages)
 print(result["replies"][0].text)
 ```
 
-With streaming:
+#### With streaming
+
+To stream a reply, pass a [streaming callback](guides-to-generators/choosing-the-right-generator.mdx#streaming-support) to `FallbackChatGenerator.run()`.
+
+The callback receives chunks from each Generator as they are emitted. If a Generator streams a partial reply and then triggers a fallback, you may see that partial reply followed by output from the next Generator. The final `replies` output contains only the replies from the first successful Generator.
 
 ```python
 from haystack.components.generators.chat import (
     FallbackChatGenerator,
-    OpenAIChatGenerator,
+    OpenAIResponsesChatGenerator,
 )
+from haystack.components.generators.utils import print_streaming_chunk
 from haystack.dataclasses import ChatMessage
 
-primary = OpenAIChatGenerator(model="gpt-4o")
-backup = OpenAIChatGenerator(model="gpt-4o-mini")
+primary = OpenAIResponsesChatGenerator(model="gpt-6-sol")
+backup = OpenAIResponsesChatGenerator(model="gpt-6-luna")
 
 generator = FallbackChatGenerator(chat_generators=[primary, backup])
 
 messages = [ChatMessage.from_user("What's Natural Language Processing? Be brief.")]
 result = generator.run(
     messages=messages,
-    streaming_callback=lambda chunk: print(chunk.content, end="", flush=True),
+    streaming_callback=print_streaming_chunk,
 )
 
 print("\n", result["meta"])
 ```
 
-### In a Pipeline
+### In a pipeline
 
 ```python
 from haystack import Pipeline
 from haystack.components.builders import ChatPromptBuilder
 from haystack.components.generators.chat import (
     FallbackChatGenerator,
-    OpenAIChatGenerator,
+    OpenAIResponsesChatGenerator,
 )
 from haystack.dataclasses import ChatMessage
 
 # Create primary and backup generators with timeouts
-primary = OpenAIChatGenerator(model="gpt-4o", timeout=30)
-backup = OpenAIChatGenerator(model="gpt-4o-mini", timeout=30)
+primary = OpenAIResponsesChatGenerator(model="gpt-6-sol", timeout=10, max_retries=0)
+backup = OpenAIResponsesChatGenerator(model="gpt-6-luna", timeout=30, max_retries=2)
 
 # Wrap in fallback
 fallback_generator = FallbackChatGenerator(chat_generators=[primary, backup])
@@ -214,30 +211,7 @@ result = pipe.run(
 )
 
 print(result["llm"]["replies"][0].text)
-print(f"Generator used: {result['llm']['meta']['successful_chat_generator_class']}")
-```
-
-## Error Handling
-
-If all Generators fail, `FallbackChatGenerator` raises a `RuntimeError` with details about which Generators failed and the last error encountered:
-
-```python
-from haystack.components.generators.chat import (
-    FallbackChatGenerator,
-    OpenAIChatGenerator,
+print(
+    f"Successful generator index: {result['llm']['meta']['successful_chat_generator_index']}"
 )
-from haystack.dataclasses import ChatMessage
-from haystack.utils import Secret
-
-# Create generators with invalid credentials to demonstrate error handling
-primary = OpenAIChatGenerator(api_key=Secret.from_token("invalid-key-1"))
-backup = OpenAIChatGenerator(api_key=Secret.from_token("invalid-key-2"))
-
-generator = FallbackChatGenerator(chat_generators=[primary, backup])
-
-try:
-    result = generator.run(messages=[ChatMessage.from_user("Hello")])
-except RuntimeError as e:
-    print(f"All generators failed: {e}")
-    # >> All 2 chat generators failed. Last error: ... Failed chat generators: [OpenAIChatGenerator, OpenAIChatGenerator]
 ```

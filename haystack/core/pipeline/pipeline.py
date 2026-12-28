@@ -16,6 +16,7 @@ from haystack.core.pipeline.base import (
     _COMPONENT_VISITS,
     ComponentPriority,
     PipelineBase,
+    _SocketOverrides,
     _validate_component_output_keys,
 )
 from haystack.core.pipeline.breakpoint import (
@@ -398,10 +399,11 @@ class Pipeline(PipelineBase):
             # also intermediate_outputs from the snapshot when resuming
             pipeline_outputs = _deserialize_value_with_schema(pipeline_snapshot.pipeline_state.pipeline_outputs)
 
+        socket_overrides = self._get_socket_overrides(data)
         cached_topological_sort = None
         # We need to access a component's receivers multiple times during a pipeline run.
         # We store them here for easy access.
-        cached_receivers = {name: self._find_receivers_from(name) for name in ordered_component_names}
+        cached_receivers = {name: self._find_receivers_from(name, socket_overrides) for name in ordered_component_names}
 
         with tracing.tracer.trace(
             "haystack.pipeline.run",
@@ -459,7 +461,11 @@ class Pipeline(PipelineBase):
                 # that resuming re-triggers the component the same way this run did.
                 component_inputs_before_consume = inputs.get(component_name, {})
                 component_inputs = self._consume_component_inputs(
-                    component_name=component_name, component=component, inputs=inputs, is_resume=is_resume
+                    component_name=component_name,
+                    component=component,
+                    inputs=inputs,
+                    is_resume=is_resume,
+                    socket_overrides=socket_overrides,
                 )
 
                 # We need to add missing defaults using default values from input sockets because the run signature
@@ -521,6 +527,8 @@ class Pipeline(PipelineBase):
 
                 if component_pipeline_outputs or component_name in include_outputs_from:
                     pipeline_outputs[component_name] = component_pipeline_outputs
+                else:
+                    pipeline_outputs.pop(component_name, None)
                 if self._is_queue_stale(priority_queue):
                     priority_queue = self._fill_queue(ordered_component_names, inputs, component_visits)
 
@@ -677,6 +685,7 @@ class Pipeline(PipelineBase):
         running_tasks: dict[asyncio.Task, str],
         scheduled_components: set[str],
         cached_receivers: dict[str, Any],
+        socket_overrides: _SocketOverrides,
         include_outputs_from: set[str],
         parent_span: tracing.Span | None,
     ) -> AsyncIterator[dict[str, Any]]:
@@ -694,6 +703,7 @@ class Pipeline(PipelineBase):
         :param running_tasks: Mapping of in-flight tasks to component names. Drained in place before running.
         :param scheduled_components: Set of scheduled-but-unfinished component names. Mutated in place.
         :param cached_receivers: Precomputed mapping of component name to its downstream receivers.
+        :param socket_overrides: Input sockets promoted for this run.
         :param include_outputs_from: Set of component names whose outputs should always be included in the output.
         :param parent_span: The parent tracing span for the pipeline run.
         :returns: An async iterator of partial outputs.
@@ -711,7 +721,9 @@ class Pipeline(PipelineBase):
         # 2) Run the HIGHEST component by itself.
         scheduled_components.add(component_name)
         component = self._get_component_with_graph_metadata_and_visits(component_name, component_visits[component_name])
-        component_inputs = self._consume_component_inputs(component_name, component, inputs)
+        component_inputs = self._consume_component_inputs(
+            component_name, component, inputs, socket_overrides=socket_overrides
+        )
         component_inputs = self._add_missing_input_defaults(component_inputs, component["input_sockets"])
 
         component_outputs = await self._run_component_async(
@@ -731,6 +743,8 @@ class Pipeline(PipelineBase):
         )
         if pruned or component_name in include_outputs_from:
             pipeline_outputs[component_name] = pruned
+        else:
+            pipeline_outputs.pop(component_name, None)
 
         scheduled_components.remove(component_name)
         if pruned or component_name in include_outputs_from:
@@ -747,6 +761,7 @@ class Pipeline(PipelineBase):
         scheduled_components: set[str],
         ready_sem: asyncio.Semaphore,
         cached_receivers: dict[str, Any],
+        socket_overrides: _SocketOverrides,
         include_outputs_from: set[str],
         parent_span: tracing.Span | None,
     ) -> None:
@@ -764,6 +779,7 @@ class Pipeline(PipelineBase):
         :param scheduled_components: Set of scheduled-but-unfinished component names. Mutated in place.
         :param ready_sem: Semaphore bounding how many components run concurrently.
         :param cached_receivers: Precomputed mapping of component name to its downstream receivers.
+        :param socket_overrides: Input sockets promoted for this run.
         :param include_outputs_from: Set of component names whose outputs should always be included in the output.
         :param parent_span: The parent tracing span for the pipeline run.
         """
@@ -773,7 +789,9 @@ class Pipeline(PipelineBase):
         scheduled_components.add(component_name)
 
         component = self._get_component_with_graph_metadata_and_visits(component_name, component_visits[component_name])
-        component_inputs = self._consume_component_inputs(component_name, component, inputs)
+        component_inputs = self._consume_component_inputs(
+            component_name, component, inputs, socket_overrides=socket_overrides
+        )
         component_inputs = self._add_missing_input_defaults(component_inputs, component["input_sockets"])
 
         async def _runner() -> Mapping[str, Any]:
@@ -795,6 +813,8 @@ class Pipeline(PipelineBase):
             )
             if pruned or component_name in include_outputs_from:
                 pipeline_outputs[component_name] = pruned
+            else:
+                pipeline_outputs.pop(component_name, None)
 
             scheduled_components.remove(component_name)
             return pruned
@@ -924,10 +944,11 @@ class Pipeline(PipelineBase):
         # We track component visits to decide if a component can run.
         component_visits = dict.fromkeys(ordered_component_names, 0)
 
+        socket_overrides = self._get_socket_overrides(data)
         cached_topological_sort = None
         # We need to access a component's receivers multiple times during a pipeline run.
         # We store them here for easy access.
-        cached_receivers = {name: self._find_receivers_from(name) for name in ordered_component_names}
+        cached_receivers = {name: self._find_receivers_from(name, socket_overrides) for name in ordered_component_names}
 
         # Ephemeral concurrency state shared (and mutated in place) by the scheduling helpers below.
         ready_sem = asyncio.Semaphore(concurrency_limit)
@@ -999,6 +1020,7 @@ class Pipeline(PipelineBase):
                             running_tasks=running_tasks,
                             scheduled_components=scheduled_components,
                             cached_receivers=cached_receivers,
+                            socket_overrides=socket_overrides,
                             include_outputs_from=include_outputs_from,
                             parent_span=parent_span,
                         ):
@@ -1017,6 +1039,7 @@ class Pipeline(PipelineBase):
                             scheduled_components=scheduled_components,
                             ready_sem=ready_sem,
                             cached_receivers=cached_receivers,
+                            socket_overrides=socket_overrides,
                             include_outputs_from=include_outputs_from,
                             parent_span=parent_span,
                         )
@@ -1039,6 +1062,7 @@ class Pipeline(PipelineBase):
                                 scheduled_components=scheduled_components,
                                 ready_sem=ready_sem,
                                 cached_receivers=cached_receivers,
+                                socket_overrides=socket_overrides,
                                 include_outputs_from=include_outputs_from,
                                 parent_span=parent_span,
                             )
@@ -1062,6 +1086,7 @@ class Pipeline(PipelineBase):
                             scheduled_components=scheduled_components,
                             ready_sem=ready_sem,
                             cached_receivers=cached_receivers,
+                            socket_overrides=socket_overrides,
                             include_outputs_from=include_outputs_from,
                             parent_span=parent_span,
                         )

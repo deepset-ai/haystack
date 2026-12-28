@@ -15,7 +15,7 @@ Retrieves documents from the `PgvectorDocumentStore`, based on their dense embed
 Example usage:
 
 ```python
-from haystack.document_stores import DuplicatePolicy
+from haystack.document_stores.types import DuplicatePolicy
 from haystack import Document, Pipeline
 # Requires: pip install sentence-transformers-haystack
 from haystack_integrations.components.embedders.sentence_transformers import SentenceTransformersTextEmbedder
@@ -208,7 +208,7 @@ For more details, see
 Usage example:
 
 ````python
-from haystack.document_stores import DuplicatePolicy
+from haystack.document_stores.types import DuplicatePolicy
 from haystack import Document
 
 from haystack_integrations.document_stores.pgvector import PgvectorDocumentStore

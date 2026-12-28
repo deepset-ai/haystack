@@ -1,0 +1,4 @@
+---
+fixes:
+  - |
+    ``StructuredOutputHook`` no longer escapes non-ASCII text in the JSON schema it sends with a correction message.

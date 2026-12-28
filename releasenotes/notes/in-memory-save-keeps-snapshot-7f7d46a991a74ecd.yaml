@@ -1,0 +1,4 @@
+---
+fixes:
+  - |
+    If JSON serialization fails during ``InMemoryDocumentStore.save_to_disk``, the previously saved file is no longer emptied.

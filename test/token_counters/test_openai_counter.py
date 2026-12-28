@@ -43,8 +43,6 @@ class TestOpenAITokenCounter:
     def test_warm_up_initializes_the_client_once(self, monkeypatch):
         openai_class = MagicMock()
         monkeypatch.setattr(openai_counter_module, "OpenAI", openai_class)
-        monkeypatch.setenv("OPENAI_TIMEOUT", "12.5")
-        monkeypatch.setenv("OPENAI_MAX_RETRIES", "3")
         counter = OpenAITokenCounter(
             "gpt-5-mini",
             api_key=Secret.from_token("test-key"),
@@ -57,8 +55,8 @@ class TestOpenAITokenCounter:
             api_key="test-key",
             organization="org-test",
             base_url="https://example.com/v1",
-            timeout=12.5,
-            max_retries=3,
+            timeout=30.0,
+            max_retries=5,
             http_client=None,
         )
 

@@ -1,0 +1,137 @@
+---
+title: "A2AToolset"
+id: a2atoolset
+slug: "/a2atoolset"
+description: "`A2AToolset` creates one `A2ATool` for each remote A2A agent, so a Haystack Agent can delegate work to several remote agents."
+---
+
+# A2AToolset
+
+`A2AToolset` creates one `A2ATool` for each remote A2A agent, so a Haystack Agent can delegate work to several remote agents.
+
+<div className="key-value-table">
+
+|  |  |
+| --- | --- |
+| **Mandatory init variables** | `agents`: Tool names mapped to the URLs of the remote agents |
+| **API reference**            | [A2A](/reference/integrations-a2a)                                                                   |
+| **GitHub link**              | https://github.com/deepset-ai/haystack-core-integrations/tree/main/integrations/a2a         |
+| **Package name**             | `a2a-haystack` |
+
+</div>
+
+## Overview
+
+`A2AToolset` is a subclass of `Toolset` with one [`A2ATool`](a2atool.mdx) for each remote agent, named by its key in `agents`. Each tool loads its remote agent's Agent Card and takes its description from the card. The Agent warms up the toolset before a run, which loads all Agent Cards concurrently.
+
+Each tool keeps its remote conversation and the tasks waiting for an answer in the Agent's [State](../pipeline-components/agents-1/state.mdx), under `a2a_<tool name>`. Add `state_schema()` to the Agent's `state_schema`: it returns the entries of all tools.
+
+For how the tools handle questions from the remote agents, see [`A2ATool`](a2atool.mdx#answer-questions-in-a-later-run).
+
+### Parameters
+
+- `agents` (required): Tool names mapped to the URLs of the remote agents. Each URL is the base URL of the agent or the full URL of its Agent Card.
+- `headers` (optional): Tool names mapped to the HTTP headers sent to that agent only.
+- `input_handler` (optional): A function that answers questions from any of the remote agents. See [Let the User Answer](a2atool.mdx#let-the-user-answer).
+- `connection_timeout` (optional): Seconds allowed for connecting to a remote agent and loading its Agent Card. Defaults to `30.0`.
+- `invocation_timeout` (optional): Seconds allowed for one exchange with a remote agent. Defaults to `300.0`.
+- `eager_connect` (optional): Load all Agent Cards when the toolset is created. Defaults to `False`.
+
+### Installation
+
+```shell
+pip install a2a-haystack
+```
+
+## Usage
+
+The examples on this page call the example agents from the integration's repository. To start them, see [Start the Example Agents](a2atool.mdx#start-the-example-agents).
+
+### With the Agent
+
+```python
+from haystack.components.agents import Agent
+from haystack.components.generators.chat import OpenAIChatGenerator
+from haystack.dataclasses import ChatMessage
+from haystack_integrations.tools.a2a import A2AToolset
+
+# Requires the OPENAI_API_KEY environment variable
+remote = A2AToolset(
+    agents={
+        "flights": "http://127.0.0.1:9999/flights",
+        "hotels": "http://127.0.0.1:9999/hotels",
+    },
+)
+agent = Agent(
+    chat_generator=OpenAIChatGenerator(),
+    tools=remote,
+    state_schema=remote.state_schema(),
+)
+
+question = "What is the baggage allowance on a flight to Rome, and which hotel do you suggest there?"
+result = agent.run(messages=[ChatMessage.from_user(question)])
+print(result["last_message"].text)
+# >> Flights to Rome include one 23 kg checked bag and one cabin bag per ticket.
+# >> For lodging, I suggest Hotel Roma in the city centre at EUR 120 per night.
+```
+
+The Agent runs calls to different remote agents in parallel, and calls to the same remote agent one after another.
+
+### In a Pipeline
+
+```python
+from haystack import Pipeline
+from haystack.components.agents import Agent
+from haystack.components.generators.chat import OpenAIChatGenerator
+from haystack.dataclasses import ChatMessage
+from haystack_integrations.tools.a2a import A2AToolset
+
+# Requires the OPENAI_API_KEY environment variable
+remote = A2AToolset(
+    agents={
+        "flights": "http://127.0.0.1:9999/flights",
+        "hotels": "http://127.0.0.1:9999/hotels",
+    },
+)
+
+pipeline = Pipeline()
+pipeline.add_component(
+    "agent",
+    Agent(
+        chat_generator=OpenAIChatGenerator(),
+        tools=remote,
+        state_schema=remote.state_schema(),
+    ),
+)
+
+result = pipeline.run(
+    {
+        "agent": {
+            "messages": [ChatMessage.from_user("Which hotel do you suggest in Rome?")]
+        }
+    }
+)
+print(result["agent"]["last_message"].text)
+# >> I suggest Hotel Roma in the city centre, at EUR 120 per night.
+```
+
+### Authentication
+
+Headers are set per agent, so a credential goes only to its own agent. Use `Secret` for sensitive values:
+
+```python
+from haystack.utils import Secret
+from haystack_integrations.tools.a2a import A2AToolset
+
+remote = A2AToolset(
+    agents={
+        "travel_planner": "https://travel.example.com",
+        "weather": "https://weather.example.com",
+    },
+    headers={"travel_planner": {"X-API-Key": Secret.from_env_var("TRAVEL_API_KEY")}},
+)
+```
+
+### Serialization
+
+`A2AToolset` can be serialized with all its init parameters, so pipelines that use it can be saved to and loaded from YAML. Tools added with `add()` after creation are not serialized. To serialize an `input_handler`, it must be an importable function, and loading the pipeline must allow its module, for example with `Pipeline.loads(..., allowed_modules=["my_app.*"])`.

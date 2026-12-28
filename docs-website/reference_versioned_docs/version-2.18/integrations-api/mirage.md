@@ -15,7 +15,7 @@ Bases: <code>Tool</code>
 A Haystack `Tool` that lets an `Agent` run bash commands across a Mirage virtual filesystem.
 
 Mirage mounts heterogeneous backends (object storage, databases, SaaS apps, local disk) as one
-filesystem; this tool exposes Mirage's single `execute` surface to an Agent as one well-described
+filesystem; this tool exposes Mirage's single `shell` surface to an Agent as one well-described
 tool with a `command` parameter. Output is normalized to text and truncated before it reaches the
 model.
 
@@ -157,7 +157,7 @@ MirageMount(
 
 - **path** (<code>str</code>) – Mount point in the virtual filesystem, e.g. `"/s3"`.
 - **resource** (<code>str</code>) – Mirage registry name of the backend, e.g. `"ram"`, `"disk"`, `"s3"`, `"gdrive"`.
-  See `mirage.resource.registry.REGISTRY` or `MirageMount.available_resources()` for the full list.
+  See `mirage.vfs.registry.known_vfs_names()` or `MirageMount.available_resources()` for the full list.
 - **config** (<code>dict\[str, Any\]</code>) – Keyword arguments passed to the backend's Mirage config. Values may be `Secret`s, or
   an OAuth token source that is turned into a token-provider callable when the workspace is built.
 - **read_only** (<code>bool</code>) – If True, the mount is mounted in Mirage's READ mode and writes are rejected by
@@ -181,7 +181,7 @@ A description of a Mirage mount tree that lazily builds a live `mirage.Workspace
 
 `MirageWorkspace` is the shared backend behind the Mirage tools and components: it holds the list of
 :class:`MirageMount`s and the cache configuration, serializes cleanly (resolving `Secret`s only at
-build time), and constructs the live workspace on first use via Mirage's resource registry.
+build time), and constructs the live workspace on first use via Mirage's VFS registry.
 
 ### Usage example
 

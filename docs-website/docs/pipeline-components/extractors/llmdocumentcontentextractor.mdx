@@ -57,7 +57,7 @@ from haystack.components.extractors.image import LLMDocumentContentExtractor
 
 # Initialize the chat generator with vision capabilities
 chat_generator = OpenAIChatGenerator(
-    model="gpt-4o-mini",
+    model="gpt-6-luna",
     generation_kwargs={"temperature": 0.0},
 )
 
@@ -92,6 +92,7 @@ for doc in result["documents"]:
 You can provide a custom prompt to instruct the LLM on how to extract content:
 
 ```python
+from haystack import Document
 from haystack.components.extractors.image import LLMDocumentContentExtractor
 from haystack.components.generators.chat import OpenAIChatGenerator
 
@@ -107,7 +108,7 @@ Instructions:
 
 Document:"""
 
-chat_generator = OpenAIChatGenerator(model="gpt-4o-mini")
+chat_generator = OpenAIChatGenerator(model="gpt-6-luna")
 extractor = LLMDocumentContentExtractor(
     chat_generator=chat_generator,
     prompt=custom_prompt,
@@ -123,10 +124,11 @@ result = extractor.run(documents=documents)
 The component provides detailed error information for failed documents:
 
 ```python
+from haystack import Document
 from haystack.components.extractors.image import LLMDocumentContentExtractor
 from haystack.components.generators.chat import OpenAIChatGenerator
 
-chat_generator = OpenAIChatGenerator(model="gpt-4o-mini")
+chat_generator = OpenAIChatGenerator(model="gpt-6-luna")
 extractor = LLMDocumentContentExtractor(
     chat_generator=chat_generator,
     raise_on_failure=False,  # Don't raise exceptions, return failed documents
@@ -161,7 +163,7 @@ document_store = InMemoryDocumentStore()
 p = Pipeline()
 p.add_component(
     instance=LLMDocumentContentExtractor(
-        chat_generator=OpenAIChatGenerator(model="gpt-4o-mini"),
+        chat_generator=OpenAIChatGenerator(model="gpt-6-luna"),
         file_path_meta_field="file_path",
     ),
     name="content_extractor",
@@ -180,7 +182,10 @@ docs = [
 ]
 
 # Run pipeline
-result = p.run({"content_extractor": {"documents": docs}})
+result = p.run(
+    {"content_extractor": {"documents": docs}},
+    include_outputs_from={"content_extractor"},
+)
 
 # Check results
 print(f"Successfully processed: {len(result['content_extractor']['documents'])}")

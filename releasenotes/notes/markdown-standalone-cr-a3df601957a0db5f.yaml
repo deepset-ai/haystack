@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    Fixed ``MarkdownHeaderSplitter`` losing section headers in documents with standalone carriage returns.
+    The splitter now recognizes these line endings while preserving the original text in each chunk.

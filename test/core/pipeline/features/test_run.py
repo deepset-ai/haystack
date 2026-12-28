@@ -4798,6 +4798,51 @@ def pipeline_component_cycle_input_no_input():
     )
 
 
+@given(
+    "a pipeline where a component in a cycle emits an unconnected output in an earlier iteration but not in the last one",
+    target_fixture="pipeline_data",
+)
+def pipeline_cycle_unconnected_output_only_in_earlier_iteration():
+    router = ConditionalRouter(
+        routes=[
+            {
+                "condition": "{{ value < 3 }}",
+                "output": ["{{ value + 1 }}", "value {{ value }} too small"],
+                "output_name": ["retry", "reason"],
+                "output_type": [int, str],
+            },
+            {"condition": "{{ True }}", "output": "{{ value }}", "output_name": "ok", "output_type": int},
+        ]
+    )
+
+    pipe = Pipeline()
+    pipe.add_component("joiner", BranchJoiner(type_=int))
+    pipe.add_component("router", router)
+    pipe.add_component("final", BranchJoiner(type_=int))
+    pipe.connect("joiner.value", "router.value")
+    pipe.connect("router.retry", "joiner.value")
+    pipe.connect("router.ok", "final.value")
+
+    return (
+        pipe,
+        [
+            PipelineRunData(
+                inputs={"joiner": {"value": 1}},
+                expected_outputs={"final": {"value": 3}},
+                expected_component_calls={
+                    ("joiner", 1): {"value": [1]},
+                    ("router", 1): {"value": 1},
+                    ("joiner", 2): {"value": [2]},
+                    ("router", 2): {"value": 2},
+                    ("joiner", 3): {"value": [3]},
+                    ("router", 3): {"value": 3},
+                    ("final", 1): {"value": [3]},
+                },
+            )
+        ],
+    )
+
+
 @given("a pipeline that is blocked because not enough component inputs", target_fixture="pipeline_data")
 def that_is_blocked_not_enough_component_inputs():
     # This component requires both `streams` and `query` inputs to run

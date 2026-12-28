@@ -1,0 +1,15 @@
+---
+upgrade:
+  - |
+    ``SentenceSplitter`` with ``keep_white_spaces=True`` now preserves whitespace gaps between sentences that NLTK
+    previously dropped after realigning closing quotes or brackets (for example, a blank line or form feed after a
+    closing triple quote on its own line). For affected documents split with ``DocumentSplitter``
+    (``split_by="sentence"`` or ``split_by="word"`` with ``respect_sentence_boundary=True``) or
+    ``EmbeddingBasedDocumentSplitter``, restored whitespace changes chunk content, ``split_idx_start``, and
+    ``page_number``, which produces new auto-generated ``Document`` IDs. Delete and re-index affected documents
+    instead of overwriting by ID if you rely on deduplication by ID, stable chunk IDs, or exact source offsets.
+fixes:
+  - |
+    Fixed ``SentenceSplitter`` with ``keep_white_spaces=True`` dropping whitespace gaps between sentences after
+    closing quotes or brackets realigned by NLTK, which shifted ``split_idx_start`` (and ``page_number`` when a form
+    feed was dropped) on following chunks in ``DocumentSplitter`` and ``EmbeddingBasedDocumentSplitter``.

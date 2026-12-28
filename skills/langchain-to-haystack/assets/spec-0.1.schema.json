@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Header of a spec, format 0.1",
+  "description": "The header is the YAML block between the two '---' lines at the top of a spec file. A platform can add fields of its own. Builders ignore them.",
+  "type": "object",
+  "required": ["spec", "type", "name", "summary"],
+  "properties": {
+    "spec": {
+      "description": "Version of the spec format.",
+      "const": "0.1"
+    },
+    "type": {
+      "description": "What the spec describes.",
+      "enum": ["agent", "workflow", "index"]
+    },
+    "name": {
+      "description": "A short name in lowercase with hyphens. It is also the file name.",
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "summary": {
+      "description": "One sentence.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "tags": {
+      "description": "Free words for search and grouping.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "source": {
+      "description": "Where the spec came from: a URL, or the code it was written from.",
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "additionalProperties": true
+}

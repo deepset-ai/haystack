@@ -57,6 +57,7 @@ Feature: Pipeline running
         | that has components returning dataframes |
         | where a single component connects multiple sockets to the same receiver socket |
         | where a component in a cycle provides inputs for a component outside the cycle in one iteration and no input in another iteration |
+        | where a component in a cycle emits an unconnected output in an earlier iteration but not in the last one |
         | that is blocked because not enough component inputs |
         | that is a file conversion pipeline with three auto joiners |
         | that has an auto joiner that takes in user inputs |

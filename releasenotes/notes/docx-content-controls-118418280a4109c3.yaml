@@ -1,0 +1,7 @@
+---
+fixes:
+  - |
+    ``DOCXToDocument`` now reads the paragraphs and tables inside block-level content controls (``w:sdt``),
+    including nested ones. Word uses them for cover pages, tables of contents and template fields, and their
+    content was dropped from the Document without any error. A block-level content control that still shows
+    its placeholder prompt is left out, as inline ones already are.

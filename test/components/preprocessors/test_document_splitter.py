@@ -935,6 +935,53 @@ class TestSplittingNLTKSentenceSplitter:
 
         assert [doc.content for doc in documents] == ["One. ", "Two.\n\n"]
 
+    @pytest.mark.parametrize(
+        "split_by, split_length, split_overlap, respect_sentence_boundary",
+        [("sentence", 2, 0, False), ("sentence", 2, 1, False), ("word", 12, 3, True)],
+    )
+    def test_run_preserves_offsets_and_pages_across_inter_sentence_gaps(
+        self,
+        split_by: Literal["sentence", "word"],
+        split_length: int,
+        split_overlap: int,
+        respect_sentence_boundary: bool,
+    ) -> None:
+        text = (
+            'prompt = """\n'
+            "Extract content from the image.\n"
+            "Return JSON.\n"
+            '"""\n\n'
+            "chat_generator = OpenAIResponsesChatGenerator().\n"
+            "Second sentence after code.\n"
+            ")\n\n"
+            'Page one ends.\n"""\f'
+            "Page two starts here.\n"
+            "Final sentence on page two."
+        )
+        source_doc = Document(content=text)
+        splitter = DocumentSplitter(
+            split_by=split_by,
+            split_length=split_length,
+            split_overlap=split_overlap,
+            respect_sentence_boundary=respect_sentence_boundary,
+        )
+
+        documents = splitter.run(documents=[source_doc])["documents"]
+
+        assert len(documents) >= 3
+        assert [doc.meta["split_id"] for doc in documents] == list(range(len(documents)))
+        assert all(doc.meta["source_id"] == source_doc.id for doc in documents)
+        assert documents[-1].meta["page_number"] == 2
+        assert merge_documents(documents) == text
+        for doc in documents:
+            assert doc.content is not None
+            start = doc.meta["split_idx_start"]
+            assert text[start : start + len(doc.content)] == doc.content
+            leading_breaks = len(doc.content) - len(doc.content.lstrip("\f"))
+            assert doc.meta["page_number"] == 1 + text[: start + leading_breaks].count("\f")
+        if split_overlap > 0:
+            assert any(doc.meta["_split_overlap"] for doc in documents)
+
     def test_run_split_by_word_respect_sentence_boundary(self) -> None:
         document_splitter = DocumentSplitter(
             split_by="word",

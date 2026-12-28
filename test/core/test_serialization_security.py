@@ -57,6 +57,7 @@ def _reset_allowlist_state(monkeypatch):
     # here on purpose: if the attribute is ever renamed, this must fail loudly rather than silently
     # become a no-op and leak one test's mode into the next.
     monkeypatch.setattr(ss, "_unsafe_env_snapshot", None)
+    monkeypatch.setattr(ss, "_warned_deprecated_patterns", set())
     snapshot = list(_extra_allowed_modules)
     _extra_allowed_modules.clear()
     token = _current_context.set(_DeserializationContext())
@@ -123,8 +124,9 @@ class TestAllowlistDefaults:
     def test_haystack_integrations_allowed(self):
         assert _is_module_allowed("haystack_integrations.components.retrievers")
 
-    def test_haystack_experimental_allowed(self):
-        assert _is_module_allowed("haystack_experimental")
+    def test_haystack_experimental_allowed_with_deprecation_warning(self):
+        with pytest.warns(FutureWarning, match="starting with Haystack 3.8"):
+            assert _is_module_allowed("haystack_experimental.components.writers")
 
     def test_typing_allowed(self):
         assert _is_module_allowed("typing")

@@ -141,7 +141,8 @@ __init__(
         "HAMMING",
         "MANHATTAN",
     ] = "COSINE",
-    recreate_table: bool = False
+    recreate_table: bool = False,
+    create_vector_index: bool = False
 )
 ```
 
@@ -164,6 +165,19 @@ Initialize the IBM Db2 Document Store.
 - **distance_metric** (<code>Literal['COSINE', 'DOT', 'EUCLIDEAN', 'EUCLIDEAN_SQUARED', 'HAMMING', 'MANHATTAN']</code>) – Distance metric for similarity search (default: "COSINE"). Supported metrics in Db2:
   "COSINE", "DOT", "EUCLIDEAN", "EUCLIDEAN_SQUARED", "HAMMING", "MANHATTAN".
 - **recreate_table** (<code>bool</code>) – If True, drop and recreate the table (default: False)
+- **create_vector_index** (<code>bool</code>) – If True, create a `CREATE VECTOR INDEX` on the `embedding`
+  column for approximate nearest-neighbor search acceleration. Requires Db2 12.1.5 or
+  later. Only compatible with `COSINE`, `EUCLIDEAN`, and
+  `EUCLIDEAN_SQUARED` distance metrics — passing any other value together with
+  `create_vector_index=True` raises `ValueError` at construction time.
+  The operation is idempotent: if the index already exists it is left untouched.
+
+**Important**: when this option is `True` the `embedding` column is created with
+`NOT NULL`, which means every document written to the store must have an embedding.
+Attempting to write a document without an embedding will raise `ValueError` before
+any database call is made.
+This constraint only applies to newly created tables; existing tables are not altered.
+Default: `False`.
 
 #### close
 

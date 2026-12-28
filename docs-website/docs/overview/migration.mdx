@@ -27,7 +27,7 @@ pip install --upgrade haystack-ai
 
 Two dependency changes to be aware of:
 
-- **`haystack-experimental` is no longer installed automatically.** The package is now archived and unmaintained: `0.19.0.post1` is its final release. If your code still imports from `haystack_experimental`, install it explicitly and pin it with `pip install "haystack-experimental==0.19.0.post1"`. Most experiments graduated into `haystack-ai` itself, so prefer migrating your imports to the core equivalents.
+- **`haystack-experimental` is no longer installed automatically.** The package is now archived and unmaintained: `0.19.0.post1` is its final release. If your code still imports from `haystack_experimental`, install it explicitly and pin it with `pip install "haystack-experimental==0.19.0.post1"`. Most experiments graduated into `haystack-ai` itself, so prefer migrating your imports to the core equivalents. Serialized pipelines that still reference `haystack_experimental` components emit a `FutureWarning` when loaded: starting with Haystack 3.8, `haystack_experimental` is no longer on the default deserialization allowlist, so [add it to the allowlist](#deserialization-is-gated-by-a-module-allowlist) yourself.
 - **Several components moved to dedicated integration packages** and now require an extra `pip install`. See [Components Moved to Integration Packages](#components-moved-to-integration-packages) below.
 
 ## Removed and Renamed Components
@@ -326,4 +326,4 @@ Components that use external services (such as OpenAI and Azure OpenAI component
 
 ## Migrating from Haystack 1.x
 
-Haystack 1.x (the `farm-haystack` package) reached its end of life long before 3.0. If you are still on 1.x, migrate to the `haystack-ai` package first: the previous version of this page, covering the 1.x→2.x migration, is preserved [in the repository's v2 branch](https://github.com/deepset-ai/haystack/blob/v2.31.x/docs-website/docs/overview/migration.mdx). The archived 1.x documentation is available as a [ZIP file](https://core-engineering.s3.eu-central-1.amazonaws.com/public/docs/haystack-v1-docs.zip), and old tutorials remain accessible in the [GitHub history](https://github.com/deepset-ai/haystack-tutorials/tree/5917718cbfbb61410aab4121ee6fe754040a5dc7).
+Haystack 1.x (the `farm-haystack` package) reached its end of life long before 3.0. If you are still on 1.x, migrate to the `haystack-ai` package first: the previous version of this page, covering the 1.x→2.x migration, is preserved [in the repository's v2 branch](https://github.com/deepset-ai/haystack/blob/v2.31.x/docs-website/docs/overview/migration.mdx). The 1.x documentation is no longer available online, but old tutorials remain accessible in the [GitHub history](https://github.com/deepset-ai/haystack-tutorials/tree/5917718cbfbb61410aab4121ee6fe754040a5dc7).

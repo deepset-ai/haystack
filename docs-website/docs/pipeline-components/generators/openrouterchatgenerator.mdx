@@ -150,7 +150,7 @@ from haystack_integrations.components.generators.openrouter import (
 )
 
 prompt_builder = ChatPromptBuilder()
-llm = OpenRouterChatGenerator(model="openai/gpt-4o-mini")
+llm = OpenRouterChatGenerator(model="openai/gpt-6-luna")
 
 pipe = Pipeline()
 pipe.add_component("builder", prompt_builder)

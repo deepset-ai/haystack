@@ -626,7 +626,7 @@ class TestCompositeLogger:
             logger.exception("An error happened")
 
         record = caplog.records[0]
-        assert record.exc_info is not None
+        assert isinstance(record.exc_info, tuple)
         assert record.exc_info[0] is ZeroDivisionError
 
     def test_exception_respects_explicit_exc_info(self, caplog: LogCaptureFixture) -> None:

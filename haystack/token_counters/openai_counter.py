@@ -2,7 +2,6 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-import os
 from typing import Any
 
 from openai import OpenAI
@@ -14,7 +13,9 @@ from haystack.token_counters.types import TokenCounter
 from haystack.tools import ToolsType, flatten_tools_or_toolsets
 from haystack.utils import Secret
 from haystack.utils.http_client import init_http_client
-from haystack.utils.misc import _warn_if_using_openai_env_vars
+
+_DEFAULT_TIMEOUT = 30.0
+_DEFAULT_MAX_RETRIES = 5
 
 
 class OpenAITokenCounter(TokenCounter):
@@ -44,8 +45,8 @@ class OpenAITokenCounter(TokenCounter):
         api_key: Secret = Secret.from_env_var("OPENAI_API_KEY"),
         api_base_url: str | None = None,
         organization: str | None = None,
-        timeout: float | None = None,
-        max_retries: int | None = None,
+        timeout: float | None = _DEFAULT_TIMEOUT,
+        max_retries: int | None = _DEFAULT_MAX_RETRIES,
         http_client_kwargs: dict[str, Any] | None = None,
     ) -> None:
         """
@@ -56,10 +57,12 @@ class OpenAITokenCounter(TokenCounter):
             explicitly.
         :param api_base_url: An optional base URL for the OpenAI API.
         :param organization: Your OpenAI organization ID.
-        :param timeout: Timeout for OpenAI client calls. If unset, uses `OPENAI_TIMEOUT` or 30 seconds.
-            Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
-        :param max_retries: Maximum retries for OpenAI client calls. If unset, uses `OPENAI_MAX_RETRIES` or 5.
-            Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
+        :param timeout:
+            Timeout for OpenAI client calls, in seconds.
+            Defaults to 30, including when set to `None`.
+        :param max_retries:
+            Maximum number of retries for failed OpenAI client calls.
+            Defaults to 5, including when set to `None`.
         :param http_client_kwargs: Keyword arguments used to configure the underlying HTTPX client.
         """
         self.api_key = api_key
@@ -77,11 +80,8 @@ class OpenAITokenCounter(TokenCounter):
         if self.client is not None:
             return
 
-        timeout = self.timeout if self.timeout is not None else float(os.environ.get("OPENAI_TIMEOUT", "30.0"))
-        max_retries = (
-            self.max_retries if self.max_retries is not None else int(os.environ.get("OPENAI_MAX_RETRIES", "5"))
-        )
-        _warn_if_using_openai_env_vars(timeout=self.timeout, max_retries=self.max_retries)
+        timeout = self.timeout if self.timeout is not None else _DEFAULT_TIMEOUT
+        max_retries = self.max_retries if self.max_retries is not None else _DEFAULT_MAX_RETRIES
         # openai>=3 annotates http_client as httpx2, but legacy httpx clients are supported at runtime.
         # https://github.com/openai/openai-python/blob/main/httpx2.md
         http_client = init_http_client(self.http_client_kwargs, async_client=False)

@@ -13,7 +13,7 @@ from pptx import Presentation
 from pptx.oxml.xmlchemy import OxmlElement
 from pptx.util import Inches
 
-from haystack.components.converters.pptx import PPTXToDocument
+from haystack.components.converters.pptx import PPTXTableFormat, PPTXToDocument
 from haystack.core.serialization import component_from_dict
 from haystack.dataclasses import ByteStream
 
@@ -33,6 +33,56 @@ def _pptx_with_speaker_notes() -> ByteStream:
 
     second_slide = presentation.slides.add_slide(presentation.slide_layouts[6])
     second_slide.shapes.add_textbox(left=Inches(1), top=Inches(1), width=Inches(6), height=Inches(1)).text = "Thanks"
+
+    source = io.BytesIO()
+    presentation.save(source)
+    return ByteStream(data=source.getvalue())
+
+
+def _pptx_with_next_slide_link() -> ByteStream:
+    """
+    Creates a PPTX file with two slides: the first one has a run linking to the next slide
+    (a slide-show action with no URL), the second one has a run with an ordinary web link.
+    """
+    presentation = Presentation()
+    first_slide = presentation.slides.add_slide(presentation.slide_layouts[6])
+    text_frame = first_slide.shapes.add_textbox(
+        left=Inches(1), top=Inches(1), width=Inches(6), height=Inches(1)
+    ).text_frame
+    text_frame.text = "First slide. "
+    run = text_frame.paragraphs[0].add_run()
+    run.text = "Go to next slide"
+    hlink = OxmlElement("a:hlinkClick")
+    hlink.set("action", "ppaction://hlinksldjump")
+    run._r.get_or_add_rPr().append(hlink)
+
+    second_slide = presentation.slides.add_slide(presentation.slide_layouts[6])
+    text_frame = second_slide.shapes.add_textbox(
+        left=Inches(1), top=Inches(1), width=Inches(6), height=Inches(1)
+    ).text_frame
+    text_frame.text = "Second slide. "
+    run = text_frame.paragraphs[0].add_run()
+    run.text = "Example"
+    run.hyperlink.address = "https://example.com"
+
+    source = io.BytesIO()
+    presentation.save(source)
+    return ByteStream(data=source.getvalue())
+
+
+def _pptx_with_table() -> ByteStream:
+    """
+    Creates a PPTX file with one slide holding a two-column table.
+    """
+    presentation = Presentation()
+    slide = presentation.slides.add_slide(presentation.slide_layouts[6])
+    table = slide.shapes.add_table(
+        rows=2, cols=2, left=Inches(1), top=Inches(1), width=Inches(4), height=Inches(1)
+    ).table
+    table.cell(row_idx=0, col_idx=0).text = "Region"
+    table.cell(row_idx=0, col_idx=1).text = "Revenue"
+    table.cell(row_idx=1, col_idx=0).text = "EMEA"
+    table.cell(row_idx=1, col_idx=1).text = "1,200"
 
     source = io.BytesIO()
     presentation.save(source)
@@ -111,11 +161,18 @@ class TestPPTXToDocument:
         assert document.meta == {"file_path": "sample_pptx.pptx", "key": "value", "language": "it"}
 
     def test_to_dict(self):
-        converter = PPTXToDocument(link_format="markdown", store_full_path=True, include_speaker_notes=True)
+        converter = PPTXToDocument(
+            link_format="markdown", store_full_path=True, include_speaker_notes=True, table_format="markdown"
+        )
         data = converter.to_dict()
         assert data == {
             "type": "haystack.components.converters.pptx.PPTXToDocument",
-            "init_parameters": {"link_format": "markdown", "store_full_path": True, "include_speaker_notes": True},
+            "init_parameters": {
+                "link_format": "markdown",
+                "store_full_path": True,
+                "include_speaker_notes": True,
+                "table_format": "markdown",
+            },
         }
 
     def test_to_dict_defaults(self):
@@ -123,18 +180,42 @@ class TestPPTXToDocument:
         data = converter.to_dict()
         assert data == {
             "type": "haystack.components.converters.pptx.PPTXToDocument",
-            "init_parameters": {"link_format": "none", "store_full_path": False, "include_speaker_notes": False},
+            "init_parameters": {
+                "link_format": "none",
+                "store_full_path": False,
+                "include_speaker_notes": False,
+                "table_format": "csv",
+            },
         }
 
     def test_from_dict(self):
         data = {
             "type": "haystack.components.converters.pptx.PPTXToDocument",
-            "init_parameters": {"link_format": "plain", "store_full_path": True, "include_speaker_notes": True},
+            "init_parameters": {
+                "link_format": "plain",
+                "store_full_path": True,
+                "include_speaker_notes": True,
+                "table_format": "markdown",
+            },
         }
         converter = component_from_dict(PPTXToDocument, data, name="converter")
         assert converter.link_format == "plain"
         assert converter.store_full_path is True
         assert converter.include_speaker_notes is True
+        assert converter.table_format == PPTXTableFormat.MARKDOWN
+
+    def test_from_dict_without_table_format_uses_csv(self):
+        # Pipelines serialized before the option existed must keep loading.
+        data = {
+            "type": "haystack.components.converters.pptx.PPTXToDocument",
+            "init_parameters": {"link_format": "none", "store_full_path": False, "include_speaker_notes": False},
+        }
+        converter = component_from_dict(PPTXToDocument, data, name="converter")
+        assert converter.table_format == PPTXTableFormat.CSV
+
+    def test_table_format_invalid(self):
+        with pytest.raises(ValueError, match="Unknown table format"):
+            PPTXToDocument(table_format="html")
 
     def test_link_format_invalid(self):
         with pytest.raises(ValueError, match="Unknown link format"):
@@ -160,6 +241,25 @@ class TestPPTXToDocument:
 
         assert "https://example.com" not in content
         assert "Example" in content
+
+    @pytest.mark.parametrize(
+        "link_format, expected",
+        [
+            ("none", "First slide. Go to next slide\fSecond slide. Example"),
+            ("markdown", "First slide. Go to next slide\fSecond slide. [Example](https://example.com)"),
+            ("plain", "First slide. Go to next slide\fSecond slide. Example (https://example.com)"),
+        ],
+    )
+    def test_next_slide_link_keeps_visible_text(
+        self, link_format: Literal["none", "markdown", "plain"], expected: str
+    ) -> None:
+        # A run linking to the next slide has no URL, so its visible text is kept unlinked
+        # and the presentation is converted instead of being skipped.
+        converter = PPTXToDocument(link_format=link_format)
+        documents = converter.run(sources=[_pptx_with_next_slide_link()])["documents"]
+
+        assert len(documents) == 1
+        assert documents[0].content == expected
 
     @pytest.mark.parametrize(
         "link_format, expected",
@@ -257,6 +357,65 @@ class TestPPTXToDocument:
             'CSV escaping,"Hello, world\nHe said ""yes""",\r\n'
             "Markdown,left | right,[Docs](https://docs.haystack.deepset.ai/)\r\n"
             'Unicode,café / 日本語,"Two\nparagraphs"\n'
+            "\n"
+            "END OF SLIDE — text after the groups and table"
+        )
+
+    def test_table_format_markdown(self):
+        converter = PPTXToDocument(table_format="markdown")
+
+        documents = converter.run(sources=[_pptx_with_table()])["documents"]
+
+        assert documents[0].content == ("| Region | Revenue |\n| ------ | ------- |\n| EMEA   | 1,200   |")
+
+    @pytest.mark.parametrize("link_format", ["none", "markdown", "plain"])
+    def test_table_format_markdown_collapses_soft_line_breaks_in_cells(
+        self, link_format: Literal["none", "markdown", "plain"]
+    ) -> None:
+        presentation = Presentation()
+        slide = presentation.slides.add_slide(presentation.slide_layouts[6])
+        table = slide.shapes.add_table(
+            rows=2, cols=2, left=Inches(1), top=Inches(1), width=Inches(4), height=Inches(1)
+        ).table
+        table.cell(row_idx=0, col_idx=0).text = "A"
+        table.cell(row_idx=0, col_idx=1).text = "B"
+        table.cell(row_idx=1, col_idx=0).text = "1"
+        # A soft line break inside a cell is stored as <a:br/>, which python-pptx exposes as "\v".
+        table.cell(row_idx=1, col_idx=1).text = "a\vb"
+
+        source = io.BytesIO()
+        presentation.save(source)
+        documents = PPTXToDocument(link_format=link_format, table_format="markdown").run(
+            sources=[ByteStream(data=source.getvalue())]
+        )["documents"]
+
+        assert documents[0].content == "| A | B   |\n| - | --- |\n| 1 | a b |"
+
+    def test_table_format_markdown_escapes_cells(self, test_files_path):
+        # The table cells contain a pipe, a line break, quotes and non-ASCII text.
+        converter = PPTXToDocument(link_format="markdown", table_format="markdown")
+        source = test_files_path / "pptx" / "complex_groups_and_table.pptx"
+
+        documents = converter.run(sources=[source])["documents"]
+
+        assert documents[0].content == (
+            "PPTX extraction playground\n"
+            "One slide • text boxes • nested groups • table cells • hyperlinks\n"
+            "PLAIN TEXTBOX\n"
+            "First paragraph.\n"
+            "Second paragraph: café, naïve, 日本語.\n"
+            "[Haystack documentation](https://docs.haystack.deepset.ai/)\n"
+            "OUTER GROUP\n"
+            "Text directly inside the outer group.\n"
+            "NESTED GROUP\n"
+            "Text two levels deep.\n"
+            "[deepset website](https://www.deepset.ai/)\n"
+            "TABLE INSIDE A GROUP\n"
+            "| Case         | Content                    | Reference                                 |\n"
+            "| ------------ | -------------------------- | ----------------------------------------- |\n"
+            '| CSV escaping | Hello, world He said "yes" |                                           |\n'
+            "| Markdown     | left \\| right              | [Docs](https://docs.haystack.deepset.ai/) |\n"
+            "| Unicode      | café / 日本語                 | Two paragraphs                            |\n"
             "\n"
             "END OF SLIDE — text after the groups and table"
         )

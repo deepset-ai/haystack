@@ -1,0 +1,7 @@
+---
+fixes:
+  - |
+    ``OpenAIChatGenerator`` previously sent ``n=1`` by default to request a single completion,
+    causing failures with models that do not support ``n``, such as ``gpt-6.2-sol``,
+    ``gpt-6.2-astra``, and ``gpt-6.3-astra``.
+    The parameter is now sent only when explicitly specified in ``generation_kwargs``.

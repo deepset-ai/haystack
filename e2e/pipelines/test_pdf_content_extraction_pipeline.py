@@ -37,7 +37,7 @@ def test_pdf_content_extraction_pipeline() -> None:
     pdf_converter = PyPDFToDocument(store_full_path=True)
     pdf_splitter = DocumentSplitter(split_by="page", split_length=1, skip_empty_documents=False)
     doc_length_router = DocumentLengthRouter(threshold=10)
-    content_extractor = LLMDocumentContentExtractor(chat_generator=OpenAIChatGenerator(model="gpt-4o-mini"))
+    content_extractor = LLMDocumentContentExtractor(chat_generator=OpenAIChatGenerator(model="gpt-6-luna"))
     final_doc_joiner = DocumentJoiner(sort_by_score=False)
     document_writer = DocumentWriter(document_store=document_store)
 

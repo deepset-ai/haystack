@@ -120,7 +120,7 @@ Rewrite the following query to be used for keyword search.
 
 p = Pipeline()
 p.add_component("prompt_builder", ChatPromptBuilder(template=template))
-p.add_component("llm", OpenAIChatGenerator(model="gpt-4.1-mini"))
+p.add_component("llm", OpenAIChatGenerator())
 p.add_component(
     "retriever",
     InMemoryBM25Retriever(document_store=document_store, top_k=3),

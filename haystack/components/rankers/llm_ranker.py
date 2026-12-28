@@ -20,9 +20,11 @@ logger = logging.getLogger(__name__)
 
 def _default_openai_chat_generator() -> ChatGenerator:
     return OpenAIResponsesChatGenerator(
-        model="gpt-4.1-mini",
+        model="gpt-6-luna",
         generation_kwargs={
             "temperature": 0.0,
+            # gpt-6-luna rejects `temperature` unless reasoning is disabled
+            "reasoning": {"effort": "none"},
             "store": False,
             "text": {
                 "format": {

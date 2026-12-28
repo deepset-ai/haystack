@@ -115,8 +115,8 @@ def test_correct_declaration_with_additional_writable_property():
 def test_missing_run():
     with pytest.raises(ComponentError, match=r"must have a 'run\(\)' method"):
 
-        @component
-        class MockComponent:  # type: ignore[type-var]
+        @component  # type: ignore[type-var]
+        class MockComponent:
             def another_method(self, input_value: int) -> dict[str, int]:
                 return {"output_value": input_value}
 

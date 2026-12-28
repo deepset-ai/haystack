@@ -17,15 +17,22 @@ See the [Ragas framework](https://docs.ragas.io/) for more details.
 This component supports the modern Ragas metrics API (`ragas.metrics.collections`).
 Each metric must be a `SimpleBaseMetric` instance with its LLM configured at construction time.
 
+Use a sync `OpenAI` client for the LLM: it works with both `run()` and `run_async()`. An `AsyncOpenAI` client is
+bound to one event loop, while `run()` scores each metric in a new one, so reusing the client fails with
+"Event loop is closed".
+
+Metrics such as `AnswerRelevancy` require an `AsyncOpenAI` client for their embeddings. To call `run()` more than
+once with these metrics, disable connection reuse: `AsyncOpenAI(default_headers={"Connection": "close"})`.
+
 Usage example:
 
 ```python
-from openai import AsyncOpenAI
+from openai import OpenAI
 from ragas.llms import llm_factory
 from ragas.metrics.collections import Faithfulness
 from haystack_integrations.components.evaluators.ragas import RagasEvaluator
 
-client = AsyncOpenAI()
+client = OpenAI()
 llm = llm_factory("gpt-4o-mini", client=client)
 
 evaluator = RagasEvaluator(
@@ -39,7 +46,7 @@ output = evaluator.run(
         " like Ronaldo and Messi, drawing a followership of more than 4"
         " billion people."
     ],
-    reference="Football is the most popular sport with around 4 billion"
+    response="Football is the most popular sport with around 4 billion"
               " followers worldwide",
 )
 

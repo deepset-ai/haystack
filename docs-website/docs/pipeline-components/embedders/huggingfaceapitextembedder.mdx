@@ -28,19 +28,15 @@ Use this component to embed strings using various Hugging Face APIs.
 
 `HuggingFaceAPITextEmbedder` can be used to embed strings using different Hugging Face APIs:
 
-- [Free Serverless Inference API](https://huggingface.co/inference-api)
-- [Paid Inference Endpoints](https://huggingface.co/inference-endpoints)
+- [Inference Providers](https://huggingface.co/docs/inference-providers/index)
+- [Inference Endpoints](https://huggingface.co/inference-endpoints)
 - [Self-hosted Text Embeddings Inference](https://github.com/huggingface/text-embeddings-inference)
 
 :::info
 This component should be used to embed plain text. To embed a list of documents, use [`HuggingFaceAPIDocumentEmbedder`](huggingfaceapidocumentembedder.mdx).
 :::
 
-The component uses a `HF_API_TOKEN` environment variable by default. Otherwise, you can pass a Hugging Face API token at initialization with `token` – see code examples below.
-The token is needed:
-
-- If you use the Serverless Inference API, or
-- If you use the Inference Endpoints.
+By default, the component reads `HF_API_TOKEN` first, then `HF_TOKEN`. You can also pass a token explicitly with `token` at initialization.
 
 ## Usage
 
@@ -55,12 +51,11 @@ For more fine-grained details, refer to the component’s [API reference](/refer
 
 ### On its own
 
-#### Using Free Serverless Inference API
+#### Using Inference Providers
 
-Formerly known as (free) Hugging Face Inference API, this API allows you to quickly experiment with many models hosted on the Hugging Face Hub, offloading the inference to Hugging Face servers. It’s rate-limited and not meant for production.
+Use an account with purchased or plan-included [compute credits](https://huggingface.co/docs/inference-providers/pricing). For a [fine-grained token](https://huggingface.co/settings/tokens), enable **Make calls to Inference Providers**.
 
-To use this API, you need a [free Hugging Face token](https://huggingface.co/settings/tokens).
-The Embedder expects the `model` in `api_params`.
+Set `api_params["model"]` to a model served for feature extraction.
 
 ```python
 from haystack_integrations.components.embedders.huggingface_api import (
@@ -79,14 +74,11 @@ print(text_embedder.run("I love pizza!"))
 # {'embedding': [0.017020374536514282, -0.023255806416273117, ...]}
 ```
 
-#### Using Paid Inference Endpoints
+#### Using Inference Endpoints
 
-In this case, a private instance of the model is deployed by Hugging Face, and you typically pay per hour.
+Deploy a model on a [dedicated Inference Endpoint](https://huggingface.co/docs/inference-endpoints/index) and pass its URL in `api_params["url"]`.
 
-To understand how to spin up an Inference Endpoint, visit [Hugging Face documentation](https://huggingface.co/inference-endpoints/dedicated).
-
-Additionally, in this case, you need to provide your Hugging Face token.
-The Embedder expects the `url` of your endpoint in `api_params`.
+Public endpoints accept anonymous requests. The example below uses a token for an endpoint that [requires authentication](https://huggingface.co/docs/inference-endpoints/guides/configuration).
 
 ```python
 from haystack_integrations.components.embedders.huggingface_api import (
@@ -109,9 +101,7 @@ print(text_embedder.run("I love pizza!"))
 
 [Hugging Face Text Embeddings Inference](https://github.com/huggingface/text-embeddings-inference) is a toolkit for efficiently deploying and serving text embedding models.
 
-While it powers the most recent versions of Serverless Inference API and Inference Endpoints, it can be used easily on-premise through Docker.
-
-For example, you can run a TEI container as follows:
+To serve an embedding model locally with Docker, run:
 
 ```shell
 model=BAAI/bge-small-en-v1.5

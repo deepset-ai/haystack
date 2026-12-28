@@ -1,0 +1,14 @@
+---
+fixes:
+  - |
+    Sentence splitting no longer treats an apostrophe inside a word, as in "don't", "it's", or "90's",
+    as the start or end of a quoted span. Before, the text between two such apostrophes was read as
+    a quote and its sentences were joined, so "I don't know. She said it's fine." came out as one
+    sentence instead of two.
+    This affects the following components:
+
+    - ``DocumentSplitter`` and ``DocumentPreprocessor`` with ``split_by="sentence"``, or with
+      ``split_by="word"`` and ``respect_sentence_boundary=True``
+    - ``HierarchicalDocumentSplitter`` with ``split_by="sentence"``
+    - ``RecursiveDocumentSplitter`` with the ``"sentence"`` separator, which is included by default
+    - ``EmbeddingBasedDocumentSplitter``

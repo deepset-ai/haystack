@@ -61,7 +61,7 @@ def _render_message(
     if texts := message.texts:
         lines.append(f"[{role}] " + "\n".join(texts))
     for call in message.tool_calls:
-        arguments = json.dumps(call.arguments, default=str, sort_keys=True)
+        arguments = json.dumps(call.arguments, default=str, sort_keys=True, ensure_ascii=False)
         call_id = f" id={call.id}" if include_tool_call_ids and call.id else ""
         lines.append(f"[{role} -> tool_call{call_id}] {call.tool_name}({arguments})")
     # Images and files cost tokens too, so they need a stand-in rather than being skipped.
@@ -93,7 +93,9 @@ def _rendered_tools(tools: ToolsType | None) -> str:
     """
     if not tools:
         return ""
-    return json.dumps([tool.tool_spec for tool in flatten_tools_or_toolsets(tools)], default=str, sort_keys=True)
+    return json.dumps(
+        [tool.tool_spec for tool in flatten_tools_or_toolsets(tools)], default=str, sort_keys=True, ensure_ascii=False
+    )
 
 
 def _non_text_tokens(messages: list[ChatMessage], *, tokens_per_image: int, tokens_per_file: int) -> int:

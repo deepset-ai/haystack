@@ -1,0 +1,6 @@
+---
+features:
+  - |
+    Added ``PromptInjectionHook`` in ``haystack.hooks.prompt_injection``. It checks an Agent's user input and tool
+    results for prompt injection, and blocks the message or stops the run. Detection is done by any router that
+    implements the new ``PromptInjectionRouter`` protocol.

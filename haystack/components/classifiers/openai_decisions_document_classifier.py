@@ -3,7 +3,6 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import asyncio
-import os
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from typing import Any
@@ -14,12 +13,13 @@ from openai.types.decision_create_params import Question
 
 from haystack import Document, component, logging
 from haystack.utils import Secret
-from haystack.utils.misc import _warn_if_using_openai_env_vars
 
 logger = logging.getLogger(__name__)
 
 _QUESTION_TYPES = ("choice", "score", "predicate")
 _ERROR_FIELD = "classification_error"
+_DEFAULT_TIMEOUT = 30.0
+_DEFAULT_MAX_RETRIES = 5
 
 
 @component
@@ -92,8 +92,8 @@ class OpenAIDecisionsDocumentClassifier:
         api_base_url: str | None = None,
         classification_field: str | None = None,
         metadata_field: str = "openai_decisions",
-        timeout: float | None = None,
-        max_retries: int | None = None,
+        timeout: float | None = _DEFAULT_TIMEOUT,
+        max_retries: int | None = _DEFAULT_MAX_RETRIES,
         max_workers: int = 3,
         raise_on_failure: bool = False,
     ) -> None:
@@ -116,13 +116,11 @@ class OpenAIDecisionsDocumentClassifier:
         :param metadata_field:
             Name of the metadata field the answers are written to.
         :param timeout:
-            Timeout for OpenAI client calls. If not set, it defaults to either the
-            `OPENAI_TIMEOUT` environment variable, or 30 seconds.
-            Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
+            Timeout for OpenAI client calls, in seconds.
+            Defaults to 30, including when set to `None`.
         :param max_retries:
-            Maximum number of retries to contact OpenAI after an internal error.
-            If not set, it defaults to either the `OPENAI_MAX_RETRIES` environment variable, or set to 5.
-            Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
+            Maximum number of retries for failed OpenAI client calls.
+            Defaults to 5, including when set to `None`.
         :param max_workers:
             Maximum number of worker threads in `run` and of concurrent requests in `run_async`. Must be at least 1.
         :param raise_on_failure:
@@ -170,11 +168,8 @@ class OpenAIDecisionsDocumentClassifier:
         self._async_client: AsyncOpenAI | None = None
 
     def _client_kwargs(self) -> dict[str, Any]:
-        timeout = self.timeout if self.timeout is not None else float(os.environ.get("OPENAI_TIMEOUT", "30.0"))
-        max_retries = (
-            self.max_retries if self.max_retries is not None else int(os.environ.get("OPENAI_MAX_RETRIES", "5"))
-        )
-        _warn_if_using_openai_env_vars(timeout=self.timeout, max_retries=self.max_retries)
+        timeout = self.timeout if self.timeout is not None else _DEFAULT_TIMEOUT
+        max_retries = self.max_retries if self.max_retries is not None else _DEFAULT_MAX_RETRIES
         return {
             "api_key": self.api_key.resolve_value(),
             "base_url": self.api_base_url,

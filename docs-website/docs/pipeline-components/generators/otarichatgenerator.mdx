@@ -32,14 +32,31 @@ This component enables chat completion using models from many providers through 
 
 ### Gateways
 
-By default, `OtariChatGenerator` calls otari.ai at `https://api.otari.ai/api/v1`. Set `api_base_url` to call another gateway:
+By default, `OtariChatGenerator` calls otari.ai at `https://api.otari.ai/api/v1`. Set `api_base_url`, or the `OTARI_BASE_URL` environment variable, to call another gateway:
 
 - For an account in otari.ai's EU region, whose API keys start with `otk_v1_eu_`, use `https://eu.api.otari.ai/api/v1`. If such a key is sent with the default URL, the component logs a warning, because the default host rejects it.
 - For a gateway you run yourself, use its address followed by `/api/v1`, for example `http://localhost:8000/api/v1`.
 
 ### Models
 
-Name a model with a selector that the gateway accepts: `provider:model`, such as `openai:gpt-5-mini` (default) or `anthropic:claude-sonnet-4-6`, a model alias, or the name of a routing policy. For details, see the [Otari model docs](https://github.com/mozilla-ai/otari/blob/main/docs/models.md).
+Name a model with a selector that the gateway accepts: `provider:model`, such as `openai:gpt-6.1-terra` (default) or `anthropic:claude-sonnet-4-6`, a model alias, or the name of a routing policy. For details, see the [Otari model docs](https://github.com/mozilla-ai/otari/blob/main/docs/models.md).
+
+To find out which models your API key can use, list them with `OtariCatalog`:
+
+```python
+from haystack_integrations.common.otari import OtariCatalog
+
+catalog = OtariCatalog()
+
+for model in catalog.list_models():
+    if model.profile.get("tool_calling"):
+        print(model.id, model.profile.get("max_input_tokens"))
+# >> alibaba/qwen3-32b 40960
+# >> openai/gpt-6.1-terra 1050000
+# >> ...
+```
+
+`list_models()` returns the models, aliases, and routing policies that the key can use, and `get_model()` looks up one of them. Pass the `id` of an entry as the `model` of `OtariChatGenerator`. The `profile` of an entry holds the limits and capabilities that the gateway advertises for a chat model, such as `max_input_tokens`, `tool_calling`, `structured_output`, and `image_inputs`. A capability that is missing from the profile is unknown. Aliases and routing policies have an empty profile, because they can route to different models. Both methods have async versions, `list_models_async()` and `get_model_async()`.
 
 ### Provider credentials
 
@@ -67,7 +84,80 @@ To let the model call tools, pass `Tool` objects, a `Toolset`, or a mix of both 
 
 When the gateway prices a request, the `usage` entry in the meta of each reply contains the cost in US dollars as `cost_usd`, a decimal string, and the price list it came from as `pricing_source`.
 
-When streaming, the gateway reports usage only if you ask for it with `generation_kwargs={"stream_options": {"include_usage": True}}`.
+When streaming, the component asks the gateway to report usage. To opt out, pass `generation_kwargs={"stream_options": {"include_usage": False}}`.
+
+### Routing details
+
+The `otari` entry in the meta of each reply shows how the gateway served the request:
+
+- `provider` and `model`: The provider and the model that answered. With a model alias or a routing policy, this is how you find out which model was used.
+- `request_id`: The ID of the request in the gateway.
+- `attempt_count`: The number of attempts the gateway made.
+- `fallback`: `True` if a backup model of a routing policy answered.
+- `cost_usd`, `tool_cost_usd`, and `pricing_source`: The cost of the request, the part of it that the gateway charged for tools, and the price list, as in `usage`.
+
+A field is missing when the gateway doesn't report it. When streaming, the first chunk carries the routing fields and the chunk with the usage carries the cost fields.
+
+### Spend attribution
+
+You can label requests so that you can tell their spend apart in the gateway:
+
+- `conversation_id` groups the requests of one run into a [session](https://github.com/mozilla-ai/otari/blob/main/docs/sessions.md).
+- `otari_tags` is a dictionary of up to 16 tags, such as `{"team": "docs"}`, which the gateway records with the usage of each request. The gateway stores tags as they are, so don't put secrets in them.
+
+Set them at initialization as defaults, or pass them to `run()` for a single call:
+
+```python
+from haystack.dataclasses import ChatMessage
+from haystack_integrations.components.generators.otari import OtariChatGenerator
+
+client = OtariChatGenerator(otari_tags={"team": "docs"})
+response = client.run(
+    [ChatMessage.from_user("Explain cosine similarity in one sentence.")],
+    conversation_id="run-42",
+)
+print(response["replies"][0].meta["otari"])
+# >> {'provider': 'openai', 'model': 'gpt-6.1-terra', 'request_id': 'f2356542-9090-4f78-94fa-85f95859b896',
+# >>  'attempt_count': 1, 'fallback': False, 'cost_usd': '0.000208', 'tool_cost_usd': '0.000000',
+# >>  'pricing_source': 'organization'}
+```
+
+Values passed to `run()` take precedence over `Otari-Conversation-Id` and `Otari-Tags` headers in `generation_kwargs["extra_headers"]`. These headers take precedence over the values set at initialization.
+
+The [Agent](../agents-1/agent.mdx) doesn't pass `conversation_id` and `otari_tags` on to its chat generator. To set them for one agent run, send them as headers:
+
+```python
+from haystack.components.agents import Agent
+from haystack.dataclasses import ChatMessage
+from haystack_integrations.components.generators.otari import OtariChatGenerator
+
+agent = Agent(chat_generator=OtariChatGenerator())
+result = agent.run(
+    messages=[ChatMessage.from_user("Explain cosine similarity in one sentence.")],
+    generation_kwargs={
+        "extra_headers": {"Otari-Conversation-Id": "run-42", "Otari-Tags": "team=docs"},
+    },
+)
+```
+
+### Routing preferences
+
+To change how the gateway routes a single request, pass the headers that `routing_headers` builds in `generation_kwargs["extra_headers"]`:
+
+- `routing_headers(region="eu")` prefers providers in a region, `"us"` or `"eu"`. The gateway can still fall back to another region.
+- `routing_headers(router="off")` skips the weighted or priority selection of a [routing policy](https://github.com/mozilla-ai/otari/blob/main/docs/routing.md) and uses the policy's default.
+
+```python
+from haystack.dataclasses import ChatMessage
+from haystack_integrations.common.otari import routing_headers
+from haystack_integrations.components.generators.otari import OtariChatGenerator
+
+client = OtariChatGenerator()
+response = client.run(
+    [ChatMessage.from_user("Explain cosine similarity in one sentence.")],
+    generation_kwargs={"extra_headers": routing_headers(region="eu")},
+)
+```
 
 ### Reasoning
 

@@ -99,6 +99,8 @@ Loading a pipeline instantiates the classes referenced in the serialized data. T
 
 By default, the allowlist contains `haystack`, `haystack_integrations`, `haystack_experimental`, `builtins`, `typing`, and `collections`. Dangerous builtins such as `eval`, `exec`, `compile`, `__import__`, `open`, and `getattr` are blocked even though `builtins` is allowlisted.
 
+`haystack_experimental` on the default allowlist is deprecated, because the `haystack-experimental` package is archived. Loading a class from it without allowing the module explicitly emits a `FutureWarning`, and starting with Haystack 3.8, it raises a `DeserializationError`. To keep loading such pipelines, add `haystack_experimental` to the allowlist as described below.
+
 ### Allowing Custom Modules
 
 Pipelines that reference custom components or callables in other packages fail to load until you add the modules to the allowlist. You can extend it in three ways:

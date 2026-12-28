@@ -150,12 +150,15 @@ class MarkdownHeaderSplitter:
         """
         logger.debug("Splitting text by markdown headers")
 
+        # Treat standalone CR as a line break only while scanning. Keep CRLF intact so match offsets
+        # still point into the original text used to build chunks.
+        scan_text = re.sub(r"\r(?!\n)", "\n", text) if "\r" in text else text
         # Headers and excluded blocks both arrive in source order, so each block is visited only once.
-        blocks = self._non_heading_block_pattern.finditer(text)
+        blocks = self._non_heading_block_pattern.finditer(scan_text)
         block = next(blocks, None)
         matches = []
         header_stack: list[str | None] = [None] * 6
-        for match in self._header_pattern.finditer(text):
+        for match in self._header_pattern.finditer(scan_text):
             while block is not None and block.end() <= match.start():
                 block = next(blocks, None)
             # Skip headings inside fenced code or HTML comment blocks.

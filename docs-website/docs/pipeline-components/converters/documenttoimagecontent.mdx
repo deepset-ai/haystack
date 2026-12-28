@@ -113,7 +113,7 @@ Answer:
 """,
     ),
 )
-pipeline.add_component("llm", OpenAIChatGenerator(model="gpt-4o-mini"))
+pipeline.add_component("llm", OpenAIChatGenerator(model="gpt-6-luna"))
 
 pipeline.connect("image_converter", "chat_prompt_builder.image_contents")
 pipeline.connect("chat_prompt_builder", "llm")
@@ -139,7 +139,7 @@ print(result)
 # _content=[TextContent(text="The cat is orange with some black.")],
 # _name=None,
 # _meta={
-# "model": "gpt-4o-mini-2024-07-18",
+# "model": "gpt-6-luna",
 # "index": 0,
 # "finish_reason": "stop",
 # "usage": {...},

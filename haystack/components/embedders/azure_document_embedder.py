@@ -11,9 +11,11 @@ from haystack import component, default_from_dict, default_to_dict, logging
 from haystack.components.embedders import OpenAIDocumentEmbedder
 from haystack.utils import Secret, deserialize_callable, serialize_callable
 from haystack.utils.http_client import init_http_client
-from haystack.utils.misc import _warn_if_using_openai_env_vars
 
 logger = logging.getLogger(__name__)
+
+_DEFAULT_TIMEOUT = 30.0
+_DEFAULT_MAX_RETRIES = 5
 
 
 @component
@@ -52,8 +54,8 @@ class AzureOpenAIDocumentEmbedder(OpenAIDocumentEmbedder):
         progress_bar: bool = True,
         meta_fields_to_embed: list[str] | None = None,
         embedding_separator: str = "\n",
-        timeout: float | None = None,
-        max_retries: int | None = None,
+        timeout: float | None = _DEFAULT_TIMEOUT,
+        max_retries: int | None = _DEFAULT_MAX_RETRIES,
         *,
         default_headers: dict[str, str] | None = None,
         azure_ad_token_provider: AzureADTokenProvider | None = None,
@@ -94,17 +96,17 @@ class AzureOpenAIDocumentEmbedder(OpenAIDocumentEmbedder):
             Number of documents to embed at once. Must be a positive integer.
         :param progress_bar:
             If `True`, shows a progress bar when running.
+            The `HAYSTACK_PROGRESS_BARS` environment variable can override this setting at run time.
         :param meta_fields_to_embed:
             List of metadata fields to embed along with the document text.
         :param embedding_separator:
             Separator used to concatenate the metadata fields to the document text.
-        :param timeout: The timeout for `AzureOpenAI` client calls, in seconds.
-            If not set, defaults to either the
-            `OPENAI_TIMEOUT` environment variable, or 30 seconds.
-            Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
-        :param max_retries: Maximum number of retries to contact AzureOpenAI after an internal error.
-            If not set, defaults to either the `OPENAI_MAX_RETRIES` environment variable or to 5 retries.
-            Using this environment variable is deprecated. Haystack 3.7 and later will ignore it.
+        :param timeout:
+            Timeout for Azure OpenAI client calls, in seconds.
+            Defaults to 30, including when set to `None`.
+        :param max_retries:
+            Maximum number of retries for failed Azure OpenAI client calls.
+            Defaults to 5, including when set to `None`.
         :param default_headers: Default headers to send to the AzureOpenAI client.
         :param azure_ad_token_provider: A function that returns an Azure Active Directory token, will be invoked on
             every request.
@@ -156,11 +158,8 @@ class AzureOpenAIDocumentEmbedder(OpenAIDocumentEmbedder):
         self.async_client: AsyncAzureOpenAI | None = None
 
     def _client_kwargs(self) -> dict[str, Any]:
-        timeout = self.timeout if self.timeout is not None else float(os.environ.get("OPENAI_TIMEOUT", "30.0"))
-        max_retries = (
-            self.max_retries if self.max_retries is not None else int(os.environ.get("OPENAI_MAX_RETRIES", "5"))
-        )
-        _warn_if_using_openai_env_vars(timeout=self.timeout, max_retries=self.max_retries)
+        timeout = self.timeout if self.timeout is not None else _DEFAULT_TIMEOUT
+        max_retries = self.max_retries if self.max_retries is not None else _DEFAULT_MAX_RETRIES
         return {
             "api_version": self.api_version,
             "azure_endpoint": self.azure_endpoint,

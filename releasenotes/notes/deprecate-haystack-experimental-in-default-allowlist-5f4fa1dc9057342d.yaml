@@ -1,0 +1,15 @@
+---
+deprecations:
+  - |
+    Having ``haystack_experimental`` on the default deserialization allowlist is deprecated, because the
+    ``haystack-experimental`` package is archived. Loading a pipeline or component that references a class from
+    ``haystack_experimental`` now emits a ``FutureWarning``. Starting with Haystack 3.8, ``Pipeline.load``,
+    ``Pipeline.loads`` and ``Pipeline.from_dict`` will raise a ``DeserializationError`` for such data unless the
+    module is allowed explicitly:
+
+    .. code:: python
+
+        pipeline = Pipeline.load(open("pipeline.yaml"), allowed_modules=["haystack_experimental"])
+
+    Alternatively, call ``haystack.core.serialization.allow_deserialization_module("haystack_experimental")`` once,
+    or set the ``HAYSTACK_DESERIALIZATION_ALLOWLIST`` environment variable to ``haystack_experimental``.

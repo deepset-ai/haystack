@@ -35,8 +35,8 @@ class TestOpenAIImageGenerator:
         assert component.api_key == Secret.from_env_var("OPENAI_API_KEY")
         assert component.api_base_url is None
         assert component.organization is None
-        assert component.timeout is None
-        assert component.max_retries is None
+        assert component.timeout == 30.0
+        assert component.max_retries == 5
         assert component.http_client_kwargs is None
         assert component.client is None
         assert component.async_client is None
@@ -88,8 +88,8 @@ class TestOpenAIImageGenerator:
                 "api_key": {"type": "env_var", "env_vars": ["OPENAI_API_KEY"], "strict": True},
                 "api_base_url": None,
                 "organization": None,
-                "timeout": None,
-                "max_retries": None,
+                "timeout": 30.0,
+                "max_retries": 5,
                 "http_client_kwargs": None,
             },
         }
@@ -145,7 +145,7 @@ class TestOpenAIImageGenerator:
     def test_to_dict_from_dict_roundtrip_preserves_client_settings(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """`timeout` and `max_retries` decide the client the component builds, so a pipeline
         that survives a save/load round trip must keep them. Without them in `to_dict` they
-        silently revert to the `OPENAI_TIMEOUT`/`OPENAI_MAX_RETRIES` fallbacks (30s, 5)."""
+        silently revert to the defaults (30s, 5)."""
         monkeypatch.setenv("OPENAI_API_KEY", "test-api-key")
         generator = OpenAIImageGenerator(timeout=120.0, max_retries=10)
         restored = OpenAIImageGenerator.from_dict(generator.to_dict())
@@ -166,8 +166,8 @@ class TestOpenAIImageGenerator:
         assert generator.api_key.to_dict() == {"type": "env_var", "env_vars": ["OPENAI_API_KEY"], "strict": True}
         assert generator.api_base_url is None
         assert generator.organization is None
-        assert generator.timeout is None
-        assert generator.max_retries is None
+        assert generator.timeout == 30.0
+        assert generator.max_retries == 5
         assert generator.http_client_kwargs is None
 
     def test_run(self, mock_image_response: MagicMock) -> None:
@@ -293,15 +293,6 @@ class TestComponentLifecycle:
         assert generator.client is not None
         assert generator.client.max_retries == 1
         assert generator.client.timeout == 40.0
-
-    def test_warm_up_uses_timeout_and_max_retries_from_env_vars(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setenv("OPENAI_TIMEOUT", "100")
-        monkeypatch.setenv("OPENAI_MAX_RETRIES", "10")
-        generator = OpenAIImageGenerator(api_key=Secret.from_token("fake-api-key"))
-        generator.warm_up()
-        assert generator.client is not None
-        assert generator.client.max_retries == 10
-        assert generator.client.timeout == 100.0
 
     def test_key_resolved_at_warm_up_not_init(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv("OPENAI_API_KEY", raising=False)

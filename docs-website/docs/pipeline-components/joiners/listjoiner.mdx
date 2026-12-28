@@ -73,8 +73,8 @@ feedback_message = [ChatMessage.from_system(feedback_prompt)]
 
 prompt_builder = ChatPromptBuilder(template=user_message)
 feedback_prompt_builder = ChatPromptBuilder(template=feedback_message)
-llm = OpenAIChatGenerator(model="gpt-4o-mini")
-feedback_llm = OpenAIChatGenerator(model="gpt-4o-mini")
+llm = OpenAIChatGenerator(model="gpt-6-luna")
+feedback_llm = OpenAIChatGenerator(model="gpt-6-luna")
 
 pipe = Pipeline()
 pipe.add_component("prompt_builder", prompt_builder)
@@ -93,8 +93,8 @@ pipe.connect("feedback_llm.replies", "list_joiner")
 query = "What is nuclear physics?"
 ans = pipe.run(
     data={
-        "prompt_builder": {"template_variables": {"query": query}},
-        "feedback_prompt_builder": {"template_variables": {"query": query}},
+        "prompt_builder": {"query": query},
+        "feedback_prompt_builder": {"query": query},
     },
 )
 

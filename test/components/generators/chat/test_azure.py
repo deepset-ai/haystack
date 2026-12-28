@@ -123,7 +123,7 @@ class TestAzureOpenAIChatGenerator:
         assert component.tools == tools
         assert component.tools_strict
         assert component.azure_ad_token_provider is not None
-        assert component.max_retries is None
+        assert component.max_retries == 5
         assert component.client is None
         assert component.async_client is None
 
@@ -259,8 +259,8 @@ class TestAzureOpenAIChatGenerator:
                 "organization": None,
                 "streaming_callback": None,
                 "generation_kwargs": {},
-                "timeout": None,
-                "max_retries": None,
+                "timeout": 30.0,
+                "max_retries": 5,
                 "default_headers": {},
                 "tools": None,
                 "tools_strict": False,
@@ -422,8 +422,8 @@ class TestAzureOpenAIChatGenerator:
                         "api_version": "2024-12-01-preview",
                         "streaming_callback": None,
                         "generation_kwargs": {},
-                        "timeout": None,
-                        "max_retries": None,
+                        "timeout": 30.0,
+                        "max_retries": 5,
                         "api_key": {"type": "env_var", "env_vars": ["AZURE_OPENAI_API_KEY"], "strict": False},
                         "azure_ad_token": {"type": "env_var", "env_vars": ["AZURE_OPENAI_AD_TOKEN"], "strict": False},
                         "default_headers": {},
@@ -809,21 +809,6 @@ class TestComponentLifecycle:
         assert generator.client is not None
 
         assert generator.client.timeout == 40.0
-
-    def test_warm_up_uses_timeout_and_max_retries_from_env_vars(self, monkeypatch: pytest.MonkeyPatch) -> None:
-
-        monkeypatch.setenv("OPENAI_TIMEOUT", "100")
-        monkeypatch.setenv("OPENAI_MAX_RETRIES", "10")
-        generator = AzureOpenAIChatGenerator(
-            api_key=Secret.from_token("fake-api-key"), azure_endpoint="some-non-existing-endpoint"
-        )
-        generator.warm_up()
-        assert generator.client is not None
-
-        assert generator.client.max_retries == 10
-        assert generator.client is not None
-
-        assert generator.client.timeout == 100.0
 
     def test_key_resolved_at_warm_up_not_init(self, monkeypatch: pytest.MonkeyPatch) -> None:
 

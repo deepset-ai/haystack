@@ -123,6 +123,7 @@ class FaithfulnessEvaluator(LLMEvaluator):
             ```
         :param progress_bar:
             Whether to show a progress bar during the evaluation.
+            The `HAYSTACK_PROGRESS_BARS` environment variable can override this setting at run time.
         :param raise_on_failure:
             If True, the component raises an exception when the chat generator call fails or its response isn't valid
             JSON with the expected keys, `statements` or `statement_scores` is not a list, or the numbers of

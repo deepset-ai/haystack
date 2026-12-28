@@ -58,6 +58,14 @@ class TestAgentResultToString:
         result = {"last_message": message, "exit_reason": "lookup"}
         assert agent_result_to_string(result=result) == json.dumps(message.to_dict())
 
+    def test_exit_reason_tool_keeps_non_ascii_readable(self):
+        origin = ToolCall(id="1", tool_name="lookup", arguments={"city": "東京"})
+        message = ChatMessage.from_tool(tool_result="東京の天気は晴れです。", origin=origin)
+        text = agent_result_to_string(result={"last_message": message, "exit_reason": "lookup"})
+        assert "東京の天気は晴れです。" in text
+        assert "\\u" not in text
+        assert json.loads(text) == message.to_dict()
+
     def test_exit_reason_max_agent_steps(self):
         message = ChatMessage.from_tool(tool_result="42", origin=ToolCall(id="1", tool_name="lookup", arguments={}))
         result = {"last_message": message, "exit_reason": "max_agent_steps"}
@@ -314,7 +322,7 @@ class TestAgentTool:
             agent=order_lookup_agent, name="order_lookup", description="Look up the status of an order by its ID."
         )
         coordinator = Agent(
-            chat_generator=OpenAIChatGenerator(model="gpt-4.1-mini"),
+            chat_generator=OpenAIChatGenerator(),
             tools=[order_lookup_agent_as_tool],
             system_prompt="Delegate every order question to the order_lookup tool, then answer the user.",
             max_agent_steps=5,

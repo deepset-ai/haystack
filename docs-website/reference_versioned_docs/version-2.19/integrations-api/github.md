@@ -176,7 +176,8 @@ Initialize the component.
 
 - **github_token** (<code>Secret</code>) – GitHub personal access token for API authentication as a Secret
 - **raise_on_failure** (<code>bool</code>) – If True, raises exceptions on API errors
-- **retry_attempts** (<code>int</code>) – Number of retry attempts for failed requests
+- **retry_attempts** (<code>int</code>) – Number of times to retry a failed GitHub API request after the first attempt.
+  0 sends a single request. The default of 2 sends up to three requests.
 
 #### to_dict
 
@@ -264,7 +265,8 @@ Initialize the component.
 
 - **github_token** (<code>Secret | None</code>) – GitHub personal access token for API authentication as a Secret
 - **raise_on_failure** (<code>bool</code>) – If True, raises exceptions on API errors
-- **retry_attempts** (<code>int</code>) – Number of retry attempts for failed requests
+- **retry_attempts** (<code>int</code>) – Number of times to retry a failed GitHub API request after the first attempt.
+  0 sends a single request. The default of 2 sends up to three requests.
 
 #### to_dict
 

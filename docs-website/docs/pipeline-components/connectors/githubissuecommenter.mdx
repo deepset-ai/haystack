@@ -105,7 +105,7 @@ prompt_template = [
 ]
 
 prompt_builder = ChatPromptBuilder(template=prompt_template, required_variables="*")
-llm = OpenAIChatGenerator(model="gpt-4o-mini")
+llm = OpenAIChatGenerator(model="gpt-6-luna")
 
 pipeline = Pipeline()
 pipeline.add_component("issue_viewer", issue_viewer)

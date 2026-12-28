@@ -412,7 +412,9 @@ Joins multiple lists of Documents into a single list depending on the `join_mode
 
 **Raises:**
 
-- <code>ValueError</code> – If `top_k` is negative, or `merge_embeddings` encounters conflicting embeddings for the same document ID.
+- <code>ValueError</code> – If `top_k` is negative, if `weights` does not contain exactly one weight per input list of documents
+  (for the `merge` and `reciprocal_rank_fusion` join modes), or if `merge_embeddings` encounters
+  conflicting embeddings for the same document ID.
 
 #### to_dict
 

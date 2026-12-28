@@ -7,6 +7,7 @@ import json
 from collections import defaultdict
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager as ContextManager
+from copy import copy
 from datetime import datetime
 from enum import IntEnum
 from pathlib import Path
@@ -74,6 +75,7 @@ _COMPONENT_OUTPUT = "haystack.component.output"
 _COMPONENT_VISITS = "haystack.component.visits"
 
 InputsType = dict[str, dict[str, list[dict[str, Any]]]]
+_SocketOverrides = dict[tuple[str, str], InputSocket]
 
 
 class ComponentPriority(IntEnum):
@@ -1151,8 +1153,7 @@ class PipelineBase:  # noqa: PLW1641
         Validates that data:
         * Each Component name actually exists in the Pipeline
         * Each Component is not missing any input
-        * Each Component has only one input per input socket, if not variadic
-        * Each Component doesn't receive inputs that are already sent by another Component
+        * Connected inputs accept additional values only for variadic or list sockets
 
         :param data:
             A dictionary of inputs for the pipeline's components. Each key is a component name.
@@ -1170,6 +1171,9 @@ class PipelineBase:  # noqa: PLW1641
                 if input_name not in instance.__haystack_input__._sockets_dict:
                     raise ValueError(f"Input '{input_name}' not found in component '{component_name}'.")
 
+        for component_name, socket in self._sockets_with_external_input(data):
+            self._validate_list_socket(component_name=component_name, receiver_socket=socket, error_type=ValueError)
+
         for component_name in self.graph.nodes:
             instance = self.graph.nodes[component_name]["instance"]
             for socket_name, socket in instance.__haystack_input__._sockets_dict.items():
@@ -1178,11 +1182,21 @@ class PipelineBase:  # noqa: PLW1641
                 if socket.senders == [] and socket.is_mandatory and socket_name not in component_inputs:
                     raise ValueError(f"Missing mandatory input '{socket_name}' for component '{component_name}'.")
 
-                # Check if an input is provided more than once for non-variadic sockets
-                if socket.senders and socket_name in component_inputs:
-                    self._make_socket_auto_variadic(
-                        component_name=component_name, receiver_socket=socket, error_type=ValueError
-                    )
+    def _sockets_with_external_input(self, data: dict[str, Any]) -> Iterator[tuple[str, InputSocket]]:
+        """Yield non-variadic sockets receiving both a connection and an external input."""
+        for component_name, component_inputs in data.items():
+            for socket_name, socket in self.graph.nodes[component_name]["input_sockets"].items():
+                if socket.senders and socket_name in component_inputs and not socket.is_variadic:
+                    yield component_name, socket
+
+    def _get_socket_overrides(self, data: dict[str, Any]) -> _SocketOverrides:
+        """Join external and connected inputs for this run without changing the shared pipeline graph."""
+        return {
+            (name, socket.name): self._make_socket_auto_variadic(
+                component_name=name, receiver_socket=copy(socket), error_type=ValueError
+            )
+            for name, socket in self._sockets_with_external_input(data)
+        }
 
     def _make_socket_auto_variadic(
         self, component_name: str, receiver_socket: InputSocket, error_type: type[Exception]
@@ -1213,6 +1227,15 @@ class PipelineBase:  # noqa: PLW1641
         if receiver_socket.is_variadic:
             return receiver_socket
 
+        self._validate_list_socket(
+            component_name=component_name, receiver_socket=receiver_socket, error_type=error_type
+        )
+        receiver_socket.is_lazy_variadic = True
+        receiver_socket.wrap_input_in_list = False
+        return receiver_socket
+
+    @staticmethod
+    def _validate_list_socket(component_name: str, receiver_socket: InputSocket, error_type: type[Exception]) -> None:
         # Get receiver origin
         receiver_origin = _safe_get_origin(receiver_socket.type)
 
@@ -1226,11 +1249,8 @@ class PipelineBase:  # noqa: PLW1641
             elif all(_safe_get_origin(arg) == list for arg in non_none_args):
                 receiver_origin = list
 
-        # If the receiver origin is a list, we can make the socket lazy variadic
         if receiver_origin == list:
-            receiver_socket.is_lazy_variadic = True
-            receiver_socket.wrap_input_in_list = False
-            return receiver_socket
+            return
 
         raise error_type(
             f"Component '{component_name}' cannot accept multiple inputs to '{receiver_socket.name}'. "
@@ -1308,13 +1328,14 @@ class PipelineBase:  # noqa: PLW1641
         }
 
     def _find_receivers_from(
-        self, component_name: str
+        self, component_name: str, socket_overrides: _SocketOverrides | None = None
     ) -> list[tuple[str, OutputSocket, InputSocket, ConversionStrategyType]]:
         """
         Utility function to find all Components that receive input from `component_name`.
 
         :param component_name:
             Name of the sender Component
+        :param socket_overrides: Input sockets promoted for this run.
 
         :returns: A list of tuples containing:
             - receiver component name
@@ -1326,6 +1347,8 @@ class PipelineBase:  # noqa: PLW1641
         for _, receiver_name, connection in self.graph.edges(nbunch=component_name, data=True):
             sender_socket: OutputSocket = connection["from_socket"]
             receiver_socket: InputSocket = connection["to_socket"]
+            if socket_overrides:
+                receiver_socket = socket_overrides.get((receiver_name, receiver_socket.name), receiver_socket)
             res.append((receiver_name, sender_socket, receiver_socket, connection.get("conversion_strategy")))
         return res
 
@@ -1353,7 +1376,12 @@ class PipelineBase:  # noqa: PLW1641
 
     @staticmethod
     def _consume_component_inputs(
-        component_name: str, component: dict, inputs: InputsType, is_resume: bool = False
+        component_name: str,
+        component: dict,
+        inputs: InputsType,
+        is_resume: bool = False,
+        *,
+        socket_overrides: _SocketOverrides | None = None,
     ) -> dict[str, Any]:
         """
         Extracts the inputs needed to run for the component and removes them from the global inputs state.
@@ -1363,12 +1391,15 @@ class PipelineBase:  # noqa: PLW1641
         :param inputs: Global inputs state.
         :param is_resume: Whether the component is being resumed from a breakpoint. If True, the inputs
             have already been consumed, so the first available value is returned for each socket.
+        :param socket_overrides: Input sockets promoted for this run.
         :returns: The inputs for the component.
         """
         component_inputs = inputs.get(component_name, {})
         consumed_inputs = {}
         greedy_inputs_to_remove = set()
         for socket_name, socket in component["input_sockets"].items():
+            if socket_overrides:
+                socket = socket_overrides.get((component_name, socket_name), socket)
             socket_inputs = component_inputs.get(socket_name, [])
             if socket.is_lazy_variadic:
                 socket_inputs = _sort_by_connection_order(socket=socket, socket_inputs=socket_inputs)

@@ -1,0 +1,4 @@
+---
+fixes:
+  - |
+    Local token counters and ``SummarizationCompactor`` no longer escape non-ASCII text as ``\uXXXX`` when rendering tool call arguments and tool schemas.
