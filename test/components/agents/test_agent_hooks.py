@@ -161,6 +161,20 @@ async def request_safe_answer(state: State) -> None:
         state.set("continue_run", True)
 
 
+@hook
+def retry_without_truncated_reply(state: State) -> None:
+    exit_reason = state.get("exit_reason")
+    state.set("seen_reasons", [exit_reason])
+    if exit_reason in {"length", "content_filter"}:
+        messages = state.get("messages", [])
+        state.set(
+            "messages",
+            [*messages[:-1], ChatMessage.from_user("Try again with a shorter answer.", meta={"system_reminder": True})],
+            handler_override=replace_values,
+        )
+        state.set("continue_run", True)
+
+
 class LifecycleHook:
     """A class-based hook that records its lifecycle calls (e.g. opening/closing a client)."""
 
@@ -562,6 +576,34 @@ class TestOnExitHook:
         second_call_messages = agent.chat_generator.run.call_args_list[1].kwargs["messages"]
         assert second_call_messages[-1].text == "Continue with a shorter answer."
 
+    @pytest.mark.parametrize("finish_reason", ["length", "content_filter"])
+    def test_incomplete_tool_call_reply_can_recover(self, finish_reason):
+        agent = _agent(
+            MockChatGenerator(),
+            tools=[save],
+            state_schema={"seen_reasons": {"type": list[str]}},
+            hooks={"on_exit": [retry_without_truncated_reply]},
+        )
+        truncated_reply = ChatMessage.from_assistant(
+            tool_calls=[ToolCall("save", {"content": "x"}, id="call_1")], meta={"finish_reason": finish_reason}
+        )
+        agent.chat_generator.run = MagicMock(
+            side_effect=[{"replies": [truncated_reply]}, {"replies": [ChatMessage.from_assistant("Recovered answer")]}]
+        )
+
+        result = agent.run(messages=[ChatMessage.from_user("hi")])
+
+        assert agent.chat_generator.run.call_count == 2
+        assert result["seen_reasons"] == [finish_reason, "text"]
+        assert result["exit_reason"] == "text"
+        assert result["step_count"] == 2
+        assert result["tool_call_counts"]["save"] == 0
+        assert result["last_message"].text == "Recovered answer"
+        second_call_messages = agent.chat_generator.run.call_args_list[1].kwargs["messages"]
+        assert [m.text for m in second_call_messages] == ["hi", "Try again with a shorter answer."]
+        assert not any(m.tool_calls for m in second_call_messages)
+        assert not any(m.tool_calls for m in result["messages"])
+
     def test_critique_on_tool_based_exit(self):
         agent = _agent(
             MockChatGenerator(), tools=[final_answer], exit_conditions=["final_answer"], hooks={"on_exit": [critique]}
@@ -900,6 +942,35 @@ class TestAgentHooksAsync:
         assert result["seen_reasons"] == ["content_filter", "text"]
         assert result["exit_reason"] == "text"
         assert result["step_count"] == 2
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("finish_reason", ["length", "content_filter"])
+    async def test_incomplete_tool_call_reply_can_recover(self, finish_reason):
+        agent = _agent(
+            MockChatGenerator(),
+            tools=[save],
+            state_schema={"seen_reasons": {"type": list[str]}},
+            hooks={"on_exit": [retry_without_truncated_reply]},
+        )
+        truncated_reply = ChatMessage.from_assistant(
+            tool_calls=[ToolCall("save", {"content": "x"}, id="call_1")], meta={"finish_reason": finish_reason}
+        )
+        agent.chat_generator.run_async = AsyncMock(
+            side_effect=[{"replies": [truncated_reply]}, {"replies": [ChatMessage.from_assistant("Recovered answer")]}]
+        )
+
+        result = await agent.run_async(messages=[ChatMessage.from_user("hi")])
+
+        assert agent.chat_generator.run_async.call_count == 2
+        assert result["seen_reasons"] == [finish_reason, "text"]
+        assert result["exit_reason"] == "text"
+        assert result["step_count"] == 2
+        assert result["tool_call_counts"]["save"] == 0
+        assert result["last_message"].text == "Recovered answer"
+        second_call_messages = agent.chat_generator.run_async.call_args_list[1].kwargs["messages"]
+        assert [m.text for m in second_call_messages] == ["hi", "Try again with a shorter answer."]
+        assert not any(m.tool_calls for m in second_call_messages)
+        assert not any(m.tool_calls for m in result["messages"])
 
     @pytest.mark.asyncio
     async def test_hook_reads_current_hook_point_from_state(self):

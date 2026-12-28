@@ -90,19 +90,29 @@ def fallback_on_max_steps(state: State) -> None:
         )
 ```
 
-For example, this hook requests one shorter continuation after an output-limit exit. The Agent's existing `max_agent_steps` setting still bounds the run.
+For example, this `on_exit` hook removes the truncated reply and requests one shorter retry after an output-limit exit. Removing the truncated reply first avoids leaving an assistant message with unexecuted tool calls in the history, which chat-completion providers reject on the next request. For the same reason, if you pass `result["messages"]` into a later `agent.run()` call after a `"length"` or `"content_filter"` exit, remove the trailing assistant message if it contains tool calls. The Agent's existing `max_agent_steps` setting still bounds the run.
 
 ```python
+from haystack.components.agents.state import State, replace_values
+from haystack.dataclasses import ChatMessage
+from haystack.hooks import hook
+
+
 @hook
 def recover_from_output_limit(state: State) -> None:
-    recovery_prompt = "Continue with a shorter answer."
-    recovery_attempted = any(
-        message.text == recovery_prompt for message in state.get("messages", [])
-    )
+    recovery_prompt = "Try again with a shorter answer."
+    messages = state.get("messages", [])
+    recovery_attempted = any(message.text == recovery_prompt for message in messages)
     if state.get("exit_reason") == "length" and not recovery_attempted:
         state.set(
             "messages",
-            [ChatMessage.from_user(recovery_prompt, meta={"system_reminder": True})],
+            [
+                *messages[:-1],
+                ChatMessage.from_user(
+                    recovery_prompt, meta={"system_reminder": True}
+                ),
+            ],
+            handler_override=replace_values,
         )
         state.set("continue_run", True)
 ```
