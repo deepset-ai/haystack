@@ -676,7 +676,7 @@ Drop older history while preserving the task anchor and a complete recent conver
 **Returns:**
 
 - <code>list\[ChatMessage\] | None</code> – The conversation that survived, with an omission note if configured standing where the removed
-  messages used to sit; or None when there is nothing to remove but an earlier note.
+  messages used to sit; or None when compaction cannot save tokens.
 
 #### to_dict
 
@@ -2014,9 +2014,10 @@ Bases: <code>Protocol</code>
 
 Scores chat messages for prompt injection, for a `PromptInjectionHook` or as a routing component.
 
-A router wraps one detection backend (a local model, an inference server, a cloud guardrail API, ...). It scores
-the messages it is given and nothing else: picking which messages to check and what to do with the verdict is left
-to the caller. As a Pipeline component, a router's `run()` can delegate both to `route_prompt_injection()`.
+A router wraps one detection backend (a local model, an inference server, a cloud guardrail API, ...). `classify`
+scores the messages it is given and nothing else: picking which messages to check and what to do with the verdict
+is left to the caller. `PromptInjectionHook` calls `classify`; in a Pipeline, `run` picks the messages and routes
+them, and can delegate both to `route_prompt_injection()`.
 
 A router may also define these optional methods, which `PromptInjectionHook` uses when present:
 
@@ -2044,7 +2045,7 @@ classify(messages: list[ChatMessage]) -> list[ChatMessage]
 Score every message for prompt injection.
 
 The text parts of each message and the text of its tool results are checked. A message without text scores
-0.0 and is benign.
+0.0 and is benign. Use `get_message_texts()` to get the texts to check.
 
 **Parameters:**
 
@@ -2060,6 +2061,25 @@ The text parts of each message and the text of its tool results are checked. A m
 **Raises:**
 
 - <code>Exception</code> – If scoring fails. The router never reports a failure as a verdict.
+
+#### run
+
+```python
+run(messages: list[ChatMessage]) -> dict[str, list[ChatMessage]]
+```
+
+Check the messages for prompt injection and route the full list on the verdict.
+
+Implementations can return `route_prompt_injection(...)`.
+
+**Parameters:**
+
+- **messages** (<code>list\[ChatMessage\]</code>) – The conversation to check. It is not modified.
+
+**Returns:**
+
+- <code>dict\[str, list\[ChatMessage\]\]</code> – A dictionary with a single key, `"injection"` if any checked message is an injection and `"benign"`
+  otherwise, holding the full list of messages.
 
 #### to_dict
 
@@ -2125,6 +2145,25 @@ def run(self, messages: list[ChatMessage]) -> dict[str, list[ChatMessage]]:
 
 - <code>dict\[str, list\[ChatMessage\]\]</code> – A dictionary with a single key, `"injection"` if any checked message is an injection and `"benign"`
   otherwise, holding the full list of messages. The checked messages carry the meta added by `classify`.
+
+### get_message_texts
+
+```python
+get_message_texts(message: ChatMessage) -> list[str]
+```
+
+Return the texts of a message that a `PromptInjectionRouter` checks.
+
+A router's `classify` can use this, so every router checks the same parts of a message.
+
+**Parameters:**
+
+- **message** (<code>ChatMessage</code>) – The message to read. It is not modified.
+
+**Returns:**
+
+- <code>list\[str\]</code> – The text parts of the message, followed by the text of its tool results. Other content, such as images,
+  files, tool call arguments and reasoning, is left out. The list is empty if the message has no text.
 
 ## protocol
 

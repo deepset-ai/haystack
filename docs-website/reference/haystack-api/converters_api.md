@@ -1361,6 +1361,20 @@ Converts PDF files to Documents.
 
 ## pptx
 
+### PPTXTableFormat
+
+Bases: <code>Enum</code>
+
+Supported formats for storing PPTX tabular data in a Document.
+
+#### from_str
+
+```python
+from_str(string: str) -> PPTXTableFormat
+```
+
+Convert a string to a PPTXTableFormat enum.
+
 ### PPTXToDocument
 
 Converts PPTX files to Documents.
@@ -1388,7 +1402,8 @@ __init__(
     store_full_path: bool = False,
     link_format: Literal["markdown", "plain", "none"] = "none",
     *,
-    include_speaker_notes: bool = False
+    include_speaker_notes: bool = False,
+    table_format: str | PPTXTableFormat = PPTXTableFormat.CSV
 ) -> None
 ```
 
@@ -1405,6 +1420,10 @@ Create a PPTXToDocument component.
 - **include_speaker_notes** (<code>bool</code>) – If True, the speaker notes of each slide are added after the text of that slide, on the same page.
   Links in the notes are formatted according to `link_format`. Slides without notes are not affected.
   If False, speaker notes are ignored.
+- **table_format** (<code>str | PPTXTableFormat</code>) – The format for table output. Possible options:
+- `"csv"`: The table is written as CSV, the default.
+- `"markdown"`: The table is written as a Markdown table. Like `DOCXToDocument`, the first row becomes
+  the header row, no matter whether the table has a header row style applied in PowerPoint.
 
 #### to_dict
 
@@ -1417,6 +1436,22 @@ Serializes the component to a dictionary.
 **Returns:**
 
 - <code>dict\[str, Any\]</code> – Dictionary with serialized data.
+
+#### from_dict
+
+```python
+from_dict(data: dict[str, Any]) -> PPTXToDocument
+```
+
+Deserializes the component from a dictionary.
+
+**Parameters:**
+
+- **data** (<code>dict\[str, Any\]</code>) – The dictionary to deserialize from.
+
+**Returns:**
+
+- <code>PPTXToDocument</code> – The deserialized component.
 
 #### run
 
