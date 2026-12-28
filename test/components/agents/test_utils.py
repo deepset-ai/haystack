@@ -338,6 +338,12 @@ class TestRecordLlmUsage:
             "total_tokens": 11,
         }
 
+    def test_fills_in_a_zero_total_next_to_non_zero_counts(self):
+        state = self._state()
+        usage = {"prompt_tokens": 5, "completion_tokens": 2, "total_tokens": 0}
+        _record_llm_usage(state=state, llm_messages=[ChatMessage.from_assistant("a", meta={"usage": usage})])
+        assert state.get("token_usage")["total_tokens"] == 7
+
     def test_keeps_a_reported_total_and_leaves_the_message_unchanged(self):
         state = self._state()
         usage = {"prompt_tokens": 5, "completion_tokens": 2, "total_tokens": 300}
