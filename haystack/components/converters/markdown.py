@@ -40,7 +40,7 @@ class _HTMLBlockTextExtractor(HTMLParser):
 
     def __init__(self) -> None:
         super().__init__()
-        self.text = ""
+        self._parts: list[str] = []
         self._after_separating_tag = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:  # noqa: ARG002
@@ -50,10 +50,14 @@ class _HTMLBlockTextExtractor(HTMLParser):
         self._after_separating_tag |= tag in _SEPARATING_TAGS
 
     def handle_data(self, data: str) -> None:
-        if self._after_separating_tag and self.text and not self.text[-1].isspace() and not data[0].isspace():
-            self.text += " "
-        self.text += data
+        if self._after_separating_tag and self._parts and not self._parts[-1][-1].isspace() and not data[0].isspace():
+            self._parts.append(" ")
+        self._parts.append(data)
         self._after_separating_tag = False
+
+    @property
+    def text(self) -> str:
+        return "".join(self._parts)
 
 
 def _render_html_block(tokens: list[Any], idx: int, _options: Any, _env: Any) -> str:
