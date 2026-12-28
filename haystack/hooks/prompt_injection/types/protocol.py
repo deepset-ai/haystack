@@ -12,9 +12,10 @@ class PromptInjectionRouter(Protocol):
     """
     Scores chat messages for prompt injection, for a `PromptInjectionHook` or as a routing component.
 
-    A router wraps one detection backend (a local model, an inference server, a cloud guardrail API, ...). It scores
-    the messages it is given and nothing else: picking which messages to check and what to do with the verdict is left
-    to the caller. As a Pipeline component, a router's `run()` can delegate both to `route_prompt_injection()`.
+    A router wraps one detection backend (a local model, an inference server, a cloud guardrail API, ...). `classify`
+    scores the messages it is given and nothing else: picking which messages to check and what to do with the verdict
+    is left to the caller. `PromptInjectionHook` calls `classify`; in a Pipeline, `run` picks the messages and routes
+    them, and can delegate both to `route_prompt_injection()`.
 
     A router may also define these optional methods, which `PromptInjectionHook` uses when present:
 
@@ -45,6 +46,18 @@ class PromptInjectionRouter(Protocol):
             - `prompt_injection_score`: The message's injection score, between 0 and 1.
             - `prompt_injection_label`: `"injection"` or `"benign"`.
         :raises Exception: If scoring fails. The router never reports a failure as a verdict.
+        """
+        ...
+
+    def run(self, messages: list[ChatMessage]) -> dict[str, list[ChatMessage]]:
+        """
+        Check the messages for prompt injection and route the full list on the verdict.
+
+        Implementations can return `route_prompt_injection(...)`.
+
+        :param messages: The conversation to check. It is not modified.
+        :returns: A dictionary with a single key, `"injection"` if any checked message is an injection and `"benign"`
+            otherwise, holding the full list of messages.
         """
         ...
 
