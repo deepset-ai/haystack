@@ -211,7 +211,7 @@
 | haystack/hooks/prompt\_injection/\_\_init\_\_.py                           |        5 |        0 |    100% |           |
 | haystack/hooks/prompt\_injection/hooks.py                                  |      139 |        4 |     97% |43, 235-236, 340 |
 | haystack/hooks/prompt\_injection/types/\_\_init\_\_.py                     |        2 |        0 |    100% |           |
-| haystack/hooks/prompt\_injection/types/protocol.py                         |       11 |        2 |     82% |    53, 58 |
+| haystack/hooks/prompt\_injection/types/protocol.py                         |       12 |        2 |     83% |    66, 71 |
 | haystack/hooks/prompt\_injection/utils.py                                  |       40 |        0 |    100% |           |
 | haystack/hooks/protocol.py                                                 |       15 |        0 |    100% |           |
 | haystack/hooks/structured\_output/\_\_init\_\_.py                          |        5 |        0 |    100% |           |
@@ -286,7 +286,7 @@
 | haystack/utils/type\_serialization.py                                      |      144 |        6 |     96% |106, 108, 260-261, 269, 285 |
 | haystack/utils/url\_validation.py                                          |        4 |        0 |    100% |           |
 | haystack/version.py                                                        |        5 |        2 |     60% |      9-10 |
-| **TOTAL**                                                                  | **19668** |  **585** | **97%** |           |
+| **TOTAL**                                                                  | **19669** |  **585** | **97%** |           |
 
 
 ## Setup coverage badge
