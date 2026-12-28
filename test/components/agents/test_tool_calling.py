@@ -816,6 +816,23 @@ class TestRunToolErrorHandling:
         chat_message = _build_tool_result_message(tool_result, tool_call, weather_tool, raise_on_failure=False)
         assert chat_message.tool_call_results[0].result == json.dumps({output_key: "sunny", "temp": "25"})
 
+    def test_outputs_to_string_multiple_outputs_handler_only_without_source(self):
+        def summarize(result):
+            return f"{result['weather']} in {result['unit']}"
+
+        weather_tool = Tool(
+            name="weather_tool",
+            description="Provides weather information for a given location.",
+            parameters=weather_parameters,
+            function=weather_function,
+            outputs_to_string={"summary": {"handler": summarize}, "raw": {"source": "temperature"}},
+        )
+        tool_call = ToolCall(tool_name="weather_tool", arguments={"location": "Berlin"})
+
+        tool_result = {"weather": "sunny", "temperature": 25, "unit": "celsius"}
+        chat_message = _build_tool_result_message(tool_result, tool_call, weather_tool, raise_on_failure=False)
+        assert chat_message.tool_call_results[0].result == json.dumps({"summary": "sunny in celsius", "raw": "25"})
+
     @pytest.mark.parametrize(
         "handler",
         [

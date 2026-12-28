@@ -136,6 +136,22 @@ class TestTool:
                 outputs_to_string={"documents": ["some_value"]},
             )
 
+    def test_init_multiple_outputs_to_string_handler_only_without_source(self):
+        # The multiple output format documents each key as a dictionary that can contain "source" and/or
+        # "handler", so a key without "source" is valid and passes the whole tool result to the handler.
+        config = {"summary": {"handler": format_string}, "temp": {"source": "temperature"}}
+        tool = Tool(
+            name="weather",
+            description="Get weather report",
+            parameters=parameters,
+            function=get_weather_report,
+            outputs_to_string=config,
+        )
+
+        assert tool.outputs_to_string == config
+        restored_tool = Tool.from_dict(json.loads(json.dumps(tool.to_dict())))
+        assert restored_tool.outputs_to_string == config
+
     def test_tool_spec(self):
         tool = Tool(
             name="weather", description="Get weather report", parameters=parameters, function=get_weather_report
