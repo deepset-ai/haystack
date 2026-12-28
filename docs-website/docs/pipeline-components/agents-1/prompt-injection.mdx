@@ -156,9 +156,12 @@ injection_hook = PromptInjectionHook(
 
 To use another backend, such as a guardrail API, write a class that implements the `PromptInjectionRouter` protocol and pass it as `router`. It needs these methods:
 
-- `classify(messages)`: Returns copies of the messages, in the same order, with `prompt_injection_detected`, `prompt_injection_score`, and `prompt_injection_label` added to their `meta`. It raises an exception if scoring fails, and the hook then applies `on_error`.
+- `classify(messages)`: Returns copies of the messages, in the same order, with `prompt_injection_detected`, `prompt_injection_score`, and `prompt_injection_label` added to their `meta`. Use `get_message_texts()` to get the texts to check in each message. It raises an exception if scoring fails, and the hook then applies `on_error`.
+- `run(messages)`: Checks the messages and returns the full list under a single key, `injection` or `benign`, so the router also works in a pipeline. The hook doesn't call it. It can return the result of `route_prompt_injection()`, which selects the messages, calls `classify`, and routes them.
 - `warm_up()`: Loads the model or creates the client.
 - `to_dict()` and `from_dict()`: Serialize and deserialize the router.
+
+Import `get_message_texts` and `route_prompt_injection` from `haystack.hooks.prompt_injection`.
 
 If the router also has a `classify_async` method, the hook uses it in async Agent runs. Otherwise, it runs `classify` in a thread. See the [Hooks API](/reference/hooks-api) for the full protocol.
 
