@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    ``CompactionHook.warm_up_async()`` now awaits a custom token counter's
+    ``warm_up_async()`` when available. Counters with only ``warm_up()`` still work as before.
