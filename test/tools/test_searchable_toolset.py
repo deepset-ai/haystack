@@ -15,6 +15,7 @@ from haystack.components.agents import Agent
 from haystack.components.generators.chat import MockChatGenerator, OpenAIChatGenerator
 from haystack.dataclasses import ChatMessage, ToolCall
 from haystack.tools import SearchableToolset, Tool, Toolset, flatten_tools_or_toolsets
+from haystack.tools.searchable_toolset import _split_tool_name
 from haystack.tools.from_function import create_tool_from_function
 
 
@@ -113,6 +114,13 @@ def large_catalog():
 
 
 class TestSearchableToolset:
+    @pytest.mark.parametrize(
+        ("name", "expected"),
+        [("getPdfReport", "get Pdf Report"), ("getPDFReport", "get PDF Report"), ("listURLs", "list URLs")],
+    )
+    def test_split_tool_name_preserves_acronyms(self, name, expected):
+        assert _split_tool_name(name) == expected
+
     def test_init_with_invalid_catalog(self):
         with pytest.raises(TypeError):
             SearchableToolset(catalog=123)  # type: ignore[arg-type]
