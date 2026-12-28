@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    The error raised when a serialized callable, such as a tool function or a streaming callback, comes from a module
+    that is not on the deserialization allowlist now names a module that can be allowed. It used to suggest allowing
+    the full path of the callable (for example ``mypkg.tools.search``), which had no effect.

@@ -170,6 +170,10 @@ def deserialize_callable(callable_handle: str) -> Callable:
         return attr_value
 
     # Nothing on the allowlist was importable. Surface the standard allowlist error when the
-    # top-level module is untrusted; otherwise report a plain resolution failure.
-    _check_module_allowed(callable_handle)
+    # callable is untrusted; otherwise report a plain resolution failure. The handle is the path of
+    # a callable, not of a module, and which of its prefixes is the module can't be told without
+    # importing untrusted code. The error therefore names the top-level package, which is always
+    # enough to let the callable resolve once allowed.
+    if not _is_module_allowed(callable_handle):
+        _check_module_allowed(parts[0], subject=f"the callable '{callable_handle}'")
     raise DeserializationError(f"Could not import '{callable_handle}' as a module or callable.")
