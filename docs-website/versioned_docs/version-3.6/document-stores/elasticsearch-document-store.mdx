@@ -60,6 +60,35 @@ document_store.write_documents(
 print(document_store.count_documents())
 ```
 
+### Authentication
+
+The example above turns security off to keep the local setup simple. By default, Elasticsearch 8 enables security, so you connect over HTTPS and authenticate with a username and password or an API key.
+
+To run a local instance with security enabled, set a password for the built-in `elastic` user and copy the generated CA certificate from the container:
+
+```shell
+docker run -d --name elasticsearch -p 9200:9200 -e "discovery.type=single-node" -e "ES_JAVA_OPTS=-Xms1024m -Xmx1024m" -e "ELASTIC_PASSWORD=<your-password>" docker.elastic.co/elasticsearch/elasticsearch:8.19.7
+docker cp elasticsearch:/usr/share/elasticsearch/config/certs/http_ca.crt .
+```
+
+Then, pass the credentials and the path to the certificate when initializing the Document Store:
+
+```python
+from haystack_integrations.document_stores.elasticsearch import (
+    ElasticsearchDocumentStore,
+)
+
+document_store = ElasticsearchDocumentStore(
+    hosts="https://localhost:9200",
+    basic_auth=("elastic", "<your-password>"),
+    ca_certs="http_ca.crt",
+)
+```
+
+To use an [API key](https://www.elastic.co/docs/api/elasticsearch/operation/operation-security-create-api-key) instead, set the `ELASTIC_API_KEY` environment variable to the encoded key and leave out `basic_auth`. The Document Store reads the variable by default. We recommend an API key for pipelines you serialize, because `basic_auth` values are saved in plain text.
+
+For other connection options, see the [Elasticsearch Python client documentation](https://www.elastic.co/docs/reference/elasticsearch/clients/python/connecting).
+
 ### Supported Retrievers
 
 [`ElasticsearchBM25Retriever`](../pipeline-components/retrievers/elasticsearchbm25retriever.mdx): A keyword-based Retriever that fetches documents matching a query from the Document Store.
