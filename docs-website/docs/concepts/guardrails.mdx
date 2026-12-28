@@ -72,7 +72,7 @@ To moderate content with a model you choose, put an [`LLMMessagesRouter`](../pip
 
 A prompt injection is text that tries to override the model's instructions, such as "Ignore all previous instructions". Put a [`TransformersPromptInjectionRouter`](../pipeline-components/routers/transformerspromptinjectionrouter.mdx) in front of a chat generator or an Agent. It checks the messages with a Hugging Face model trained to detect prompt injections, sends benign messages on, and routes injections to a separate output.
 
-Inside an Agent, use [`TransformersPromptInjectionHook`](../pipeline-components/agents-1/transformers-prompt-injection.mdx). It runs the same classifier on the user's input before the first LLM call and on tool results before the model reads them, so it also catches indirect injections hidden in fetched web pages, emails, or retrieved documents. It blocks the message or stops the run.
+Inside an Agent, use [`PromptInjectionHook`](../pipeline-components/agents-1/prompt-injection.mdx) with the same router. It checks the user's input before the first LLM call and tool results before the model reads them, so it also catches indirect injections hidden in fetched web pages, emails, or retrieved documents. It blocks the message or stops the run.
 
 ### PII
 
@@ -99,7 +99,7 @@ These guardrails are specific to the Agent.
 | `ConfirmationHook` | Tools running without a human's approval | Agent hook (`before_tool`) | [Human in the Loop](../pipeline-components/agents-1/human-in-the-loop.mdx) |
 | `StructuredOutputHook` | A final reply that doesn't match a Pydantic model or JSON schema | Agent hook (`on_exit`) | [Structured Output](../pipeline-components/agents-1/structured-output.mdx) |
 | `PresidioPIIHook` | PII in an Agent's messages reaching the model or the user | Agent hook (`before_llm`, `after_run`) | [PII Detection](../pipeline-components/agents-1/presidio-pii.mdx) |
-| `TransformersPromptInjectionHook` | Prompt injections in the user's input or in tool results | Agent hook (`before_run`, `after_tool`) | [Prompt Injection Detection](../pipeline-components/agents-1/transformers-prompt-injection.mdx) |
+| `PromptInjectionHook` | Prompt injections in the user's input or in tool results | Agent hook (`before_run`, `after_tool`) | [Prompt Injection Detection](../pipeline-components/agents-1/prompt-injection.mdx) |
 
 ### Budgets and step limits
 

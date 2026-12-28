@@ -52,6 +52,7 @@
     { "source": "/docs/fastembedcolbertranker{/}?", "destination": "/docs/fastembedlateinteractionranker", "permanent": true },
     { "source": "/docs/pipeline-templates{/}?", "destination": "/docs/pipelines", "permanent": true },
     { "source": "/docs/external-integrations-converters{/}?", "destination": "/docs/converters", "permanent": true },
+    { "source": "/docs/next/transformers-prompt-injection{/}?", "destination": "/docs/next/prompt-injection", "permanent": true },
     { "source": "/docs/next/external-integrations-development{/}?", "destination": "/docs/next/production-usage", "permanent": true },
     { "source": "/docs/external-integrations-development{/}?", "destination": "/docs/production-usage", "permanent": true },
     { "source": "/:docs(docs(?:/[\\w.-]+)?)/amazonbedrockgenerator{/}?", "destination": "/:docs/amazonbedrockchatgenerator", "permanent": true },
