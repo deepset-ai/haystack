@@ -91,8 +91,16 @@ def _trailing_tool_results_start(*, messages: list[ChatMessage], end: int) -> in
     return start
 
 
-def _message_texts(message: ChatMessage) -> list[str]:
-    """Return the texts of `message` to check: its text parts and the text of its tool results."""
+def get_message_texts(message: ChatMessage) -> list[str]:
+    """
+    Return the texts of a message that a `PromptInjectionRouter` checks.
+
+    A router's `classify` can use this, so every router checks the same parts of a message.
+
+    :param message: The message to read. It is not modified.
+    :returns: The text parts of the message, followed by the text of its tool results. Other content, such as images,
+        files, tool call arguments and reasoning, is left out. The list is empty if the message has no text.
+    """
     texts = list(message.texts)
     for tool_call_result in message.tool_call_results:
         if isinstance(tool_call_result.result, str):

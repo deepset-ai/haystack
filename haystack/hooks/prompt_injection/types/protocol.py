@@ -37,7 +37,7 @@ class PromptInjectionRouter(Protocol):
         Score every message for prompt injection.
 
         The text parts of each message and the text of its tool results are checked. A message without text scores
-        0.0 and is benign.
+        0.0 and is benign. Use `get_message_texts()` to get the texts to check.
 
         :param messages: The messages to score. They are not modified.
         :returns: Copies of `messages`, in the same order, with these keys added to their meta:
