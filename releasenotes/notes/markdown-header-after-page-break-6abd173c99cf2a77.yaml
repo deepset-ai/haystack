@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    ``MarkdownHeaderSplitter`` now recognizes a header that directly follows a page break
+    character, as produced when a converter joins Markdown pages and a page starts with a heading.
