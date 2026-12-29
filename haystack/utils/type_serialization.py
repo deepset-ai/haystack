@@ -133,27 +133,55 @@ def serialize_type(target: Any) -> str:
     return f"{module_name}.{name}" if module_name else f"{name}"
 
 
-def _parse_generic_args(args_str: str) -> list[str]:
-    args = []
+def _split_top_level_args(args_str: str, delimiter: str) -> list[str]:
+    """
+    Split `args_str` on `delimiter` outside `[...]` nesting and quoted string literals.
+
+    :param args_str: The argument string to split.
+    :param delimiter: Single-character delimiter such as `,` or `|`.
+    :returns: Trimmed top-level argument strings.
+    """
+    args: list[str] = []
     bracket_count = 0
-    current_arg = ""
+    quote_char: str | None = None
+    escaped = False
+    current_arg: list[str] = []
 
     for char in args_str:
-        if char == "[":
+        if quote_char is not None:
+            current_arg.append(char)
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == quote_char:
+                quote_char = None
+            continue
+
+        if char in ("'", '"'):
+            quote_char = char
+            current_arg.append(char)
+        elif char == "[":
             bracket_count += 1
+            current_arg.append(char)
         elif char == "]":
             bracket_count -= 1
-
-        if char == "," and bracket_count == 0:
-            args.append(current_arg.strip())
-            current_arg = ""
+            current_arg.append(char)
+        elif char == delimiter and bracket_count == 0:
+            args.append("".join(current_arg).strip())
+            current_arg = []
         else:
-            current_arg += char
+            current_arg.append(char)
 
-    if current_arg:
-        args.append(current_arg.strip())
+    trailing = "".join(current_arg).strip()
+    if trailing:
+        args.append(trailing)
 
     return args
+
+
+def _parse_generic_args(args_str: str) -> list[str]:
+    return _split_top_level_args(args_str, ",")
 
 
 def _parse_pep604_union_args(union_str: str) -> list[str]:
@@ -165,26 +193,7 @@ def _parse_pep604_union_args(union_str: str) -> list[str]:
     :param union_str: The union string to parse
     :returns: A list of individual type strings
     """
-    args = []
-    bracket_count = 0
-    current_arg = ""
-
-    for char in union_str:
-        if char == "[":
-            bracket_count += 1
-        elif char == "]":
-            bracket_count -= 1
-
-        if char == "|" and bracket_count == 0:
-            args.append(current_arg.strip())
-            current_arg = ""
-        else:
-            current_arg += char
-
-    if current_arg.strip():
-        args.append(current_arg.strip())
-
-    return args
+    return _split_top_level_args(union_str, "|")
 
 
 def _deserialize_type_arg(arg_str: str) -> Any:
