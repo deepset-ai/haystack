@@ -4,6 +4,7 @@
 
 import re
 from copy import deepcopy
+from dataclasses import replace
 from typing import Any
 
 from haystack.components.agents.state.state import State
@@ -242,6 +243,8 @@ def _record_context_tokens(state: State, llm_messages: list[ChatMessage]) -> Non
 _JINJA2_CHAT_TEMPLATE_RE = re.compile(r"\{%\s*message\s")
 # Regex to extract the role from a Jinja2 message block, e.g. {% message role="user" %}
 _JINJA2_MESSAGE_ROLE_RE = re.compile(r'\{%\s*message\s+role\s*=\s*["\'](\w+)["\']')
+# Meta key marking a system message rendered from an Agent's `system_prompt` template.
+_AGENT_SYSTEM_PROMPT_META_KEY = "agent_system_prompt"
 
 
 def _validate_prompt_message_blocks(user_prompt: str | None, system_prompt: str | None) -> None:
@@ -308,3 +311,27 @@ def _render_prompt_messages(
             f"Got a message with role {prompt_messages[0].role}."
         )
     return prompt_messages
+
+
+def _is_agent_system_prompt(message: ChatMessage) -> bool:
+    """Return whether a message is a system message rendered from an Agent's `system_prompt`."""
+    return message.is_from(ChatRole.SYSTEM) and bool(message.meta.get(_AGENT_SYSTEM_PROMPT_META_KEY))
+
+
+def _apply_system_prompt(messages: list[ChatMessage], system_messages: list[ChatMessage]) -> list[ChatMessage]:
+    """
+    Prepend rendered Agent system prompt messages, replacing any prior Agent-rendered system prompt messages.
+
+    Marks each newly rendered system message in `meta` so subsequent runs can identify and replace it when
+    a previous run's `messages` output is passed back in, while preserving caller-supplied system messages
+    and any custom `meta` defined on the prompt template.
+
+    :param messages: Existing conversation messages passed to the Agent.
+    :param system_messages: Freshly rendered system prompt messages from the Agent's `system_prompt` template.
+    :returns: A new message list with prior Agent-rendered system prompts removed and the new ones prepended.
+    """
+    marked_system_messages = [
+        replace(msg, _meta={**msg.meta, _AGENT_SYSTEM_PROMPT_META_KEY: True}) for msg in system_messages
+    ]
+    remaining_messages = [msg for msg in messages if not _is_agent_system_prompt(msg)]
+    return marked_system_messages + remaining_messages

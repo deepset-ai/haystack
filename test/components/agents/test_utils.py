@@ -6,8 +6,11 @@ import pytest
 
 from haystack.components.agents.state import State, replace_values
 from haystack.components.agents.utils import (
+    _AGENT_SYSTEM_PROMPT_META_KEY,
     _accumulate_usage,
+    _apply_system_prompt,
     _context_tokens_from_usage,
+    _is_agent_system_prompt,
     _record_context_tokens,
     _render_prompt_messages,
     _select_tools_by_name,
@@ -400,3 +403,36 @@ class TestPrompts:
 
         with pytest.raises(ValueError, match="user_prompt must define exactly one message block"):
             _validate_prompt_message_blocks(user_prompt=multi_message_prompt, system_prompt=None)
+
+    def test_apply_system_prompt_marks_rendered_message_without_mutation(self):
+        original = ChatMessage.from_system("Answer in English.", meta={"source": "template"})
+        result = _apply_system_prompt(messages=[ChatMessage.from_user("Hi")], system_messages=[original])
+
+        assert original.meta == {"source": "template"}
+        assert result[0].text == "Answer in English."
+        assert result[0].meta == {"source": "template", _AGENT_SYSTEM_PROMPT_META_KEY: True}
+        assert _is_agent_system_prompt(result[0])
+        assert not _is_agent_system_prompt(original)
+        assert not _is_agent_system_prompt(result[1])
+
+    def test_apply_system_prompt_replaces_prior_and_preserves_caller_system_messages(self):
+        prior_agent_1 = ChatMessage.from_system("Old 1", meta={_AGENT_SYSTEM_PROMPT_META_KEY: True})
+        caller_leading = ChatMessage.from_system("Caller leading")
+        prior_agent_2 = ChatMessage.from_system("Old 2", meta={_AGENT_SYSTEM_PROMPT_META_KEY: True})
+        caller_mid = ChatMessage.from_system("Caller mid")
+        user_msg = ChatMessage.from_user("Hello")
+        new_system = ChatMessage.from_system("New system")
+
+        result = _apply_system_prompt(
+            messages=[prior_agent_1, caller_leading, user_msg, prior_agent_2, caller_mid], system_messages=[new_system]
+        )
+
+        assert [m.text for m in result] == ["New system", "Caller leading", "Hello", "Caller mid"]
+        assert result[0].meta == {_AGENT_SYSTEM_PROMPT_META_KEY: True}
+        assert result[1].meta == {}
+        assert result[3].meta == {}
+
+    def test_is_agent_system_prompt_requires_system_role_and_truthy_marker(self):
+        assert not _is_agent_system_prompt(ChatMessage.from_user("Hi", meta={_AGENT_SYSTEM_PROMPT_META_KEY: True}))
+        assert not _is_agent_system_prompt(ChatMessage.from_system("Hi", meta={_AGENT_SYSTEM_PROMPT_META_KEY: False}))
+        assert _is_agent_system_prompt(ChatMessage.from_system("Hi", meta={_AGENT_SYSTEM_PROMPT_META_KEY: True}))

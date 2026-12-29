@@ -1981,6 +1981,123 @@ class TestPrompts:
         user_messages = [m for m in messages if m.is_from(ChatRole.USER)]
         assert user_messages[0].text == "Tell me about pipelines in the Haystack context."
 
+    def test_dynamic_system_prompt_replaces_previous_on_subsequent_runs(self, make_agent):
+        recorded: list[list[ChatMessage]] = []
+
+        @component
+        class RecordingChatGenerator:
+            @component.output_types(replies=list[ChatMessage])
+            def run(self, messages: list[ChatMessage], tools: Any = None, **kwargs: Any) -> dict[str, Any]:
+                recorded.append(list(messages))
+                return {"replies": [ChatMessage.from_assistant(f"Reply {len(recorded)}")]}
+
+        agent = Agent(chat_generator=RecordingChatGenerator(), system_prompt="Always answer in {{language}}.")
+
+        first = agent.run(messages=[ChatMessage.from_user("Say hello.")], language="English")
+        first_snapshot = list(first["messages"])
+        first_system_meta = dict(first["messages"][0].meta)
+
+        second = agent.run(messages=[*first["messages"], ChatMessage.from_user("Now say goodbye.")], language="German")
+        third = agent.run(messages=[*second["messages"], ChatMessage.from_user("Say thanks.")], language="French")
+
+        assert [m.text for m in recorded[0] if m.is_from(ChatRole.SYSTEM)] == ["Always answer in English."]
+        assert [m.text for m in recorded[1] if m.is_from(ChatRole.SYSTEM)] == ["Always answer in German."]
+        assert [m.text for m in recorded[2] if m.is_from(ChatRole.SYSTEM)] == ["Always answer in French."]
+        assert [m.text for m in third["messages"] if m.is_from(ChatRole.SYSTEM)] == ["Always answer in French."]
+        assert [m.text for m in third["messages"] if m.is_from(ChatRole.USER)] == [
+            "Say hello.",
+            "Now say goodbye.",
+            "Say thanks.",
+        ]
+        assert [m.text for m in third["messages"] if m.is_from(ChatRole.ASSISTANT)] == ["Reply 1", "Reply 2", "Reply 3"]
+        # The previous run's message list and its system message metadata are not mutated.
+        assert first["messages"] == first_snapshot
+        assert first["messages"][0].meta == first_system_meta
+
+    @pytest.mark.asyncio
+    async def test_dynamic_system_prompt_replaces_previous_on_subsequent_runs_async(self):
+        recorded: list[list[ChatMessage]] = []
+
+        @component
+        class AsyncRecordingChatGenerator:
+            @component.output_types(replies=list[ChatMessage])
+            def run(self, messages: list[ChatMessage], tools: Any = None, **kwargs: Any) -> dict[str, Any]:
+                recorded.append(list(messages))
+                return {"replies": [ChatMessage.from_assistant("Reply")]}
+
+            @component.output_types(replies=list[ChatMessage])
+            async def run_async(self, messages: list[ChatMessage], tools: Any = None, **kwargs: Any) -> dict[str, Any]:
+                recorded.append(list(messages))
+                return {"replies": [ChatMessage.from_assistant("Async reply")]}
+
+        agent = Agent(chat_generator=AsyncRecordingChatGenerator(), system_prompt="Always answer in {{language}}.")
+
+        first = await agent.run_async(messages=[ChatMessage.from_user("Hello.")], language="English")
+        second = await agent.run_async(
+            messages=[*first["messages"], ChatMessage.from_user("Goodbye.")], language="German"
+        )
+
+        assert [m.text for m in recorded[0] if m.is_from(ChatRole.SYSTEM)] == ["Always answer in English."]
+        assert [m.text for m in recorded[1] if m.is_from(ChatRole.SYSTEM)] == ["Always answer in German."]
+        assert [m.text for m in second["messages"] if m.is_from(ChatRole.SYSTEM)] == ["Always answer in German."]
+
+    def test_static_system_prompt_not_duplicated_on_subsequent_runs(self):
+        agent = Agent(chat_generator=MockChatGenerator("Reply"), system_prompt="You are helpful.")
+        first = agent.run(messages=[ChatMessage.from_user("First")])
+        second = agent.run(messages=[*first["messages"], ChatMessage.from_user("Second")])
+
+        assert [m.text for m in second["messages"] if m.is_from(ChatRole.SYSTEM)] == ["You are helpful."]
+
+    def test_system_prompt_replacement_preserves_caller_system_message(self):
+        agent = Agent(chat_generator=MockChatGenerator("Reply"), system_prompt="Always answer in {{language}}.")
+        caller_system = ChatMessage.from_system("Company policy.")
+
+        first = agent.run(messages=[caller_system, ChatMessage.from_user("First")], language="English")
+        second = agent.run(messages=[*first["messages"], ChatMessage.from_user("Second")], language="German")
+
+        assert [m.text for m in first["messages"] if m.is_from(ChatRole.SYSTEM)] == [
+            "Always answer in English.",
+            "Company policy.",
+        ]
+        assert [m.text for m in second["messages"] if m.is_from(ChatRole.SYSTEM)] == [
+            "Always answer in German.",
+            "Company policy.",
+        ]
+
+    def test_dynamic_system_prompt_replaces_previous_after_serialization_roundtrip(self):
+        agent = Agent(chat_generator=MockChatGenerator("Reply"), system_prompt="Always answer in {{language}}.")
+
+        first = agent.run(messages=[ChatMessage.from_user("First")], language="English")
+        restored_history = [ChatMessage.from_dict(m.to_dict()) for m in first["messages"]]
+        second = agent.run(messages=[*restored_history, ChatMessage.from_user("Second")], language="German")
+
+        assert [m.text for m in second["messages"] if m.is_from(ChatRole.SYSTEM)] == ["Always answer in German."]
+
+    def test_dynamic_system_prompt_preserves_custom_meta_across_runs(self):
+        agent = Agent(
+            chat_generator=MockChatGenerator("Reply"),
+            system_prompt=(
+                "{% message role='system' meta={'source': 'template'} %}Answer in {{language}}.{% endmessage %}"
+            ),
+        )
+
+        first = agent.run(messages=[ChatMessage.from_user("First")], language="English")
+        second = agent.run(messages=[*first["messages"], ChatMessage.from_user("Second")], language="German")
+
+        system_messages = [m for m in second["messages"] if m.is_from(ChatRole.SYSTEM)]
+        assert len(system_messages) == 1
+        assert system_messages[0].text == "Answer in German."
+        assert system_messages[0].meta["source"] == "template"
+
+    def test_agent_without_system_prompt_keeps_prior_agent_system_message(self):
+        first_agent = Agent(chat_generator=MockChatGenerator("Reply"), system_prompt="Always answer in English.")
+        second_agent = Agent(chat_generator=MockChatGenerator("Follow-up"))
+
+        first = first_agent.run(messages=[ChatMessage.from_user("First")])
+        second = second_agent.run(messages=[*first["messages"], ChatMessage.from_user("Second")])
+
+        assert [m.text for m in second["messages"] if m.is_from(ChatRole.SYSTEM)] == ["Always answer in English."]
+
 
 @pytest.mark.integration
 class TestAgentUserPromptInPipeline:
