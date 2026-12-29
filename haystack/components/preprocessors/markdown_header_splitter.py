@@ -89,7 +89,14 @@ class MarkdownHeaderSplitter:
         self.keep_headers = keep_headers
         self.header_split_levels = header_split_levels
         self._header_split_levels_set = set(header_split_levels)
-        self._header_pattern = re.compile(r"(?m)^ {0,3}(#{1,6})[ \t](.+)$")  # ATX-style .md-headers
+        # A header may also start a page, directly after the page break character that converters join
+        # pages with (for example "\f## B"), with no newline in between. The first alternative keeps the
+        # page breaks in the chunk that follows them, so page counting and byte-exact reconstruction
+        # are unchanged; the second covers a break that ends the previous page's last line.
+        page_break = re.escape(page_break_character)
+        self._header_pattern = re.compile(
+            rf"(?m)(?:^(?:{page_break})*|(?<={page_break})) {{0,3}}(#{{1,6}})[ \t](.+)$"
+        )  # ATX-style .md-headers
         # Optional closing sequence of an ATX header, e.g. the trailing "##" in "## Install ##". It is not part of
         # the header text. Only spaces/tabs may surround it, with an optional carriage return for Windows line endings.
         self._closing_sequence_pattern = re.compile(r"(?:^|[ \t])#+[ \t]*\r?$")
