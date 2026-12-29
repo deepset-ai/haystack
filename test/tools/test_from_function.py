@@ -786,9 +786,10 @@ def test_from_function_annotated_non_string_metadata() -> None:
         raw: Annotated[int, 42],
         trailing_desc: Annotated[int, Field(gt=0), "Positive count"],
         field_and_note: Annotated[int, Field(description="From Pydantic"), "Trailing note"],
+        note_and_field: Annotated[int, "Leading note", Field(description="From Pydantic")],
     ) -> int:
         """Process numbers."""
-        return count + positive + raw + trailing_desc + field_and_note
+        return count + positive + raw + trailing_desc + field_and_note + note_and_field
 
     created = create_tool_from_function(fn)
 
@@ -801,4 +802,28 @@ def test_from_function_annotated_non_string_metadata() -> None:
         "description": "Positive count",
     }
     assert created.parameters["properties"]["field_and_note"] == {"type": "integer", "description": "From Pydantic"}
-    assert created.invoke(count=1, positive=2, raw=3, trailing_desc=4, field_and_note=5) == 15
+    assert created.parameters["properties"]["note_and_field"] == {"type": "integer", "description": "From Pydantic"}
+    assert created.invoke(count=1, positive=2, raw=3, trailing_desc=4, field_and_note=5, note_and_field=6) == 21
+
+
+def test_from_function_annotated_string_overrides_type_schema_description() -> None:
+    from pydantic_core import core_schema
+
+    class DescribedInt(int):
+        @classmethod
+        def __get_pydantic_core_schema__(cls, source_type: Any, handler: Any) -> Any:
+            return core_schema.int_schema()
+
+        @classmethod
+        def __get_pydantic_json_schema__(cls, core_s: Any, handler: Any) -> Any:
+            schema = handler(core_s)
+            schema["description"] = "Generic type description"
+            return schema
+
+    def fn(value: Annotated[DescribedInt, "Parameter description"]) -> int:
+        """Use a described type."""
+        return int(value)
+
+    created = create_tool_from_function(fn)
+
+    assert created.parameters["properties"]["value"] == {"type": "integer", "description": "Parameter description"}
