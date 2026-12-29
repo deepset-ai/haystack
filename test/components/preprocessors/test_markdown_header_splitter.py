@@ -1267,6 +1267,23 @@ def test_page_number_of_split_starting_with_page_break():
     assert [doc.meta["page_number"] for doc in docs] == [doc.meta["page_number"] for doc in reference]
 
 
+def test_header_directly_after_page_break_is_recognized():
+    # Converters that join Markdown pages with the page break character produce this whenever a page
+    # starts with a heading; the heading used to be merged into the previous chunk.
+    text = "# A\ntext\n\f## B\nmore"
+    docs = MarkdownHeaderSplitter().run(documents=[Document(content=text)])["documents"]
+
+    assert [(doc.meta.get("header"), doc.meta["page_number"]) for doc in docs] == [("A", 1), ("B", 2)]
+    assert "".join(doc.content or "" for doc in docs) == text
+
+
+def test_header_after_page_break_without_newline_is_recognized():
+    text = "# A\ntext\f## B\nmore"
+    docs = MarkdownHeaderSplitter().run(documents=[Document(content=text)])["documents"]
+
+    assert [(doc.meta.get("header"), doc.meta["page_number"]) for doc in docs] == [("A", 1), ("B", 2)]
+
+
 def test_page_number_of_secondary_splits_under_a_chunk_starting_with_a_page_break():
     # The content before the first header opens with a page break, so that break is counted both by the
     # header chunk's own page and by the page-break scan the secondary splits are numbered against.
