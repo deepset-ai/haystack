@@ -784,13 +784,21 @@ def test_from_function_annotated_non_string_metadata() -> None:
         count: Annotated[int, Field(description="Number of items")],
         positive: Annotated[int, Field(gt=0)],
         raw: Annotated[int, 42],
+        trailing_desc: Annotated[int, Field(gt=0), "Positive count"],
+        field_and_note: Annotated[int, Field(description="From Pydantic"), "Trailing note"],
     ) -> int:
         """Process numbers."""
-        return count + positive + raw
+        return count + positive + raw + trailing_desc + field_and_note
 
     created = create_tool_from_function(fn)
 
     assert created.parameters["properties"]["count"] == {"type": "integer", "description": "Number of items"}
     assert created.parameters["properties"]["positive"] == {"type": "integer", "exclusiveMinimum": 0}
     assert created.parameters["properties"]["raw"] == {"type": "integer"}
-    assert created.invoke(count=1, positive=2, raw=3) == 6
+    assert created.parameters["properties"]["trailing_desc"] == {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "description": "Positive count",
+    }
+    assert created.parameters["properties"]["field_and_note"] == {"type": "integer", "description": "From Pydantic"}
+    assert created.invoke(count=1, positive=2, raw=3, trailing_desc=4, field_and_note=5) == 15
