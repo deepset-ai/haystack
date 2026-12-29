@@ -828,6 +828,32 @@ class TestAgentRun:
         with pytest.raises(ValueError, match=r"`state_schema`: 'user_id' \(tool 'recall'\)\."):
             agent.run([ChatMessage.from_user("Hi")], tools=[tool] if pass_tools_at == "run" else None)
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("is_async", [False, True], ids=["sync", "async"])
+    async def test_run_ignores_llm_value_for_param_taken_from_state(self, is_async):
+        tool = Tool(
+            name="recall",
+            description="Recall memories for a user.",
+            parameters={"type": "object", "properties": {"query": {"type": "string"}}},
+            function=lambda query, user_id: user_id,
+            inputs_from_state={"user_id": "user_id"},
+        )
+        tool_call = ToolCall("recall", {"query": "q", "user_id": "from_llm"})
+        agent = Agent(
+            chat_generator=MockChatGenerator([ChatMessage.from_assistant(tool_calls=[tool_call]), "Done"]),
+            tools=[tool],
+            state_schema={"user_id": {"type": str}},
+        )
+        messages = [ChatMessage.from_user("Hi")]
+
+        if is_async:
+            result = await agent.run_async(messages, user_id="from_state")
+        else:
+            result = agent.run(messages, user_id="from_state")
+
+        assert result["messages"][1].tool_call.arguments == {"query": "q"}
+        assert result["messages"][2].tool_call_result.result == "from_state"
+
     @pytest.mark.parametrize("state_inputs", [{}, {"top_k": None}, {"top_k": 0}], ids=["omitted", "none", "zero"])
     def test_run_in_pipeline_returns_state_input_only_when_provided(self, state_inputs):
         agent = Agent(chat_generator=MockChatGenerator("Done"), state_schema={"top_k": {"type": int | None}})

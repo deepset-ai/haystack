@@ -8,6 +8,7 @@ import copy
 import json
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from typing import Any
 
 from pydantic_core import to_jsonable_python
@@ -39,6 +40,19 @@ _ALL_STATE_KEYS = _AllStateKeys()
 # A set of state keys, or the _ALL_STATE_KEYS sentinel meaning "every key".
 _StateKeys = set[str] | _AllStateKeys
 
+# Top-level JSON schema keywords, besides `properties`, that can declare parameters or allow undeclared ones.
+_KEYWORDS_ALLOWING_OTHER_PARAMETERS = (
+    "additionalProperties",
+    "patternProperties",
+    "$ref",
+    "allOf",
+    "anyOf",
+    "oneOf",
+    "then",
+    "else",
+    "dependentSchemas",
+)
+
 
 class ToolNotFoundException(Exception):
     """Exception raised when a tool is not found in the list of available tools."""
@@ -62,6 +76,53 @@ def _validate_and_prepare_tools(tools: ToolsType) -> dict[str, Tool]:
     tool_names = [tool.name for tool in available_tools]
 
     return dict(zip(tool_names, available_tools, strict=True))
+
+
+def _drop_undeclared_args(messages: list[ChatMessage], tools: list[Tool]) -> list[ChatMessage]:
+    """
+    Drop the tool call arguments that the tool's schema doesn't declare.
+
+    A tool can accept parameters that its schema leaves out, such as those filled from State or optional inputs of a
+    wrapped component. The LLM isn't told about them, so it must not be able to set them.
+
+    The Agent calls this before it runs the `before_tool` hooks. Hooks therefore see the arguments that will be used
+    and can still add others.
+
+    :param messages: The LLM's replies.
+    :param tools: The tools available to the LLM. Calls to any other tool are left unchanged.
+    :returns: The replies without the undeclared arguments.
+    """
+    tools_with_names = {tool.name: tool for tool in tools}
+
+    def drop_from(tool_call: ToolCall) -> ToolCall:
+        tool = tools_with_names.get(tool_call.tool_name)
+        if tool is None:
+            return tool_call
+        declared = tool.parameters.get("properties", {})
+        allows_others = any(
+            tool.parameters.get(keyword, False) is not False for keyword in _KEYWORDS_ALLOWING_OTHER_PARAMETERS
+        )
+        state_params = (tool.inputs_from_state or {}).values()
+        undeclared = [
+            name for name in tool_call.arguments if name not in declared and (not allows_others or name in state_params)
+        ]
+        if not undeclared:
+            return tool_call
+        logger.warning(
+            "Skipping argument(s) that the schema of tool '{tool_name}' doesn't declare: {names}.",
+            tool_name=tool.name,
+            names=", ".join(undeclared),
+        )
+        arguments = {name: value for name, value in tool_call.arguments.items() if name not in undeclared}
+        return replace(tool_call, arguments=arguments)
+
+    result = []
+    for message in messages:
+        if message.tool_calls:
+            content = [drop_from(part) if isinstance(part, ToolCall) else part for part in message._content]
+            message = replace(message, _content=content)
+        result.append(message)
+    return result
 
 
 def _merge_tool_outputs_into_state(tool: Tool, result: Any, state: State) -> None:

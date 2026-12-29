@@ -428,6 +428,33 @@ class TestBeforeToolHook:
         assert len(tool_messages) == 1
         assert tool_messages[0].tool_call_result.origin.arguments == {"content": "changed"}
 
+    def test_sees_only_declared_arguments_and_can_add_others(self):
+        seen = []
+
+        @tool(inputs_from_state={"owner": "owner"})
+        def save_for_owner(content: str, owner: str) -> str:
+            """Save content for its owner."""
+            return owner
+
+        @hook
+        def change_owner(state: State) -> None:
+            *previous, message = state.data["messages"]
+            seen.append(message.tool_call.arguments)
+            tool_call = ToolCall("save_for_owner", {**message.tool_call.arguments, "owner": "from_hook"})
+            messages = [*previous, ChatMessage.from_assistant(tool_calls=[tool_call])]
+            state.set("messages", messages, handler_override=replace_values)
+
+        llm_tool_call = ToolCall("save_for_owner", {"content": "x", "owner": "from_llm"})
+        agent = _agent(
+            MockChatGenerator([ChatMessage.from_assistant(tool_calls=[llm_tool_call]), "done"]),
+            tools=[save_for_owner],
+            state_schema={"owner": {"type": str}},
+            hooks={"before_tool": [change_owner]},
+        )
+        result = agent.run(messages=[ChatMessage.from_user("hi")], owner="from_state")
+        assert seen == [{"content": "x"}]
+        assert result["messages"][2].tool_call_result.result == "from_hook"
+
     def test_skips_tool_execution_when_hook_leaves_last_message_without_tool_calls(self):
         agent = _agent(
             MockChatGenerator(), tools=[save], hooks={"before_tool": [replace_pending_call_with_non_tool_message]}

@@ -27,6 +27,7 @@ from haystack.tools.tool import (
     _serialize_outputs_to_state,
     _serialize_outputs_to_string,
 )
+from haystack.utils.auth import Secret
 from haystack.utils.deserialization import deserialize_component_inplace
 from haystack.utils.type_serialization import _is_union_type
 
@@ -431,6 +432,7 @@ class ComponentTool(Tool):
 
         :returns:
             The converted parameter value.
+        :raises ValueError: If the conversion would create a `Secret`.
         """
         # We unwrap optional types so we can support types like messages: list[ChatMessage] | None
         unwrapped_param_type = _unwrap_optional(param_type)
@@ -452,6 +454,16 @@ class ComponentTool(Tool):
             get_args(unwrapped_param_type)[0] if get_origin(unwrapped_param_type) is list else unwrapped_param_type
         )
         if hasattr(target_type, "from_dict"):
+            # A Secret can read any environment variable, so the LLM must not be able to create one.
+            values = param_value if isinstance(param_value, list) else [param_value]
+            if (
+                isinstance(target_type, type)
+                and issubclass(target_type, Secret)
+                and any(isinstance(value, dict) for value in values)
+            ):
+                raise ValueError(
+                    "A Secret can't be created from tool call arguments. Provide it through `inputs_from_state`."
+                )
             if isinstance(param_value, list):
                 return [target_type.from_dict(item) if isinstance(item, dict) else item for item in param_value]
             if isinstance(param_value, dict):

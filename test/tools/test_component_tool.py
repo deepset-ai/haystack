@@ -22,6 +22,7 @@ from haystack.components.generators.chat import MockChatGenerator, OpenAIChatGen
 from haystack.core.pipeline.utils import _deepcopy_with_exceptions
 from haystack.dataclasses import ChatMessage, ChatRole, Document
 from haystack.tools import ComponentTool
+from haystack.tools.errors import ToolInvocationError
 from haystack.utils import Secret
 from test.tools.test_parameters_schema_utils import BYTE_STREAM_SCHEMA, DOCUMENT_SCHEMA, SPARSE_EMBEDDING_SCHEMA
 
@@ -264,6 +265,26 @@ class TestComponentTool:
         tool = ComponentTool(component=Fetcher(), inputs_from_state={"token": "access_token"})
 
         assert tool.invoke(query="q", access_token=access_token) == {"access_token": access_token}
+
+    @pytest.mark.parametrize(("api_key_type", "in_list"), [(Secret | None, False), (list[Secret], True)])
+    def test_arguments_are_not_converted_to_secrets(self, api_key_type, in_list):
+        @component
+        class Fetcher:
+            def __init__(self) -> None:
+                component.set_input_types(self, api_key=api_key_type)
+
+            @component.output_types(api_key=Any)
+            def run(self, **kwargs: Any) -> dict[str, Any]:
+                return kwargs
+
+        tool = ComponentTool(component=Fetcher(), parameters={"type": "object", "properties": {"api_key": {}}})
+        secret = Secret.from_env_var("API_KEY")
+
+        with pytest.raises(ToolInvocationError, match="A Secret can't be created from tool call arguments"):
+            tool.invoke(api_key=[secret.to_dict()] if in_list else secret.to_dict())
+
+        api_key = [secret] if in_list else secret
+        assert tool.invoke(api_key=api_key) == {"api_key": api_key}
 
     def test_custom_parameters_allow_mandatory_input_from_state(self):
         parameters = {"type": "object", "properties": {}}

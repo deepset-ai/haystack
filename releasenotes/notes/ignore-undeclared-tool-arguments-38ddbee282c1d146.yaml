@@ -1,0 +1,36 @@
+---
+upgrade:
+  - |
+    The ``Agent`` now skips arguments that the LLM passes to a tool but the tool's schema (``parameters``) doesn't
+    declare, and logs a warning with their names. Before, they were passed to the tool. If the tool's function didn't
+    accept such an argument, the call failed and the LLM received the error. Now the tool runs without the argument.
+
+    This affects you if a tool relies on arguments that its schema leaves out, for example because the function
+    collects them in ``**kwargs``. Declare these arguments under ``properties``, or set
+    ``"additionalProperties": True`` in the schema to let the LLM pass additional arguments:
+
+    .. code:: python
+
+        def search(query: str, **filters: str) -> str: ...
+
+        search_tool = Tool(
+            name="search",
+            description="Searches documents. Pass metadata fields as additional arguments to filter by them.",
+            parameters={
+                "type": "object",
+                "properties": {"query": {"type": "string"}},
+                "required": ["query"],
+                "additionalProperties": True,
+            },
+            function=search,
+        )
+security:
+  - |
+    The LLM can no longer set tool parameters that the tool's schema hides from it. Before, the ``Agent`` passed on
+    every argument of a tool call. The LLM could replace a value that a tool takes from the Agent's state through
+    ``inputs_from_state``. With an ``AgentTool``, it could also set hidden inputs of the wrapped ``Agent``, such as
+    keys of its ``state_schema``, ``tools`` and ``hook_context``.
+  - |
+    ``ComponentTool`` and ``AgentTool`` no longer turn a dictionary that the LLM passes as an argument into a
+    ``Secret``. Before, the LLM could choose the environment variable that the secret reads. Such a call now fails
+    with a ``ToolInvocationError``. Provide secrets through ``inputs_from_state`` instead.

@@ -123,7 +123,8 @@ class AgentTool(ComponentTool):
             A JSON schema defining the parameters expected by the Tool.
             Will fall back to a schema with the task to delegate as a single user message, plus one string parameter
             for every other mandatory input of the Agent, if not provided. Inputs mapped through `inputs_from_state`,
-            including `messages`, are left out of this schema.
+            including `messages`, are left out of this schema. The calling LLM can only set the inputs that the schema
+            declares.
         :param outputs_to_string:
             Optional dictionary defining how tool outputs should be converted into string(s) or results.
             If not provided, the tool result is the text of the Agent's final reply, or the serialized message if
