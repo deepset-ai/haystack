@@ -310,6 +310,15 @@ class TestHierarchicalDocumentSplitter:
             first_word = doc.content.strip("\f\n ").split()[0]
             assert doc.meta["page_number"] == int(first_word[1])
 
+    def test_page_number_with_leading_page_break_is_not_counted_twice(self):
+        # page_number already counts the break the content opens with, at the root and below it.
+        doc = Document(content="\falpha beta gamma delta epsilon zeta eta theta", meta={"page_number": 2})
+        splitter = HierarchicalDocumentSplitter(block_sizes=[3, 2], split_by="word", split_overlap=0)
+        documents = splitter.run([doc])["documents"]
+
+        assert any(d.meta["__level"] == 2 for d in documents)
+        assert [d.meta["page_number"] for d in documents] == [2] * len(documents)
+
     def test_init_with_token_split(self):
         splitter = HierarchicalDocumentSplitter(
             block_sizes={100, 20}, split_by="token", tokenizer_encoding="cl100k_base"

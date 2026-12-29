@@ -1,0 +1,8 @@
+---
+fixes:
+  - |
+    Fixed ``DocumentSplitter``, ``RecursiveDocumentSplitter`` and
+    ``EmbeddingBasedDocumentSplitter`` restarting ``page_number`` at 1 when splitting a document
+    that already carries a ``page_number`` in its metadata, for example a page produced by an
+    earlier splitter. Chunk page numbers now start from the input document's page, so splitting
+    by page first and then splitting each page further keeps the page each chunk came from.
