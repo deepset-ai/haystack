@@ -29,9 +29,9 @@ class DocumentNDCGEvaluator:
         retrieved_documents=[[Document(content="France"), Document(content="Germany"), Document(content="Paris")]],
     )
     print(result["individual_scores"])
-    # [0.8869]
+    # [0.9502]
     print(result["score"])
-    # 0.8869
+    # 0.9502
     ```
     """
 
