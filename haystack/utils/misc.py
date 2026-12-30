@@ -39,6 +39,8 @@ def _make_metadata_value_hashable(value: Any) -> Any:
         return ("list", tuple(_make_metadata_value_hashable(item) for item in value))
     if isinstance(value, tuple):
         return ("tuple", tuple(_make_metadata_value_hashable(item) for item in value))
+    if isinstance(value, set):
+        return ("set", frozenset(_make_metadata_value_hashable(item) for item in value))
     if isinstance(value, dict):
         return (
             "dict",
