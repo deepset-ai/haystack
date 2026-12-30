@@ -1,0 +1,8 @@
+---
+fixes:
+  - |
+    ``Pipeline.run()`` and ``run_async()`` no longer deepcopy callable inputs.
+    Previously, a bound-method ``streaming_callback`` (or another callable object) was rebound to a
+    copy of its instance during input copying, so streamed chunks silently never reached the
+    caller's callback. Callables are now passed through unchanged, like ``Component``, ``Tool``,
+    and ``Toolset`` instances already were.

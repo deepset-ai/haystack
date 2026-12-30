@@ -25,7 +25,7 @@ def _deepcopy_with_exceptions(obj: Any) -> Any:
 
     This function recursively handles common container types (lists, tuples, sets, and dicts) to ensure deep copies
     of nested structures. For specific object types that are known to be problematic for deepcopying-such as
-    instances of `Component`, `Tool`, or `Toolset` - the original object is returned as-is.
+    instances of `Component`, `Tool`, or `Toolset`, and callables - the original object is returned as-is.
     If `deepcopy` fails for any other reason, the original object is returned and a log message is recorded.
 
     :param obj: The object to be deep-copied.
@@ -54,8 +54,10 @@ def _deepcopy_with_exceptions(obj: Any) -> Any:
         return {k: _deepcopy_with_exceptions(v) for k, v in obj.items()}
 
     # Components and Tools often contain objects that we do not want to deepcopy or are not deepcopyable
-    # (e.g. models, clients, etc.). In this case we return the object as-is.
-    if isinstance(obj, (Component, Tool, Toolset)):
+    # (e.g. models, clients, etc.). Callables are likewise returned as-is: they are user code whose
+    # side effects must land on the caller's object, e.g. a streaming callback appending to a sink,
+    # and deepcopying detaches them (bound methods rebind to a copy of their instance).
+    if isinstance(obj, (Component, Tool, Toolset)) or callable(obj):
         return obj
 
     try:
