@@ -7,6 +7,7 @@ from collections.abc import Callable
 from typing import Any, overload
 
 from pydantic import Field, create_model
+from pydantic.fields import FieldInfo
 
 from haystack.core.type_utils import _resolve_parameter_types
 
@@ -182,8 +183,11 @@ def create_tool_from_function(
         else:
             fields[param_name] = (annotation, default)
 
-        if hasattr(annotation, "__metadata__"):
-            descriptions[param_name] = annotation.__metadata__[0]
+        metadata = getattr(annotation, "__metadata__", ())
+        description = next((m for m in metadata if isinstance(m, str)), None)
+        has_field_description = any(isinstance(m, FieldInfo) and m.description is not None for m in metadata)
+        if description is not None and not has_field_description:
+            descriptions[param_name] = description
 
     # create Pydantic model and generate JSON schema
     try:
