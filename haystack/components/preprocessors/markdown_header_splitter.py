@@ -21,6 +21,7 @@ class MarkdownHeaderSplitter:
 
     Headers may be indented by up to three spaces, following CommonMark; lines indented further are content.
     Header prefixes may be followed by spaces or tabs before the header text.
+    Empty ATX headers such as ``#`` or ``# `` are recognized and produce empty header metadata.
     Heading-like lines inside fenced code blocks and HTML comment blocks stay in the surrounding content.
 
     This component processes text documents by:
@@ -89,7 +90,9 @@ class MarkdownHeaderSplitter:
         self.keep_headers = keep_headers
         self.header_split_levels = header_split_levels
         self._header_split_levels_set = set(header_split_levels)
-        self._header_pattern = re.compile(r"(?m)^ {0,3}(#{1,6})[ \t](.+)$")  # ATX-style .md-headers
+        # ATX headers: 1-6 hashes, then either the end of the line or spaces/tabs plus optional header text.
+        # CommonMark allows empty headings such as "#" and "# ". A trailing "\r" is kept so CRLF offsets stay exact.
+        self._header_pattern = re.compile(r"(?m)^ {0,3}(#{1,6})(?:[ \t]+(.*)|\r?)$")
         # Optional closing sequence of an ATX header, e.g. the trailing "##" in "## Install ##". It is not part of
         # the header text. Only spaces/tabs may surround it, with an optional carriage return for Windows line endings.
         self._closing_sequence_pattern = re.compile(r"(?:^|[ \t])#+[ \t]*\r?$")
@@ -206,7 +209,7 @@ class MarkdownHeaderSplitter:
             # extract header info
             header_prefix = match.group(1)
             # keep surrounding whitespace and the optional closing "#"s out of the metadata
-            header_text = self._closing_sequence_pattern.sub("", match.group(2)).strip()
+            header_text = self._closing_sequence_pattern.sub("", match.group(2) or "").strip()
             level = len(header_prefix)
 
             # get content

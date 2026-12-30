@@ -93,6 +93,33 @@ def test_non_atx_header_prefix_is_not_split(text):
     assert split_docs[0].meta == {"source_id": document.id, "page_number": 1, "split_id": 0}
 
 
+@pytest.mark.parametrize("ending", ["\n", "\r\n", "\r"])
+@pytest.mark.parametrize("header_line", ["#", "# ", "#\t", "##", "## ", "#   "])
+def test_empty_atx_headers_split_sections(ending, header_line):
+    # CommonMark allows an ATX header with no text, including a prefix followed only by spaces or tabs.
+    text = f"Intro{ending}{header_line}{ending}Section body."
+    docs = MarkdownHeaderSplitter().run(documents=[Document(content=text)])["documents"]
+
+    assert [doc.content for doc in docs] == [f"Intro{ending}", f"{header_line}{ending}Section body."]
+    assert [(doc.meta["header"], doc.meta["parent_headers"]) for doc in docs] == [("", []), ("", [])]
+    assert "".join(doc.content or "" for doc in docs) == text
+
+
+@pytest.mark.parametrize("keep_headers", [True, False])
+def test_empty_atx_header_keeps_metadata_with_secondary_splitting(keep_headers):
+    text = "# \nParent body.\n##\nChild one two three four"
+    splitter = MarkdownHeaderSplitter(keep_headers=keep_headers, secondary_split="word", split_length=3)
+    docs = splitter.run(documents=[Document(content=text)])["documents"]
+
+    if keep_headers:
+        assert [doc.content for doc in docs] == ["# \nParent body.\n", "##\nChild one two ", "three four"]
+        assert "".join(doc.content or "" for doc in docs) == text
+    else:
+        assert [doc.content for doc in docs] == ["\nParent body.\n", "\nChild one two ", "three four"]
+        assert "".join(doc.content or "" for doc in docs) == "\nParent body.\n\nChild one two three four"
+    assert [(doc.meta["header"], doc.meta["parent_headers"]) for doc in docs] == [("", []), ("", [""]), ("", [""])]
+
+
 @pytest.mark.parametrize("keep_headers", [True, False])
 def test_tab_separated_headers_preserve_metadata_with_secondary_splitting(keep_headers):
     text = "##\tParent\n###\tChild\none two three four five six"

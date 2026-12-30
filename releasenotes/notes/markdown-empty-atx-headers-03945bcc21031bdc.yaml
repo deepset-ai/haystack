@@ -1,0 +1,4 @@
+fixes:
+  - |
+    Fix ``MarkdownHeaderSplitter`` ignoring empty ATX headers such as ``#`` and ``# ``.
+    These headers now split sections and produce empty ``header`` metadata, matching CommonMark.
