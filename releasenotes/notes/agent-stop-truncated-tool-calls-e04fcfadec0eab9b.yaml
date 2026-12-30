@@ -1,0 +1,7 @@
+---
+fixes:
+  - |
+    ``Agent`` now stops with ``exit_reason="length"`` or ``"content_filter"`` when a model reply ends for either
+    reason, even if that reply contains tool calls. Previously the Agent executed those potentially truncated tool
+    calls instead of treating the generation as incomplete. Recovery still requires an ``on_exit`` hook that sets
+    ``continue_run``.

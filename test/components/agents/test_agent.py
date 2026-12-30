@@ -731,6 +731,22 @@ class TestGetModelExitReason:
     def test_empty_message_batch_is_not_an_exit(self):
         assert _get_model_exit_reason([]) is None
 
+    @pytest.mark.parametrize("finish_reason", ["length", "content_filter"])
+    def test_incomplete_finish_reason_takes_precedence_over_tool_calls(self, finish_reason):
+        message = ChatMessage.from_assistant(
+            tool_calls=[ToolCall(tool_name="weather_tool", arguments={"location": "Berlin"})],
+            meta={"finish_reason": finish_reason},
+        )
+        assert _get_model_exit_reason([message]) == finish_reason
+
+    @pytest.mark.parametrize("finish_reason", ["tool_calls", "stop", None])
+    def test_complete_tool_call_replies_are_not_an_exit(self, finish_reason):
+        message = ChatMessage.from_assistant(
+            tool_calls=[ToolCall(tool_name="weather_tool", arguments={"location": "Berlin"})],
+            meta={"finish_reason": finish_reason},
+        )
+        assert _get_model_exit_reason([message]) is None
+
 
 class TestAgentRun:
     def test_agent_with_no_tools(self):
@@ -1317,6 +1333,38 @@ class TestAgentExitConditions:
         assert result["last_message"].text == text
 
     @pytest.mark.parametrize("finish_reason", ["length", "content_filter"])
+    def test_incomplete_model_reply_with_tool_calls_does_not_execute_tools(self, weather_tool, finish_reason):
+        truncated_reply = ChatMessage.from_assistant(
+            tool_calls=[ToolCall(tool_name="weather_tool", arguments={"location": "Berlin"})],
+            meta={"finish_reason": finish_reason},
+        )
+        replies: list[str | ChatMessage] = [truncated_reply, "Recovered answer that must not be generated."]
+        agent = Agent(chat_generator=MockChatGenerator(replies), tools=[weather_tool])
+
+        result = agent.run([ChatMessage.from_user("What's the weather?")])
+
+        assert result["step_count"] == 1
+        assert result["exit_reason"] == finish_reason
+        assert result["tool_call_counts"]["weather_tool"] == 0
+        assert result["last_message"].tool_call == truncated_reply.tool_call
+
+    @pytest.mark.parametrize("finish_reason", ["tool_calls", "stop", None])
+    def test_complete_tool_call_reply_still_executes_tools(self, weather_tool, finish_reason):
+        tool_call_reply = ChatMessage.from_assistant(
+            tool_calls=[ToolCall(tool_name="weather_tool", arguments={"location": "Berlin"})],
+            meta={"finish_reason": finish_reason},
+        )
+        replies: list[str | ChatMessage] = [tool_call_reply, "The weather is sunny."]
+        agent = Agent(chat_generator=MockChatGenerator(replies), tools=[weather_tool])
+
+        result = agent.run([ChatMessage.from_user("What's the weather?")])
+
+        assert result["step_count"] == 2
+        assert result["exit_reason"] == "text"
+        assert result["tool_call_counts"]["weather_tool"] == 1
+        assert result["last_message"].text == "The weather is sunny."
+
+    @pytest.mark.parametrize("finish_reason", ["length", "content_filter"])
     def test_incomplete_model_reply_without_tools_preserves_reason(self, finish_reason):
         reply = ChatMessage.from_assistant("Partial answer.", meta={"finish_reason": finish_reason})
         agent = Agent(chat_generator=MockChatGenerator(reply))
@@ -1366,6 +1414,42 @@ class TestAgentExitConditions:
         assert result["step_count"] == 1
         assert result["exit_reason"] == finish_reason
         assert result["last_message"].text == text
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("finish_reason", ["length", "content_filter"])
+    async def test_incomplete_model_reply_with_tool_calls_does_not_execute_tools_async(
+        self, weather_tool, finish_reason
+    ):
+        truncated_reply = ChatMessage.from_assistant(
+            tool_calls=[ToolCall(tool_name="weather_tool", arguments={"location": "Berlin"})],
+            meta={"finish_reason": finish_reason},
+        )
+        replies: list[str | ChatMessage] = [truncated_reply, "Recovered answer that must not be generated."]
+        agent = Agent(chat_generator=MockChatGenerator(replies), tools=[weather_tool])
+
+        result = await agent.run_async([ChatMessage.from_user("What's the weather?")])
+
+        assert result["step_count"] == 1
+        assert result["exit_reason"] == finish_reason
+        assert result["tool_call_counts"]["weather_tool"] == 0
+        assert result["last_message"].tool_call == truncated_reply.tool_call
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("finish_reason", ["tool_calls", "stop", None])
+    async def test_complete_tool_call_reply_still_executes_tools_async(self, weather_tool, finish_reason):
+        tool_call_reply = ChatMessage.from_assistant(
+            tool_calls=[ToolCall(tool_name="weather_tool", arguments={"location": "Berlin"})],
+            meta={"finish_reason": finish_reason},
+        )
+        replies: list[str | ChatMessage] = [tool_call_reply, "The weather is sunny."]
+        agent = Agent(chat_generator=MockChatGenerator(replies), tools=[weather_tool])
+
+        result = await agent.run_async([ChatMessage.from_user("What's the weather?")])
+
+        assert result["step_count"] == 2
+        assert result["exit_reason"] == "text"
+        assert result["tool_call_counts"]["weather_tool"] == 1
+        assert result["last_message"].text == "The weather is sunny."
 
     @pytest.mark.asyncio
     async def test_exits_on_empty_assistant_message_truncated_by_output_limit_async(self, monkeypatch, weather_tool):
