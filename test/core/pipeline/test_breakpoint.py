@@ -7,6 +7,7 @@ import logging
 from dataclasses import replace
 from datetime import datetime
 from typing import Any
+from unittest import mock
 
 import pydantic
 import pytest
@@ -321,6 +322,26 @@ class TestResumeListInputWithAConnection:
 
 
 class TestResumeFromPipelineSnapshot:
+    def test_snapshots_with_same_timestamp_resume_independently(self, tmp_path, monkeypatch):
+        monkeypatch.setenv(HAYSTACK_PIPELINE_SNAPSHOT_SAVE_ENABLED, "true")
+        pipeline = _three_component_pipeline()
+        break_point = Breakpoint(component_name="comp2", snapshot_file_path=str(tmp_path))
+        paths = {}
+
+        with mock.patch("haystack.core.pipeline.breakpoint.datetime") as clock:
+            clock.now.return_value = datetime(2026, 1, 1)
+            for value in ("first", "second"):
+                with pytest.raises(BreakpointException) as exc_info:
+                    pipeline.run(data={"comp1": {"input_value": value}}, break_point=break_point)
+                path = exc_info.value.pipeline_snapshot_file_path
+                assert path is not None
+                paths[value] = path
+
+        assert paths["first"] != paths["second"]
+        for value, path in paths.items():
+            result = pipeline.run(data={}, pipeline_snapshot=load_pipeline_snapshot(path))
+            assert result == {"comp3": {"result": f"{value}_processed_processed_processed"}}
+
     def test_failed_resume_does_not_modify_snapshot_or_prevent_retry(self, monkeypatch):
         pipeline = _three_component_pipeline(max_runs_per_component=1)
 

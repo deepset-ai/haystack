@@ -6,6 +6,7 @@ import json
 import os
 from collections.abc import Callable
 from datetime import datetime
+from itertools import count
 from pathlib import Path
 from typing import Any
 
@@ -154,6 +155,7 @@ def _save_pipeline_snapshot(
         - The component name is taken from the break point's `component_name`.
         - The visit count is taken from the pipeline state's `component_visits` for the component name.
         - The timestamp is taken from the pipeline snapshot's `timestamp` or the current time if not available.
+        - If the filename already exists, a numeric suffix is added before `.json`.
     - The file path is taken from the break point's `snapshot_file_path`.
     - If the `snapshot_file_path` is None, the function will return without saving.
 
@@ -203,13 +205,21 @@ def _save_pipeline_snapshot(
     component_name = break_point.component_name
     visit_nr = pipeline_snapshot.pipeline_state.component_visits.get(component_name, 0)
     timestamp = dt.strftime("%Y_%m_%d_%H_%M_%S")
-    file_name = f"{component_name}_{visit_nr}_{timestamp}.json"
-    full_path = snapshot_dir / file_name
+    stem = f"{component_name}_{visit_nr}_{timestamp}"
+    full_path = snapshot_dir / f"{stem}.json"
 
     try:
         snapshot_dir.mkdir(parents=True, exist_ok=True)
-        with open(full_path, "w") as f_out:
-            json.dump(pipeline_snapshot.to_dict(), f_out, indent=2)
+        for index in count(1):
+            try:
+                f_out = full_path.open("x")
+            except FileExistsError:
+                full_path = snapshot_dir / f"{stem}_{index}.json"
+                continue
+
+            with f_out:
+                json.dump(pipeline_snapshot.to_dict(), f_out, indent=2)
+            break
         logger.info(
             "Pipeline snapshot saved to '{full_path}'. You can use this file to debug or resume the pipeline.",
             full_path=full_path,

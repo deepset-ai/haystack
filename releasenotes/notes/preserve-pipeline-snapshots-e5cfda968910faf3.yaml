@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    Pipeline snapshots saved to disk in the same second could overwrite each
+    other, causing a run to resume with another run's data. Haystack now adds
+    a numeric suffix when the snapshot filename is already in use.
