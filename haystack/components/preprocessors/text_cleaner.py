@@ -4,9 +4,35 @@
 
 import re
 import string
+import sys
+import unicodedata
+from functools import cache
 from typing import Any
 
 from haystack import component, default_to_dict
+
+
+@cache
+def _punctuation_characters() -> str:
+    """
+    Return every Unicode punctuation character, plus the ASCII symbols in `string.punctuation`.
+
+    The result is cached because scanning all of Unicode takes a moment.
+    """
+    unicode_punctuation = "".join(
+        char for char in map(chr, range(sys.maxunicode + 1)) if unicodedata.category(char).startswith("P")
+    )
+    return string.punctuation + unicode_punctuation
+
+
+@cache
+def _digit_characters() -> str:
+    """
+    Return every Unicode decimal digit, such as `0-9`, Devanagari `०-९` and Arabic-Indic `٠-٩`.
+
+    The result is cached because scanning all of Unicode takes a moment.
+    """
+    return "".join(char for char in map(chr, range(sys.maxunicode + 1)) if char.isdecimal())
 
 
 @component
@@ -44,8 +70,9 @@ class TextCleaner:
             The patterns are applied one after another, in list order, and match case-insensitively.
             To match a part of a pattern case-sensitively, use an inline flag group such as `(?-i:[A-Z]+)`.
         :param convert_to_lowercase: If `True`, converts all characters to lowercase.
-        :param remove_punctuation: If `True`, removes punctuation from the text.
-        :param remove_numbers: If `True`, removes numerical digits from the text.
+        :param remove_punctuation: If `True`, removes punctuation in any script from the text: all Unicode punctuation,
+            such as curly quotes, dashes and the Hindi danda `।`, and the ASCII symbols in `string.punctuation`.
+        :param remove_numbers: If `True`, removes decimal digits in any script from the text, such as `0-9` and `०-९`.
         """
         self._remove_regexps = remove_regexps
         self._convert_to_lowercase = convert_to_lowercase
@@ -55,9 +82,9 @@ class TextCleaner:
         self._regexes = [re.compile(regexp, flags=re.IGNORECASE) for regexp in remove_regexps or []]
         to_remove = ""
         if remove_punctuation:
-            to_remove = string.punctuation
+            to_remove = _punctuation_characters()
         if remove_numbers:
-            to_remove += string.digits
+            to_remove += _digit_characters()
 
         self._translator = str.maketrans("", "", to_remove) if to_remove else None
 
