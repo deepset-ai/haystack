@@ -1,0 +1,8 @@
+---
+fixes:
+  - |
+    ``FileTypeRouter`` now routes directory paths to the ``failed`` output regardless of whether
+    metadata is provided, and raises ``IsADirectoryError`` when ``raise_on_failure=True``.
+    Previously, a directory with a file-like extension such as ``archive.txt`` was classified by
+    its extension when no metadata was given, but failed with a permission error when metadata
+    was supplied.

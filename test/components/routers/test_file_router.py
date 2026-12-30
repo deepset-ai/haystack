@@ -541,3 +541,24 @@ class TestFileTypeRouter:
         assert "failed" in result
         assert PosixPath("non_existent_file.txt") in result["failed"]
         assert "text/plain" not in result
+
+    @pytest.mark.parametrize("meta", [None, {"id": 1}], ids=["without_meta", "with_meta"])
+    def test_directory_paths_are_routed_to_failed_consistently(self, tmp_path, meta):
+        directory = tmp_path / "archive.txt"
+        directory.mkdir()
+
+        router = FileTypeRouter(mime_types=["text/plain"], raise_on_failure=False)
+        result = router.run(sources=[directory], meta=meta)
+
+        assert result["failed"] == [directory]
+        assert "text/plain" not in result
+        assert "unclassified" not in result
+
+    @pytest.mark.parametrize("meta", [None, {"id": 1}], ids=["without_meta", "with_meta"])
+    def test_directory_paths_raise_when_raise_on_failure(self, tmp_path, meta):
+        directory = tmp_path / "archive.txt"
+        directory.mkdir()
+
+        router = FileTypeRouter(mime_types=["text/plain"], raise_on_failure=True)
+        with pytest.raises(IsADirectoryError):
+            router.run(sources=[directory], meta=meta)

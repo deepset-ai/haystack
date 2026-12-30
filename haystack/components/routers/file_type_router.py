@@ -183,6 +183,13 @@ class FileTypeRouter:
                     mime_types["failed"].append(source)
                     continue
 
+                if source.is_dir():
+                    if self._raise_on_failure:
+                        raise IsADirectoryError(f"Expected a file but got a directory: {source}")
+                    logger.warning("Expected a file but got a directory: {source}. Skipping it.", source=source)
+                    mime_types["failed"].append(source)
+                    continue
+
                 mime_type = _guess_mime_type(source)
 
             elif isinstance(source, ByteStream):
