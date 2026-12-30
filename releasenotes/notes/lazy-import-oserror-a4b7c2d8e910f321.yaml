@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    Handle ``OSError`` in ``LazyImport`` so broken optional native dependencies
+    (such as a PyTorch install failing to load a shared library) are deferred
+    instead of crashing ``import haystack``.
