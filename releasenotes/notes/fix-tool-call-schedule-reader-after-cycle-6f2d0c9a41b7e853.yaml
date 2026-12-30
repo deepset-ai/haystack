@@ -1,0 +1,8 @@
+---
+fixes:
+  - |
+    Fixed the order in which ``Agent`` and ``ToolInvoker`` run the tool calls of one LLM response when some of them
+    form a dependency cycle on the ``State``. Previously, a tool that only reads a state key, for example one using
+    ``inputs_from_state``, could run first when the LLM listed it ahead of two or more calls to a tool that both
+    reads and writes the same key. It then saw the value from before those calls instead of the final one. Now the
+    cycle is broken among its own calls, in the order the LLM requested them, and the reader runs after the cycle.

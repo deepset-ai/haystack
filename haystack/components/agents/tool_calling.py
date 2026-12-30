@@ -465,6 +465,37 @@ def _state_io_for_call(tool: Tool, llm_args: dict[str, Any]) -> tuple[_StateKeys
     return reads, writes
 
 
+def _first_call_of_dependency_cycle(deps: list[set[int]], scheduled: list[bool]) -> int:
+    """
+    Pick the call to run next when every unscheduled call is waiting on another one.
+
+    Not every waiting call is part of a cycle: a call may only depend on one. For example, a reader of a key that two
+    other calls both read and write waits for them but isn't one of them. Running it first would hand it a value
+    that the cycle is about to change. So only a call whose unscheduled dependencies all depend back on it, directly or
+    through other calls, can be picked; of those, the lowest index wins.
+
+    :param deps: For each call, the indices of the calls that must run before it.
+    :param scheduled: For each call, whether it has already been scheduled.
+    :returns: The index of the call to run next.
+    """
+    pending = [k for k in range(len(deps)) if not scheduled[k]]
+
+    def unscheduled_dependencies_of(start: int) -> set[int]:
+        # Every unscheduled call that `start` waits on, directly or through other calls.
+        reached: set[int] = set()
+        to_visit = [start]
+        while to_visit:
+            for dep in deps[to_visit.pop()]:
+                if not scheduled[dep] and dep not in reached:
+                    reached.add(dep)
+                    to_visit.append(dep)
+        return reached
+
+    waits_on = {k: unscheduled_dependencies_of(k) for k in pending}
+    # The graph of pending calls has at least one cycle that waits on nothing outside it, so this always finds a call.
+    return next(k for k in pending if all(k in waits_on[dep] for dep in waits_on[k] if dep != k))
+
+
 def _schedule_tool_calls(tool_calls: list[ToolCall], tools: list[Tool]) -> list[list[int]]:
     """
     Group tool calls into ordered execution batches based on their State read/write sets.
@@ -475,8 +506,10 @@ def _schedule_tool_calls(tool_calls: list[ToolCall], tools: list[Tool]) -> list[
 
     This is a layered topological sort: each round, every call whose dependencies have all been scheduled forms the
     next parallel batch. Dependency cycles — e.g. a tool that both reads and writes the same key, requested more than
-    once — cannot be ordered by the read-after-write rule alone, so they are broken deterministically by call order
-    (the lowest-index remaining call runs next, on its own).
+    once — cannot be ordered by the read-after-write rule alone, so they are broken deterministically by call order:
+    the lowest-index call of a cycle that doesn't wait on any call outside it runs next, on its own. A call that only
+    depends on the cycle, such as a reader of the key the cycle writes, is not part of it and keeps waiting until the
+    whole cycle has run.
 
     Write-write overlaps alone create no dependency. Outputs are merged into State after each batch, in the
     LLM's requested order within that batch, so subsequent batches see the updated values. This keeps merging
@@ -511,8 +544,8 @@ def _schedule_tool_calls(tool_calls: list[ToolCall], tools: list[Tool]) -> list[
         # if one read a key another writes, it would still be waiting — so the whole `ready` list runs in parallel.
         ready = [k for k in range(n) if not scheduled[k] and deps[k] <= done]
         if not ready:
-            # A dependency cycle remains: break it deterministically by running the lowest-index call next.
-            ready = [next(k for k in range(n) if not scheduled[k])]
+            # A dependency cycle remains: break it deterministically by running one call of it next.
+            ready = [_first_call_of_dependency_cycle(deps, scheduled)]
         for k in ready:
             scheduled[k] = True
         done.update(ready)
