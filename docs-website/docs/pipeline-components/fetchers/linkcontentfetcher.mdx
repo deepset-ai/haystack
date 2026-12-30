@@ -31,6 +31,10 @@ For example, if you pass ten URLs to `LinkContentFetcher` and it manages to fetc
 
 It may happen that some sites block `LinkContentFetcher` from getting their content. In that case, it logs the error and returns the `ByteStream` objects that it successfully fetched.
 
+When HTTPX creates all the client's transports, `run_async` caps concurrent URL fetches per call at the finite, positive connection limit set when the client opens (100 by default). Excess URLs wait outside the connection pool, so that wait does not count toward the HTTPX pool timeout. A fetch holds its slot through retries. The cap is not shared across overlapping calls. A custom transport supplied directly or via a mount disables the cap for the entire call, including URLs using the default transport. An unbounded or non-positive connection limit also disables the cap.
+
+To lower the limit in code, import `httpx` and use `LinkContentFetcher(client_kwargs={"limits": httpx.Limits(max_connections=10)})`. Pipeline serialization, including `Pipeline.dumps()`, does not support an `httpx.Limits` object.
+
 Often, to use this component in a pipeline, you must convert the returned list of `ByteStream` objects into a list of `Document` objects. To do so, you can use the `HTMLToDocument` component.
 
 You can use `LinkContentFetcher` at the beginning of an indexing pipeline to index the contents of URLs into a Document Store. You can also use it directly in a query pipeline, such as a retrieval-augmented generative (RAG) pipeline, to use the contents of a URL as the data source.

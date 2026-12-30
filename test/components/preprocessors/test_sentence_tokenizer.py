@@ -18,6 +18,22 @@ from haystack.components.preprocessors.sentence_tokenizer import (
 )
 
 
+@pytest.mark.parametrize("repetitions", [0, 1, 2000])
+def test_apply_split_rules_repeated_quoted_sentences(repetitions):
+    unit = '"One. Two." Next. '
+    spans = [
+        (offset + start, offset + end)
+        for offset in range(0, len(unit) * repetitions, len(unit))
+        for start, end in [(0, 5), (6, 11), (12, 17)]
+    ]
+    expected = [
+        (offset + start, offset + end)
+        for offset in range(0, len(unit) * repetitions, len(unit))
+        for start, end in [(0, 11), (12, 17)]
+    ]
+    assert SentenceSplitter._apply_split_rules(unit * repetitions, spans) == expected
+
+
 def test_apply_split_rules_no_join() -> None:
     text = "This is a test. This is another test. And a third test."
     spans = [(0, 15), (16, 36), (37, 54)]

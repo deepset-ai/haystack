@@ -1,0 +1,6 @@
+---
+enhancements:
+  - |
+    Speed up page-number tracking in DocumentSplitter custom-function mode
+    by counting page breaks incrementally for chunks found in source order.
+    Chunk contents and metadata remain unchanged.

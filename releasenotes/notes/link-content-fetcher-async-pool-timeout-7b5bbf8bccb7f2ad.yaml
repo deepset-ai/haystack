@@ -1,0 +1,13 @@
+---
+upgrade:
+  - |
+    ``LinkContentFetcher.run_async`` no longer starts every URL fetch at once when HTTPX creates
+    all the client's transports and the connection limit is finite and positive (100 by default).
+    If a caller's deadline assumed immediate dispatch, allow time for URLs to wait behind earlier
+    fetches, including their retries. The cap applies per call, not across overlapping calls.
+    Calls with a custom transport (direct or mounted) or an unbounded or non-positive limit are unchanged.
+fixes:
+  - |
+    ``LinkContentFetcher.run_async`` now queues excess URLs outside the HTTPX connection pool
+    for clients with a finite, positive connection limit and no custom transports. Waiting in
+    that queue does not consume the HTTPX pool timeout.

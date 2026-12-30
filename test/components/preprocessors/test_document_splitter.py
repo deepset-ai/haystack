@@ -304,6 +304,16 @@ class TestSplittingByFunctionOrCharacterRegex:
             assert doc.meta["split_idx_start"] == text.index(content)
             assert doc.meta["page_number"] == 1
 
+    def test_split_by_function_page_numbers_after_transformed_chunk(self):
+        source = Document(content="first\fsecond\fthird")
+        splitter = DocumentSplitter(split_by="function", splitting_function=lambda _: ["first", "missing\f", "third"])
+        documents = splitter.run(documents=[source])["documents"]
+        assert [doc.content for doc in documents] == ["first", "missing\f", "third"]
+        assert [doc.meta["page_number"] for doc in documents] == [1, 1, 3]
+        assert [doc.meta["split_idx_start"] for doc in documents] == [0, 5, 13]
+        assert [doc.meta["split_id"] for doc in documents] == [0, 1, 2]
+        assert all(doc.meta["source_id"] == source.id for doc in documents)
+
     def test_split_by_function_tracks_page_numbers(self):
         splitter = DocumentSplitter(split_by="function", splitting_function=lambda s: s.split("\f"))
         chunks = ["First chunk.", "Second chunk.", "Third chunk."]
