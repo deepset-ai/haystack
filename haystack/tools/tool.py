@@ -185,11 +185,6 @@ class Tool:
                             f"Invalid outputs_to_string configuration for key '{key}': "
                             f"'raw_result' is not supported in the multiple output format."
                         )
-                    if "source" not in config:
-                        raise ValueError(
-                            f"Invalid outputs_to_string configuration for key '{key}': "
-                            f"each output must have a 'source' defined."
-                        )
                     if "source" in config and not isinstance(config["source"], str):
                         raise ValueError(f"outputs_to_string source for key '{key}' must be a string.")
                     if "handler" in config and not callable(config["handler"]):
