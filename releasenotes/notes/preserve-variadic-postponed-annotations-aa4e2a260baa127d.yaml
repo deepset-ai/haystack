@@ -1,0 +1,4 @@
+---
+fixes:
+  - |
+    Preserve ``Variadic`` and ``GreedyVariadic`` input socket metadata on components defined in modules using ``from __future__ import annotations``.
