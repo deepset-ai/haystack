@@ -1,0 +1,12 @@
+---
+security:
+  - |
+    Deserialization in safe mode now refuses a ``type`` that does not resolve to a class.
+    Before, serialized data could name a function of an allowlisted module where a class is expected,
+    for example as the ``type`` of a nested init parameter or of the ``chat_generator`` of an ``Agent``.
+    The function was then called with the serialized ``init_parameters`` as keyword arguments while a
+    pipeline, a component or a pipeline snapshot was loaded.
+    ``import_class_by_name`` now raises a ``DeserializationError`` for such names. Data that names
+    classes loads as before. If you call ``import_class_by_name`` yourself to import something that is
+    not a class, use ``deserialize_callable`` for callables, or load the data with ``unsafe=True`` if you
+    trust its source.

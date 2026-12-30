@@ -9,12 +9,12 @@ from typing import Any, TypeVar
 
 from haystack.core.component.component import _hook_component_init
 from haystack.core.errors import DeserializationError, SerializationError
+from haystack.core.serialization_security import _check_is_class, mark_deserialization_internal
 
 # `allow_deserialization_module` is re-exported here to enable all serialization-specific imports
 # from haystack.core.serialization.
 # The redundant `as` alias marks it as an intentional re-export so ruff does not flag it (F401).
 from haystack.core.serialization_security import allow_deserialization_module as allow_deserialization_module
-from haystack.core.serialization_security import mark_deserialization_internal
 from haystack.utils.auth import Secret
 from haystack.utils.device import ComponentDevice
 from haystack.utils.type_serialization import _import_class_by_name
@@ -373,11 +373,17 @@ def import_class_by_name(fully_qualified_name: str) -> type[object]:
 
     For security, the module path is checked against the deserialization allowlist
     (see :mod:`haystack.core.serialization_security`). Modules outside the allowlist
-    are rejected with a :class:`DeserializationError`.
+    are rejected with a :class:`DeserializationError`. So are names that resolve to
+    something that is not a class, for example a function.
 
     :param fully_qualified_name: the fully qualified class name as a string
     :returns: the class object.
     :raises ImportError: If the class cannot be imported or found.
-    :raises DeserializationError: If the module is not on the deserialization allowlist.
+    :raises DeserializationError: If the module is not on the deserialization allowlist, or the
+        name does not resolve to a class.
     """
-    return _import_class_by_name(fully_qualified_name)
+    resolved = _import_class_by_name(fully_qualified_name)
+    # Checked here and not in `_import_class_by_name`, which `deserialize_type` also uses to resolve
+    # typing constructs like `typing.List` that are not classes.
+    _check_is_class(resolved, fully_qualified_name)
+    return resolved

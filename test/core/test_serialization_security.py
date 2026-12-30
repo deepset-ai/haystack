@@ -8,14 +8,19 @@ import json
 import logging
 import operator
 import os
+import re
 import subprocess
 import types
 from collections.abc import Callable
+from typing import Any
 from unittest import mock
 
 import pytest
 
 from haystack import component as component_module
+from haystack.components.agents import Agent
+from haystack.components.agents.state.state_utils import merge_lists
+from haystack.components.generators.chat import MockChatGenerator
 from haystack.core import serialization_security as ss
 from haystack.core.errors import DeserializationError
 from haystack.core.pipeline import Pipeline
@@ -40,6 +45,7 @@ from haystack.core.serialization_security import (
 )
 from haystack.marshal import YamlMarshaller
 from haystack.utils import deserialize_callable, type_serialization
+from haystack.utils.base_serialization import _deserialize_value_with_schema, _serialize_value_with_schema
 from haystack.utils.type_serialization import deserialize_type
 
 
@@ -382,6 +388,58 @@ class TestDefaultFromDictNestedBuiltins:
         }
         with pytest.raises(DeserializationError, match="not a type"):
             default_from_dict(Container, data)
+
+
+# `merge_lists` is a harmless stand-in for a function of an allowlisted module.
+_FUNCTION_HANDLE = f"{merge_lists.__module__}.{merge_lists.__name__}"
+
+
+def _function_as_class() -> dict[str, Any]:
+    """Return a serialized reference that names a function where a class is expected."""
+    return {"type": _FUNCTION_HANDLE, "init_parameters": {"current": [], "new": []}}
+
+
+class TestClassLookupRefusesNonClasses:
+    """
+    Deserialization instantiates the class that a serialized `type` names. A function named there
+    must be refused, otherwise it is called with the serialized `init_parameters` as keyword arguments.
+    """
+
+    @pytest.mark.parametrize(
+        "handle", [_FUNCTION_HANDLE, "collections.abc", "typing.List"], ids=["function", "module", "typing-construct"]
+    )
+    def test_import_class_by_name_rejects_non_class(self, handle):
+        expected = (
+            f"Refusing to deserialize '{handle}': it does not resolve to a class and cannot be used as a "
+            "class reference. If you trust the source of this data, load it with unsafe=True to bypass "
+            "deserialization safety checks."
+        )
+        with pytest.raises(DeserializationError, match=re.escape(expected)):
+            import_class_by_name(handle)
+
+    def test_unsafe_mode_bypasses_the_check(self):
+        with _deserialization_context(unsafe=True):
+            assert import_class_by_name(_FUNCTION_HANDLE) is merge_lists
+
+    def test_pipeline_rejects_function_as_nested_init_parameter(self):
+        pipeline = Pipeline()
+        pipeline.add_component("generator", MockChatGenerator())
+        data = pipeline.to_dict()
+        data["components"]["generator"]["init_parameters"]["meta"] = _function_as_class()
+        with pytest.raises(DeserializationError, match="does not resolve to a class"):
+            Pipeline.from_dict(data)
+
+    def test_agent_rejects_function_as_chat_generator(self):
+        data = Agent(chat_generator=MockChatGenerator()).to_dict()
+        data["init_parameters"]["chat_generator"] = _function_as_class()
+        with pytest.raises(DeserializationError, match="does not resolve to a class"):
+            Agent.from_dict(data)
+
+    def test_snapshot_value_rejects_function_as_nested_init_parameter(self):
+        serialized = _serialize_value_with_schema(MockChatGenerator())
+        serialized["serialized_data"]["init_parameters"]["meta"] = _function_as_class()
+        with pytest.raises(DeserializationError, match="does not resolve to a class"):
+            _deserialize_value_with_schema(serialized)
 
 
 class TestDeserializeCallableAllowlist:

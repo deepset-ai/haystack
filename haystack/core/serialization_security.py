@@ -63,7 +63,9 @@ UNSAFE_DESERIALIZATION_ENV_VAR = "HAYSTACK_UNSAFE_DESERIALIZATION"
 # differently:
 #   - Type / class contexts (`deserialize_type`, `import_class_by_name`) require the resolved
 #     builtin to be a `type` (see :func:`_check_builtin_is_type`). That lets every builtin type
-#     through while rejecting every builtin *function*, with no denylist to maintain.
+#     through while rejecting every builtin *function*, with no denylist to maintain. The class
+#     context (`import_class_by_name`) also requires a class from every other module (see
+#     :func:`_check_is_class`).
 #   - The callable context (`deserialize_callable`) genuinely returns functions, so it instead
 #     rejects the dangerous builtin *callables* named below (see :func:`_check_not_denied_builtin`).
 _DENIED_BUILTIN_NAMES: frozenset[str] = frozenset(
@@ -563,6 +565,33 @@ def _check_builtin_is_type(resolved: object, handle: str) -> None:
             f"Refusing to deserialize '{handle}': it resolves to a builtin that is not a type and "
             f"cannot be used as a type annotation or class reference. If you trust the source of "
             f"this data, load it with unsafe=True to bypass deserialization safety checks."
+        )
+
+
+def _check_is_class(resolved: object, handle: str) -> None:
+    """
+    Reject an object resolved in a class context that is not a class.
+
+    Used by `import_class_by_name`, whose callers instantiate the result or call its `from_dict`.
+    Without this check, a function of an allowlisted module that is named as a `type` is called with
+    the serialized `init_parameters` as keyword arguments. `deserialize_type` does not use it, because
+    type annotations also resolve to typing constructs like `typing.List`, which are not classes.
+    Bypassed in `unsafe=True` mode.
+
+    :param resolved:
+        The object resolved from the serialized handle.
+    :param handle:
+        The original serialized handle, used only for the error message.
+    :raises DeserializationError:
+        If `resolved` is not a class.
+    """
+    if _is_unsafe_deserialization():
+        return
+    if not isinstance(resolved, type):
+        raise DeserializationError(
+            f"Refusing to deserialize '{handle}': it does not resolve to a class and cannot be used as a "
+            f"class reference. If you trust the source of this data, load it with unsafe=True to bypass "
+            f"deserialization safety checks."
         )
 
 
