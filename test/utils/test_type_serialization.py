@@ -17,6 +17,7 @@ from haystack.dataclasses import Answer, ByteStream, ChatMessage, Document
 from haystack.utils.type_serialization import (
     _build_pep604_union_type,
     _is_union_type,
+    _parse_generic_args,
     _parse_pep604_union_args,
     deserialize_type,
     serialize_type,
@@ -333,8 +334,24 @@ def test_output_type_round_trip_literal():
         Literal[b"bytes"],
         Optional[Literal["a", "b"]],
         Union[Literal["a"], int],
+        dict[str, Literal["a]b", "c"]],
+        dict[Literal["a]b", "c"], str],
+        tuple[Literal["["], Literal["]"], Literal["a, b] | c"]],
+        dict[str, Literal["it's [1]", 'say "hi]"', "a\\"]],
+        Callable[[Literal["a]b"], int], Literal["c]d"]],
+        dict[str, Literal["a]|b"]] | int,
+        Literal["a]b"] | None,
     ]:
         assert deserialize_type(serialize_type(type_)) == type_
+
+
+def test_parse_generic_args_ignores_brackets_and_commas_in_quotes():
+    assert _parse_generic_args("str, typing.Literal['a]b', 'c']") == ["str", "typing.Literal['a]b', 'c']"]
+    assert _parse_generic_args("typing.Literal['a\\\\'], int") == ["typing.Literal['a\\\\']", "int"]
+    assert _parse_generic_args("typing.Literal[\"it's ] here\", 'x'], float") == [
+        "typing.Literal[\"it's ] here\", 'x']",
+        "float",
+    ]
 
 
 def test_output_type_serialization_haystack_dataclasses():
@@ -475,6 +492,10 @@ def test_parse_pep604_union_args():
     assert _parse_pep604_union_args("tuple[int, str] | None") == ["tuple[int, str]", "None"]
     assert _parse_pep604_union_args("dict[str, list[int]] | set[str]") == ["dict[str, list[int]]", "set[str]"]
     assert _parse_pep604_union_args("list[int] | list[str] | list[float]") == ["list[int]", "list[str]", "list[float]"]
+    assert _parse_pep604_union_args("dict[str, typing.Literal['a]|b']] | int") == [
+        "dict[str, typing.Literal['a]|b']]",
+        "int",
+    ]
 
 
 def test_build_pep604_union_type():

@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    Fixed ``deserialize_type`` failing on nested ``Literal`` annotations whose string values contain bracket or pipe
+    characters (such as ``dict[str, Literal["a]b", "c"]]``) by making ``_parse_generic_args`` and
+    ``_parse_pep604_union_args`` quote- and escape-aware when tracking bracket depth and delimiters.
