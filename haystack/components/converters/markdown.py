@@ -5,6 +5,7 @@
 import json
 import os
 import re
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,42 @@ _FRONTMATTER_PATTERN = re.compile(
     r"\A---[ \t]*\r?\n(?P<frontmatter>.*?)^---[ \t]*(?:\r?\n|$)", re.DOTALL | re.MULTILINE
 )
 _LINE_BREAK_TAG_PATTERN = re.compile(r"</?br[\s/>]", re.IGNORECASE)
+# HTML tags that visually separate the text before and after them
+_SEPARATING_TAGS = frozenset(
+    {"br", "caption", "dd", "div", "dt", "h1", "h2", "h3", "h4", "h5", "h6", "li", "p", "summary", "td", "th", "tr"}
+)
+
+
+class _HTMLBlockTextExtractor(HTMLParser):
+    """Collects the text of an HTML block, with a space where a separating tag would otherwise join two words."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._parts: list[str] = []
+        self._after_separating_tag = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:  # noqa: ARG002
+        self._after_separating_tag |= tag in _SEPARATING_TAGS
+
+    def handle_endtag(self, tag: str) -> None:
+        self._after_separating_tag |= tag in _SEPARATING_TAGS
+
+    def handle_data(self, data: str) -> None:
+        if self._after_separating_tag and self._parts and not self._parts[-1][-1].isspace() and not data[0].isspace():
+            self._parts.append(" ")
+        self._parts.append(data)
+        self._after_separating_tag = False
+
+    @property
+    def text(self) -> str:
+        return "".join(self._parts)
+
+
+def _render_html_block(tokens: list[Any], idx: int, _options: Any, _env: Any) -> str:
+    """Drop the tags of an HTML block and keep its text."""
+    extractor = _HTMLBlockTextExtractor()
+    extractor.feed(tokens[idx].content)
+    return extractor.text
 
 
 def _render_html_inline(tokens: list[Any], idx: int, _options: Any, _env: Any) -> str:
@@ -127,6 +164,7 @@ class MarkdownToDocument:
         parser = MarkdownIt(renderer_cls=RendererPlain)
         renderer: RendererPlain = parser.renderer
         renderer.rules["html_inline"] = _render_html_inline
+        renderer.rules["html_block"] = _render_html_block
         if self.table_to_single_line:
             parser.enable("table")
             renderer.rules["table_open"] = _render_table_boundary

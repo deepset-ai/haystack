@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    ``MarkdownToDocument`` now keeps words apart in HTML blocks, such as the cells of an HTML ``<table>``.
+    Previously, ``<td>Free</td><td>100 requests</td>`` became ``Free100 requests``.
