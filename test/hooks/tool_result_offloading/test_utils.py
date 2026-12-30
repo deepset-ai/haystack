@@ -10,7 +10,11 @@ import pytest
 from haystack.dataclasses import ChatMessage, FileContent, ImageContent, TextContent, ToolCall
 from haystack.dataclasses.chat_message import ToolCallResultContentT
 from haystack.hooks.tool_result_offloading import FileSystemToolResultStore, ToolResultStore
-from haystack.hooks.tool_result_offloading.utils import _offloadable_content_blocks, _offloaded_message
+from haystack.hooks.tool_result_offloading.utils import (
+    _offloadable_content_blocks,
+    _offloaded_message,
+    _sanitize_key_segment,
+)
 
 # A 1x1 PNG and a minimal PDF.
 PNG_BYTES = base64.b64decode(
@@ -130,6 +134,16 @@ class TestOffloadedMessage:
                 FileContent(base64_data="aGk=", mime_type="application/pdf", filename="notes.md"), ".md", id="filename"
             ),
             pytest.param(FileContent(base64_data="aGk=", mime_type=None, filename=None), ".bin", id="fallback"),
+            pytest.param(
+                FileContent(base64_data="aGk=", mime_type="application/pdf", filename="report.pdf?token=1"),
+                ".pdf",
+                id="unsafe_query_suffix_falls_back_to_mime",
+            ),
+            pytest.param(
+                FileContent(base64_data="aGk=", mime_type=None, filename="data.bin:stream"),
+                ".bin",
+                id="unsafe_colon_suffix_falls_back_to_bin",
+            ),
         ],
     )
     def test_binary_block_extension(self, tmp_path, block, expected_extension):
@@ -167,3 +181,21 @@ class TestOffloadedMessage:
                 key_prefix="key",
                 preview_chars=0,
             )
+
+
+class TestSanitizeKeySegment:
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            pytest.param("web_search", "web_search", id="plain"),
+            pytest.param("mcp__github__search", "mcp__github__search", id="preserves_double_underscore"),
+            pytest.param("functions.search:0", "functions.search_0", id="provider_colon"),
+            pytest.param("call:a:b", "call_a_b", id="multiple_colons"),
+            pytest.param("mcp/read\\file", "mcp_read_file", id="path_separators"),
+            pytest.param("../../../escape", "escape", id="parent_traversal"),
+            pytest.param("///::..", "fallback", id="all_unsafe_uses_fallback"),
+            pytest.param("", "fallback", id="empty_uses_fallback"),
+        ],
+    )
+    def test_sanitize_key_segment(self, raw, expected):
+        assert _sanitize_key_segment(raw, fallback="fallback") == expected

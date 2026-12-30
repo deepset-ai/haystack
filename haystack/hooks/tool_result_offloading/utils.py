@@ -4,6 +4,7 @@
 
 import base64
 import mimetypes
+import re
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,28 @@ _OFFLOADED_META_KEY = "tool_result_offloaded"
 
 # Extension used for a binary block whose MIME type is unknown or maps to no known extension.
 _FALLBACK_EXTENSION = ".bin"
+
+# Characters unsafe in a flat store key segment (path separators, Windows reserved chars like ':', whitespace, etc.)
+# and runs of two or more dots that could form traversal segments.
+_UNSAFE_KEY_SEGMENT = re.compile(r"(?:[^A-Za-z0-9._-]+|\.{2,})+")
+
+# Safe file extension taken from a FileContent filename (e.g. ".pdf", ".png"), rejecting query strings or ADS colons.
+_SAFE_EXTENSION = re.compile(r"^\.[A-Za-z0-9]+$")
+
+
+def _sanitize_key_segment(value: str, *, fallback: str) -> str:
+    """
+    Turn a tool name or call ID into a safe, flat filename segment for store keys.
+
+    Replaces characters outside ASCII letters, digits, `.`, `_`, and `-` (such as `:`, `/`, and `\\`) as well as
+    repeated dots (`..`) with `_`, and strips leading/trailing dots and underscores. Falls back to `fallback` when
+    nothing remains.
+
+    :param value: Raw segment such as a tool name or provider tool-call ID.
+    :param fallback: Non-empty fallback segment used if `value` contains no safe characters.
+    :returns: A filesystem-safe flat key segment.
+    """
+    return _UNSAFE_KEY_SEGMENT.sub("_", value).strip("._") or fallback
 
 
 def _content_block_payload(content_block: TextContent | ImageContent | FileContent) -> str:
@@ -185,9 +208,11 @@ def _offload_content_block(
         label = content_block.mime_type or "file"
         filename = content_block.filename
 
-    # What the tool called the file wins over its MIME type. Only the suffix is taken.
+    # What the tool called the file wins over its MIME type. Only a safe suffix is taken.
+    raw_extension = Path(filename).suffix if filename else ""
+    filename_extension = raw_extension if _SAFE_EXTENSION.fullmatch(raw_extension) else ""
     mime_extension = mimetypes.guess_extension(content_block.mime_type) if content_block.mime_type else None
-    extension = (Path(filename).suffix if filename else "") or mime_extension or _FALLBACK_EXTENSION
+    extension = filename_extension or mime_extension or _FALLBACK_EXTENSION
     reference = store.write(key=f"{key_prefix}{extension}", content=data)
 
     named = f" named '{filename}'" if filename else ""

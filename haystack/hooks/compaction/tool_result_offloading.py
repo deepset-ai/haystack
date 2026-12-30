@@ -15,6 +15,7 @@ from haystack.hooks.tool_result_offloading.utils import (
     _OFFLOADED_META_KEY,
     _offloadable_content_blocks,
     _offloaded_message,
+    _sanitize_key_segment,
 )
 from haystack.token_counters import TokenCounter
 from haystack.utils.deserialization import deserialize_component_inplace
@@ -165,11 +166,12 @@ class ToolResultOffloadCompactor(Compactor):
             return None
 
         # A random suffix keeps store keys unique across runs that share the store, with or without a tool call id.
+        safe_tool_name = _sanitize_key_segment(result.origin.tool_name, fallback="tool")
         offloaded = _offloaded_message(
             message=message,
             content_blocks=content_blocks,
             store=self.store,
-            key_prefix=f"compacted_{result.origin.tool_name}_{uuid4().hex}",
+            key_prefix=f"compacted_{safe_tool_name}_{uuid4().hex}",
             preview_chars=self.preview_chars,
             additional_meta={
                 _COMPACTION_META_KEY: {"strategy": "tool_result_offloading", "original_tokens": original_tokens}
