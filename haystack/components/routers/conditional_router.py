@@ -5,6 +5,7 @@
 import ast
 import contextlib
 from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from typing import Any, NotRequired, TypedDict, get_args, get_origin
 
 from jinja2 import Environment, TemplateSyntaxError
@@ -596,20 +597,36 @@ class ConditionalRouter:
         if isinstance(origin, type) and issubclass(origin, Sequence):
             if isinstance(value, (str, bytes)):
                 return False
-            if not isinstance(value, Sequence):
+            if not isinstance(value, origin):
                 return False
-            # Empty sequence is valid
-            if not value:
+            if origin is tuple:
+                if not args:
+                    if expected_type == tuple[()] or getattr(expected_type, "__args__", ()) == ((),):
+                        return len(value) == 0
+                    return True
+                if len(args) == 2 and args[1] is Ellipsis:
+                    return all(self._output_matches_type(item, args[0]) for item in value)
+                return len(value) == len(args) and all(
+                    self._output_matches_type(item, arg) for item, arg in zip(value, args, strict=True)
+                )
+            if not args:
                 return True
             # Check each element against the sequence's type parameter
             return all(self._output_matches_type(item, args[0]) for item in value)
 
+        # Handle Set types (Set, FrozenSet, etc)
+        if isinstance(origin, type) and issubclass(origin, AbstractSet):
+            if not isinstance(value, origin):
+                return False
+            if not args:
+                return True
+            return all(self._output_matches_type(item, args[0]) for item in value)
+
         # Handle Mapping types (Dict, etc)
         if isinstance(origin, type) and issubclass(origin, Mapping):
-            if not isinstance(value, Mapping):
+            if not isinstance(value, origin):
                 return False
-            # Empty mapping is valid
-            if not value:
+            if not args:
                 return True
             key_type, value_type = args
             # Check all keys and values match their respective types

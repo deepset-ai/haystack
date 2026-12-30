@@ -1,0 +1,7 @@
+---
+fixes:
+  - |
+    Fixed ``ConditionalRouter`` output type validation (``validate_output_type=True``)
+    to validate fixed-length and variadic ``tuple`` annotations, support ``set`` and
+    ``frozenset`` types, check the expected container type (e.g. rejecting a ``tuple``
+    for ``list[int]``), and handle unparameterized ``typing`` generics without crashing.

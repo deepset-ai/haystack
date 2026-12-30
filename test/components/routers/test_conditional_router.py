@@ -593,6 +593,68 @@ class TestRouter:
         with pytest.raises(ValueError, match="Route 'result' type doesn't match expected type"):
             router.run(value="hello")
 
+    def test_validate_output_type_tuples_sets_containers_and_unparameterized_generics(self):
+        import typing
+
+        # Fixed-length heterogeneous tuple
+        tuple_router = ConditionalRouter(
+            [{"condition": "{{True}}", "output": "{{val}}", "output_type": tuple[int, str], "output_name": "out"}],
+            validate_output_type=True,
+        )
+        assert tuple_router.run(val=(1, "a")) == {"out": (1, "a")}
+        with pytest.raises(ValueError, match="Route 'out' type doesn't match expected type"):
+            tuple_router.run(val=(1, "a", 2))
+        with pytest.raises(ValueError, match="Route 'out' type doesn't match expected type"):
+            tuple_router.run(val=())
+
+        # Variadic tuple and empty tuple
+        var_tuple_router = ConditionalRouter(
+            [{"condition": "{{True}}", "output": "{{val}}", "output_type": tuple[int, ...], "output_name": "out"}],
+            validate_output_type=True,
+        )
+        assert var_tuple_router.run(val=(1, 2, 3)) == {"out": (1, 2, 3)}
+        assert var_tuple_router.run(val=()) == {"out": ()}
+        with pytest.raises(ValueError, match="Route 'out' type doesn't match expected type"):
+            var_tuple_router.run(val=[1, 2])
+
+        empty_tuple_router = ConditionalRouter(
+            [{"condition": "{{True}}", "output": "{{val}}", "output_type": tuple[()], "output_name": "out"}],
+            validate_output_type=True,
+        )
+        assert empty_tuple_router.run(val=()) == {"out": ()}
+        with pytest.raises(ValueError, match="Route 'out' type doesn't match expected type"):
+            empty_tuple_router.run(val=(1,))
+
+        # Concrete container mismatch (tuple must not satisfy list[int])
+        list_router = ConditionalRouter(
+            [{"condition": "{{True}}", "output": "{{val}}", "output_type": list[int], "output_name": "out"}],
+            validate_output_type=True,
+        )
+        with pytest.raises(ValueError, match="Route 'out' type doesn't match expected type"):
+            list_router.run(val=(1, 2))
+
+        # Set and frozenset support
+        set_router = ConditionalRouter(
+            [{"condition": "{{True}}", "output": "{{val}}", "output_type": set[int], "output_name": "out"}],
+            validate_output_type=True,
+        )
+        assert set_router.run(val={1, 2}) == {"out": {1, 2}}
+        with pytest.raises(ValueError, match="Route 'out' type doesn't match expected type"):
+            set_router.run(val={"a"})
+
+        # Unparameterized typing generics should not raise IndexError / ValueError
+        for generic_type, valid_val in [
+            (typing.List, [1, "a"]),  # noqa: UP006
+            (typing.Tuple, (1, "a")),  # noqa: UP006
+            (typing.Dict, {"a": 1}),  # noqa: UP006
+            (typing.Set, {1, "a"}),  # noqa: UP006
+        ]:
+            router = ConditionalRouter(
+                [{"condition": "{{True}}", "output": "{{val}}", "output_type": generic_type, "output_name": "out"}],
+                validate_output_type=True,
+            )
+            assert router.run(val=valid_val) == {"out": valid_val}
+
     def test_router_with_optional_parameters(self):
         """
         Test that the router works with optional parameters, particularly testing the default/fallback route
