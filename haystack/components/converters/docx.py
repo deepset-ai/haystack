@@ -321,7 +321,7 @@ class DOCXToDocument:
             # Skip the `mc:Fallback` copy, or the same text is emitted twice.
             if any(ancestor.tag == _FALLBACK_TAG for ancestor in text_box.iterancestors()):
                 continue
-            for child in text_box:
+            for child in self._block_elements(text_box):
                 if child.tag.endswith("p"):
                     elements.append(self._process_links_in_paragraph(Paragraph(child, document)))
                 elif child.tag.endswith("tbl"):
