@@ -236,7 +236,14 @@ class TestMakeMetadataValueHashable:
     def test_set_value_is_hashable(self):
         result = _make_metadata_value_hashable({1, 2})
         assert result == ("set", frozenset({1, 2}))
-        assert hash(result) is not None
+        hash(result)
+
+    def test_set_value_is_order_insensitive(self):
+        assert _make_metadata_value_hashable({1, 2}) == _make_metadata_value_hashable({2, 1})
+        assert len({_make_metadata_value_hashable({1, 2}), _make_metadata_value_hashable({2, 1})}) == 1
+
+    def test_frozenset_value_passes_through_untagged(self):
+        assert _make_metadata_value_hashable(frozenset({1, 2})) == frozenset({1, 2})
 
     def test_set_nested_in_list_and_dict(self):
         assert _make_metadata_value_hashable([{1, 2}]) == ("list", (("set", frozenset({1, 2})),))
