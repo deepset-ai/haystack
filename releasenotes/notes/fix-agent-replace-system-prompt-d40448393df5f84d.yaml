@@ -1,0 +1,4 @@
+---
+fixes:
+  - |
+    Replace previously rendered ``Agent`` and ``LLM`` ``system_prompt`` messages when passing prior ``messages`` back into subsequent runs, preventing stale or duplicate system prompts in multi-turn conversations while preserving caller-supplied system messages.

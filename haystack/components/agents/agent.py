@@ -18,6 +18,7 @@ from haystack.components.agents.state.state import (
 from haystack.components.agents.state.state_utils import merge_lists
 from haystack.components.agents.tool_calling import _run_tool, _run_tool_async
 from haystack.components.agents.utils import (
+    _apply_system_prompt,
     _record_context_tokens,
     _record_llm_usage,
     _record_tool_calls,
@@ -456,6 +457,8 @@ class Agent:
         :param chat_generator: An instance of the chat generator that your agent should use. It must support tools.
         :param tools: A list of Tool and/or Toolset objects, or a single Toolset that the agent can use.
         :param system_prompt: System prompt for the agent. Can be a plain string template or a Jinja2 message template.
+            When a previous run's `messages` are passed back to the `Agent`, the previously rendered `system_prompt`
+            message is replaced by the newly rendered one while caller-supplied system messages are preserved.
             For details on the supported template syntax, refer to the
             [documentation](https://docs.haystack.deepset.ai/docs/chatpromptbuilder#string-templates).
         :param user_prompt: User prompt for the agent. Can be a plain string template or a Jinja2 message template.
@@ -816,7 +819,7 @@ class Agent:
                 prompt_label="system_prompt",
                 kwargs=kwargs,
             )
-            messages = system_messages + messages
+            messages = _apply_system_prompt(messages=messages, system_messages=system_messages)
 
         if all(m.is_from(ChatRole.SYSTEM) for m in messages):
             logger.warning("All messages provided to the Agent component are system messages. This is not recommended.")

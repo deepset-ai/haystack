@@ -315,6 +315,27 @@ class TestLLM:
             assert result["last_message"].text == "Async reply"
             assert prior_message in result["messages"]
 
+        def test_dynamic_system_prompt_replaces_previous_on_subsequent_runs(self) -> None:
+            llm = LLM(chat_generator=MockChatGenerator(), system_prompt="Always answer in {{language}}.")
+
+            first = llm.run(messages=[ChatMessage.from_user("Hello.")], language="English")
+            second = llm.run(messages=[*first["messages"], ChatMessage.from_user("Goodbye.")], language="German")
+
+            assert [m.text for m in first["messages"] if m.is_from(ChatRole.SYSTEM)] == ["Always answer in English."]
+            assert [m.text for m in second["messages"] if m.is_from(ChatRole.SYSTEM)] == ["Always answer in German."]
+
+        @pytest.mark.asyncio
+        async def test_dynamic_system_prompt_replaces_previous_on_subsequent_runs_async(self) -> None:
+            llm = LLM(chat_generator=MockChatGenerator(), system_prompt="Always answer in {{language}}.")
+
+            first = await llm.run_async(messages=[ChatMessage.from_user("Hello.")], language="English")
+            second = await llm.run_async(
+                messages=[*first["messages"], ChatMessage.from_user("Goodbye.")], language="German"
+            )
+
+            assert [m.text for m in first["messages"] if m.is_from(ChatRole.SYSTEM)] == ["Always answer in English."]
+            assert [m.text for m in second["messages"] if m.is_from(ChatRole.SYSTEM)] == ["Always answer in German."]
+
     class TestPipelineIntegration:
         @pytest.fixture()
         def document_store_with_docs(self):
