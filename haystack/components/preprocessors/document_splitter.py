@@ -225,7 +225,7 @@ class DocumentSplitter:
                 raise ValueError(
                     f"DocumentSplitter only works with text documents but content for document ID {doc.id} is None."
                 )
-            if doc.content == "" and self.skip_empty_documents:
+            if self.skip_empty_documents and not doc.content.strip():
                 logger.warning("Document ID {doc_id} has an empty content. Skipping this document.", doc_id=doc.id)
                 continue
 
@@ -363,7 +363,7 @@ class DocumentSplitter:
         prev_start_idx = 0
 
         for split in splits:
-            if self.skip_empty_documents and len(split) == 0:
+            if self.skip_empty_documents and not split.strip():
                 continue
 
             # A splitting function may transform the text, so a split is not guaranteed to appear

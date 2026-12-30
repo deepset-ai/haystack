@@ -328,7 +328,7 @@ class TestSplittingByFunctionOrCharacterRegex:
     def test_split_by_function_skips_empty_splits(self):
         splitting_function = lambda s: s.split("\f")
         splitter = DocumentSplitter(split_by="function", splitting_function=splitting_function)
-        docs = splitter.run(documents=[Document(content="a\f\fb")])["documents"]
+        docs = splitter.run(documents=[Document(content="a\f \fb")])["documents"]
 
         assert [doc.content for doc in docs] == ["a", "b"]
         assert [doc.meta["page_number"] for doc in docs] == [1, 3]
@@ -336,9 +336,9 @@ class TestSplittingByFunctionOrCharacterRegex:
         splitter = DocumentSplitter(
             split_by="function", splitting_function=splitting_function, skip_empty_documents=False
         )
-        docs = splitter.run(documents=[Document(content="a\f\fb")])["documents"]
+        docs = splitter.run(documents=[Document(content="a\f \fb")])["documents"]
 
-        assert [doc.content for doc in docs] == ["a", "", "b"]
+        assert [doc.content for doc in docs] == ["a", " ", "b"]
 
     def test_split_by_function_output_usable_by_sentence_window_retriever(self):
         splitter = DocumentSplitter(split_by="function", splitting_function=lambda s: s.split("|"))
@@ -719,13 +719,22 @@ class TestSplittingByFunctionOrCharacterRegex:
         assert len(results["documents"]) == 1
         assert results["documents"][0].content == ""
 
-    def test_run_document_only_whitespaces(self):
+    def test_run_skips_whitespace_only_document(self):
         """
-        Test if the component runs correctly with a document containing only whitespaces.
+        A document whose content has no text after stripping is dropped when skip_empty_documents=True.
         """
-        splitter = DocumentSplitter()
+        splitter = DocumentSplitter(split_by="word", split_length=1, split_overlap=0)
+        results = splitter.run([Document(content="   ")])
+        assert results["documents"] == []
+
+    def test_run_document_only_whitespaces_kept_when_flag_disabled(self):
+        """
+        With skip_empty_documents=False, whitespace-only content is preserved.
+        """
+        splitter = DocumentSplitter(skip_empty_documents=False)
         doc = Document(content="  ")
         results = splitter.run([doc])
+        assert len(results["documents"]) == 1
         assert results["documents"][0].content == "  "
 
 
