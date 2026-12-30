@@ -1,7 +1,6 @@
 # Things with no direct match
 
-Load this when the inventory found one of these. Read only the entries that the old code uses. Checked against
-Haystack 3.6 and LangGraph 1.3.
+Load this when the inventory found one of these. Read only the entries that the old code uses.
 
 - A saved conversation: `checkpointer` and `thread_id`
 - A pause in the middle: `interrupt()`, `interrupt_before`, `interrupt_after`, `Command(resume=...)`
