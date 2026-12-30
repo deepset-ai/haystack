@@ -28,7 +28,7 @@ class DocumentWriter:
     ```
     """
 
-    def __init__(self, document_store: DocumentStore, policy: DuplicatePolicy = DuplicatePolicy.NONE) -> None:
+    def __init__(self, document_store: DocumentStore, policy: DuplicatePolicy | str = DuplicatePolicy.NONE) -> None:
         """
         Create a DocumentWriter component.
 
@@ -42,7 +42,7 @@ class DocumentWriter:
             - `DuplicatePolicy.FAIL`: Raises an error if a Document with the same ID is already in the DocumentStore.
         """
         self.document_store = document_store
-        self.policy = policy
+        self.policy = DuplicatePolicy.coerce(policy)
 
     def _get_telemetry_data(self) -> dict[str, Any]:
         """
@@ -72,13 +72,10 @@ class DocumentWriter:
         :raises DeserializationError:
             If the document store is not properly specified in the serialization data or its type cannot be imported.
         """
-        init_params = data.get("init_parameters", {})
-        if "policy" in init_params:
-            init_params["policy"] = DuplicatePolicy[init_params["policy"]]
         return default_from_dict(cls, data)
 
     @component.output_types(documents_written=int)
-    def run(self, documents: list[Document], policy: DuplicatePolicy | None = None) -> dict[str, int]:
+    def run(self, documents: list[Document], policy: DuplicatePolicy | str | None = None) -> dict[str, int]:
         """
         Run the DocumentWriter on the given input data.
 
@@ -94,12 +91,14 @@ class DocumentWriter:
         """
         if policy is None:
             policy = self.policy
+        else:
+            policy = DuplicatePolicy.coerce(policy)
 
         documents_written = self.document_store.write_documents(documents=documents, policy=policy)
         return {"documents_written": documents_written}
 
     @component.output_types(documents_written=int)
-    async def run_async(self, documents: list[Document], policy: DuplicatePolicy | None = None) -> dict[str, int]:
+    async def run_async(self, documents: list[Document], policy: DuplicatePolicy | str | None = None) -> dict[str, int]:
         """
         Asynchronously run the DocumentWriter on the given input data.
 
@@ -118,6 +117,8 @@ class DocumentWriter:
         """
         if policy is None:
             policy = self.policy
+        else:
+            policy = DuplicatePolicy.coerce(policy)
 
         documents_written = await _call_with_async_fallback(
             self.document_store, "write_documents", documents=documents, policy=policy

@@ -590,6 +590,22 @@ class TestMemoryDocumentStore(
         with pytest.raises(DuplicateDocumentError):
             document_store.write_documents(docs)
 
+    def test_write_documents_string_policy_is_coerced(self, document_store):
+        # A string policy must not silently fall through to overwriting duplicates:
+        # "fail" has to behave like DuplicatePolicy.FAIL.
+        document_store.write_documents([Document(id="1", content="original")])
+        with pytest.raises(DuplicateDocumentError):
+            document_store.write_documents([Document(id="1", content="replacement")], policy="fail")
+        assert document_store.filter_documents()[0].content == "original"
+        assert document_store.write_documents([Document(id="1", content="replacement")], policy=" SKIP ") == 0
+        assert document_store.filter_documents()[0].content == "original"
+
+    def test_write_documents_invalid_policy_raises(self, document_store):
+        with pytest.raises(ValueError, match="Invalid duplicate policy"):
+            document_store.write_documents([Document(id="1")], policy="bogus")
+        with pytest.raises(TypeError, match="Invalid duplicate policy"):
+            document_store.write_documents([Document(id="1")], policy=42)
+
     def test_bm25_retrieval(self, document_store: InMemoryDocumentStore) -> None:
         # Tests if the bm25_retrieval method returns the correct document based on the input query.
         docs = [Document(content="Hello world"), Document(content="Haystack supports multiple languages")]
