@@ -290,6 +290,33 @@ def test_split_sentences_does_not_split_on_danda_for_english(keep_white_spaces: 
     assert splitter.split_sentences(text) == [{"sentence": text, "start": 0, "end": len(text)}]
 
 
+@pytest.mark.parametrize("keep_white_spaces", [False, True])
+@pytest.mark.parametrize(
+    "language, expected",
+    [
+        ("ur", ["ہسپتال کھلا ہے۔  \n", "کیا آپ کو ڈاکٹر چاہیے؟ ", "رابطہ کریں۔"]),
+        ("ar", ["ما هي ساعات العمل؟ ", "من التاسعة إلى الخامسة. ", "شكرا!"]),
+        ("fa", ["ساعت کاری چیست؟ ", "از نه تا پنج. ", "ممنون!"]),
+        # a list number stays with its item
+        ("ur", ["1۔ فارم بھریں۔\n", "2۔ فیس جمع کریں۔"]),
+        ("ur", ["۱۔ فارم بھریں۔\n", "۲۔ فیس جمع کریں۔"]),
+        # a cited question stays with the rest of its sentence
+        ("ur", ['"کیا آپ آئیں گے؟" اس نے پوچھا۔ ', "میں نے ہاں کہا۔"]),
+    ],
+)
+def test_split_sentences_arabic_script(language: Language, expected: list[str], keep_white_spaces: bool) -> None:
+    text = "".join(expected)
+    splitter = SentenceSplitter(language=language, keep_white_spaces=keep_white_spaces)
+
+    sentences = splitter.split_sentences(text)
+    if not keep_white_spaces:
+        expected = [sentence.rstrip() for sentence in expected]
+
+    assert [sentence["sentence"] for sentence in sentences] == expected
+    for sentence in sentences:
+        assert text[sentence["start"] : sentence["end"]] == sentence["sentence"]
+
+
 def test_split_sentences_performance() -> None:
     # make sure our regex is not vulnerable to Regex Denial of Service (ReDoS)
     # https://owasp.org/www-community/attacks/Regular_expression_Denial_of_Service_-_ReDoS

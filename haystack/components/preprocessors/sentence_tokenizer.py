@@ -45,6 +45,9 @@ Language = Literal[
     "as",
     "kn",
     "te",
+    "ar",
+    "fa",
+    "ur",
 ]
 
 ISO639_TO_NLTK = {
@@ -71,6 +74,9 @@ ISO639_TO_NLTK = {
 
 # Languages that use the danda (।) and double danda (॥) as sentence terminators
 DANDA_LANGUAGES = {"hi", "mr", "bn", "sa", "ne", "gu", "pa", "or", "as", "kn", "te", "ml"}
+
+# Arabic-script languages: all end questions with "؟", and Urdu ends sentences with the full stop "۔"
+ARABIC_SCRIPT_LANGUAGES = {"ar", "fa", "ur"}
 
 # A single quote opens a span only at the start of a word and closes it only at the end of one, while an apostrophe
 # between word characters (`don't`, `90's`) stays inside: otherwise the text between two contractions reads as a quote
@@ -111,11 +117,16 @@ if nltk_imports.is_successful():
 
         sentence_tokenizer = nltk.data.load(f"tokenizers/punkt_tab/{language_name}.pickle")
 
-        use_danda = language in DANDA_LANGUAGES
-        if keep_white_spaces:
-            sentence_tokenizer._lang_vars = DandaCustomPunktLanguageVars() if use_danda else CustomPunktLanguageVars()
-        elif use_danda:
-            sentence_tokenizer._lang_vars = DandaPunktLanguageVars()
+        if language in DANDA_LANGUAGES:
+            sentence_tokenizer._lang_vars = (
+                DandaCustomPunktLanguageVars() if keep_white_spaces else DandaPunktLanguageVars()
+            )
+        elif language in ARABIC_SCRIPT_LANGUAGES:
+            sentence_tokenizer._lang_vars = (
+                ArabicScriptCustomPunktLanguageVars() if keep_white_spaces else ArabicScriptPunktLanguageVars()
+            )
+        elif keep_white_spaces:
+            sentence_tokenizer._lang_vars = CustomPunktLanguageVars()
 
         return sentence_tokenizer
 
@@ -123,6 +134,10 @@ if nltk_imports.is_successful():
         # NLTK only ends sentences on ".", "?" and "!". The danda (U+0964) and double danda (U+0965) are the
         # sentence terminators in Hindi, Marathi, Bengali and other Indic scripts.
         sent_end_chars = (".", "?", "!", "।", "॥")
+
+    class ArabicScriptPunktLanguageVars(nltk.tokenize.punkt.PunktLanguageVars):
+        # The Arabic question mark (U+061F) and the Urdu full stop (U+06D4)
+        sent_end_chars = (".", "?", "!", "؟", "۔")
 
     class CustomPunktLanguageVars(nltk.tokenize.punkt.PunktLanguageVars):
         # The following adjustment of PunktSentenceTokenizer is inspired by:
@@ -161,6 +176,9 @@ if nltk_imports.is_successful():
 
     class DandaCustomPunktLanguageVars(CustomPunktLanguageVars):
         sent_end_chars = DandaPunktLanguageVars.sent_end_chars
+
+    class ArabicScriptCustomPunktLanguageVars(CustomPunktLanguageVars):
+        sent_end_chars = ArabicScriptPunktLanguageVars.sent_end_chars
 
 
 class SentenceSplitter:
@@ -272,7 +290,10 @@ class SentenceSplitter:
 
         # sentence." sentence -> split (end == quote_end)
         # sentence?" sentence -> no split (end == quote_end)
-        if any(quote_start < end == quote_end and text[quote_end - 2] == "?" for quote_start, quote_end in quote_spans):
+        if any(
+            quote_start < end == quote_end and text[quote_end - 2] in ("?", "؟")
+            for quote_start, quote_end in quote_spans
+        ):
             # question is cited
             return True
 
@@ -286,7 +307,7 @@ class SentenceSplitter:
             # e.g. `He said "Hi.", then left.` -> the punctuation continues the sentence
             return True
 
-        if re.search(r"(^|\n)\s*\d{1,2}\.$", text[start:end]) is not None:
+        if re.search(r"(^|\n)\s*\d{1,2}[.۔]$", text[start:end]) is not None:
             # sentence ends with a numeration
             return True
 
