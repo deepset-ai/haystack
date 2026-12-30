@@ -92,14 +92,6 @@ if nltk_imports.is_successful():
         :param keep_white_spaces: If True, the tokenizer will keep white spaces between sentences.
         :returns: nltk sentence tokenizer.
         """
-        try:
-            nltk.data.find("tokenizers/punkt_tab")
-        except LookupError:
-            try:
-                nltk.download("punkt_tab")
-            except FileExistsError as error:
-                logger.debug("NLTK punkt tokenizer seems to be already downloaded. Error message: {error}", error=error)
-
         language_name = ISO639_TO_NLTK.get(language)
 
         if language_name is None:
@@ -108,6 +100,16 @@ if nltk_imports.is_successful():
                 language=language,
             )
             language_name = "english"
+
+        # Look for the language's own model: a punkt_tab downloaded before NLTK added a language (Malayalam in
+        # February 2025) lacks it, and nltk.download() replaces such an out-of-date package.
+        try:
+            nltk.data.find(f"tokenizers/punkt_tab/{language_name}/")
+        except LookupError:
+            try:
+                nltk.download("punkt_tab")
+            except FileExistsError as error:
+                logger.debug("NLTK punkt tokenizer seems to be already downloaded. Error message: {error}", error=error)
 
         sentence_tokenizer = nltk.data.load(f"tokenizers/punkt_tab/{language_name}.pickle")
 

@@ -1,0 +1,7 @@
+---
+fixes:
+  - |
+    Sentence splitting now downloads NLTK's ``punkt_tab`` package again when the installed copy has no model for the
+    selected language. Before, a ``punkt_tab`` downloaded before NLTK added Malayalam (February 2025) made
+    ``DocumentSplitter(split_by="sentence", language="ml")`` and the other components that split sentences raise a
+    ``LookupError``, because only the presence of the package was checked.
