@@ -4,12 +4,15 @@
 
 import functools
 import inspect
+import sys
+import types
 
 import httpx
 import pytest
 
 from haystack.components.generators.utils import print_streaming_chunk
 from haystack.core.errors import DeserializationError, SerializationError
+from haystack.core.serialization_security import _deserialization_context
 from haystack.testing.callable_serialization.random_callable import callable_to_deserialize
 from haystack.tools import tool
 from haystack.utils import deserialize_callable, serialize_callable
@@ -144,3 +147,42 @@ def test_serialize_callable_with_partial_raises_serialization_error() -> None:
     partial_function = functools.partial(some_random_callable_for_testing, "arg")
     with pytest.raises(SerializationError, match="partial"):
         serialize_callable(partial_function)
+
+
+def test_deserialize_callable_allowlist_error_suggests_top_level_module(monkeypatch: pytest.MonkeyPatch) -> None:
+    def search(query: str) -> str:
+        return query
+
+    class Helper:
+        @staticmethod
+        def run() -> str:
+            return "ok"
+
+    pkg = types.ModuleType("untrusted_pkg")
+    tools_mod = types.ModuleType("untrusted_pkg.tools")
+    tools_mod.search = search  # type: ignore[attr-defined]
+    tools_mod.Helper = Helper  # type: ignore[attr-defined]
+    pkg.tools = tools_mod  # type: ignore[attr-defined]
+
+    monkeypatch.setitem(sys.modules, "untrusted_pkg", pkg)
+    monkeypatch.setitem(sys.modules, "untrusted_pkg.tools", tools_mod)
+
+    with pytest.raises(DeserializationError, match="module 'untrusted_pkg'") as exc_info:
+        deserialize_callable("untrusted_pkg.tools.search")
+    assert "untrusted_pkg.tools.search" not in str(exc_info.value)
+
+    with pytest.raises(DeserializationError, match="module 'untrusted_pkg'") as exc_info:
+        deserialize_callable("untrusted_pkg.tools.Helper.run")
+    assert "untrusted_pkg.tools.Helper.run" not in str(exc_info.value)
+
+    with _deserialization_context(allowed_modules=["untrusted_pkg"]):
+        assert deserialize_callable("untrusted_pkg.tools.search") is search
+        assert deserialize_callable("untrusted_pkg.tools.Helper.run") is Helper.run
+
+
+def test_deserialize_callable_import_error_when_subprefix_allowed() -> None:
+    with _deserialization_context(allowed_modules=["untrusted_pkg.missing"]):
+        with pytest.raises(
+            DeserializationError, match="Could not import 'untrusted_pkg.missing.func' as a module or callable."
+        ):
+            deserialize_callable("untrusted_pkg.missing.func")
