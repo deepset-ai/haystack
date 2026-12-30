@@ -1,0 +1,7 @@
+---
+fixes:
+  - |
+    ``RecursiveDocumentSplitter`` now matches a line break in a separator against Windows line endings too, so the
+    default ``"\n\n"`` separator splits paragraphs in text with CRLF line endings (``"\r\n\r\n"``). Previously, such
+    text skipped the paragraph separator and was split at single line breaks or spaces instead. Splitting of text
+    with LF line endings is unchanged.
