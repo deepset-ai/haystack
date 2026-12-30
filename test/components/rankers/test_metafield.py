@@ -217,6 +217,23 @@ class TestMetaFieldRanker:
         with pytest.raises(ValueError, match=rf"top_k must be > 0, but got {run_top_k}"):
             ranker.run(documents=documents, top_k=run_top_k)
 
+    @pytest.mark.parametrize(
+        "weight, ratings, expected_ids",
+        [
+            pytest.param(1.0, [1, 3, 2], ["1", "2"], id="ranked"),
+            pytest.param(0.0, [1, 3, 2], ["0", "1"], id="ranking-disabled"),
+            pytest.param(1.0, [None, None, None], ["0", "1"], id="all-missing-meta"),
+            pytest.param(1.0, [1, "3", 2], ["0", "1"], id="not-comparable-meta"),
+        ],
+    )
+    def test_run_returns_at_most_top_k_documents(self, weight, ratings, expected_ids):
+        ranker = MetaFieldRanker(meta_field="rating", weight=weight, top_k=2)
+        documents = [Document(id=str(i), meta={"rating": rating}) for i, rating in enumerate(ratings)]
+
+        output = ranker.run(documents=documents)
+
+        assert [doc.id for doc in output["documents"]] == expected_ids
+
     @pytest.mark.parametrize("score", [-1, 2, 1.3, 2.1, float("nan"), float("inf"), float("-inf")])
     def test_raises_component_error_if_wrong_weight(self, score):
         with pytest.raises(ValueError, match=r"Parameter <weight> must be in range \[0,1\]"):
