@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    ``LLMMetadataExtractor`` no longer calls the LLM for documents without any text, such as scanned PDFs whose content
+    is only page breaks, or when ``page_range`` selects only blank or missing pages. These documents are now returned
+    in ``failed_documents``, like documents with empty content, instead of in ``documents``.
