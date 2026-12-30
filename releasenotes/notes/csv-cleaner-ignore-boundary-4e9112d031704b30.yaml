@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    ``CSVDocumentCleaner`` no longer erases the table when ``ignore_rows`` equals the number of rows
+    or ``ignore_columns`` equals the number of columns. The ignored rows and columns are now kept, as documented.

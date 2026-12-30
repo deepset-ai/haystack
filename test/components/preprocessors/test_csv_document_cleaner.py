@@ -269,3 +269,15 @@ def test_preserves_missing_value_markers_when_cleaning_is_disabled() -> None:
     result = cleaner.run(documents=[document])
 
     assert result["documents"][0].content == csv_content
+
+
+def test_ignore_rows_equal_to_row_count_keeps_document() -> None:
+    csv_content = "A,B,C\n4,5,6\n7,8,9\n"
+    result = CSVDocumentCleaner(ignore_rows=3).run([Document(content=csv_content)])
+    assert result["documents"][0].content == csv_content
+
+
+def test_ignore_columns_equal_to_column_count_keeps_document() -> None:
+    csv_content = "A,B,C\n4,5,6\n7,8,9\n"
+    result = CSVDocumentCleaner(ignore_columns=3).run([Document(content=csv_content)])
+    assert result["documents"][0].content == csv_content
