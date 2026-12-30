@@ -155,7 +155,12 @@ Run it with the Python of the old code:
   library.
 - **The arguments of a tool call** go into the record as the function got them, but only the ones that the model
   can send. What LangChain adds to a call is left out on purpose: the ID of the tool call, the state of the graph,
-  a `ToolRuntime`, a configuration. The new side leaves out what Haystack adds.
+  a `ToolRuntime`, a configuration. The new side leaves out what Haystack adds. LangChain turns an argument into
+  the type that the tool names for it, so the function can get a `date` where the model sent a text. The record
+  writes such a value the way a model can send it: a date or a time as ISO text, a member of an `Enum` by its
+  value, and a `Decimal`, a UUID or a path as its text.
+- **A tool that pauses the run with `interrupt()`** runs again from its start after the resume. The record has
+  that call once, when it ran to its end, and not the pause. A call that is never resumed is not in the record.
 - **A tool with `response_format="content_and_artifact"`,** as `langchain-mcp-adapters` makes them for the tools
   of an MCP server: an entry of `tool_results` is the content, which is what the model reads, and the artifact is
   `None`. To set both, write the entry as `{"content": "...", "artifact": ...}`.
@@ -329,6 +334,7 @@ with the difference.
 | system prompt: only spaces or line breaks at the start or the end differ | "The agent" in `concept-mapping.md` |
 | tool descriptions: the same words with other spaces and line breaks | "Tools" in `concept-mapping.md` |
 | tool calls and their arguments: `2.0` on the old side and `2` on the new one, or a number that arrives as text | "Tool arguments" under "Tools" in `concept-mapping.md` |
+| tool calls and their arguments: a time that ends in `+00:00` on the old side and in `Z` on the new one, a `Decimal` that is a text on the old side only, or a Pydantic model with its defaults on the old side only | "Typed tool arguments" under "Tools" in `concept-mapping.md` |
 | a missing, a wrong or an extra argument: only one side has a call of the tool, or its tool message is an error | the table of cases under "Tools" in `concept-mapping.md` |
 | after a failing tool: another number of model calls and another exit reason | "Tool errors" under "Tools" in `concept-mapping.md`. For an `AgentExecutor`, "Agents" in `legacy-langchain.md`. |
 | a reply with no text and no tool call: the new side has one more model call | "The agent" in `concept-mapping.md` |

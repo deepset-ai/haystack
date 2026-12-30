@@ -151,6 +151,14 @@ The column "LangChain" is for `create_agent` and `create_react_agent`. An `Agent
   `42` becomes `42.0` for a `float`. Haystack passes on what the model sent, so a wrong value reaches the code of the
   tool. A tool that writes something may then write it before it fails. Add an open question that asks whether the
   tools should check their arguments themselves. The default is to leave the tools as they are.
+- **Typed tool arguments:** LangChain also turns an argument into the type that the tool names for it: the function
+  gets a `date`, a member of an `Enum`, or a Pydantic model with its defaults. The function of a tool made with
+  `@tool` or `Tool(...)` in Haystack gets what the model sent, a text or a `dict`, and has to convert it itself if it
+  needs the object. A record writes such a value of the old side the way a model can send it, see "The old side" in
+  `behavior-check.md`. Three differences in "tool calls and their arguments" then come from LangChain, not from the
+  new code: a time that the model sent with `Z` ends in `+00:00` on the old side, a `Decimal` that the model sent
+  as a number is a text on the old side, and a Pydantic model has its defaults on the old side only. Name them in
+  the report.
 
 ## Structured output
 

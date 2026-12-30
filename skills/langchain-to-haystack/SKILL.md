@@ -32,6 +32,8 @@ the old code behaves, and after it you compare the new code with that record.
   - `scripts/behavior_record.py` and `scripts/compare_runs.py`: only the standard library, on Python 3.9 or later.
   - `scripts/record_langchain.py`: the LangChain of the project, 0.0.170 or later, on Python 3.9 or later.
   - `scripts/record_haystack.py`: `haystack-ai` 3.4.1 or later.
+- The reference files were checked with Haystack 3.6, LangChain 1.5 and LangGraph 1.3. `legacy-langchain.md` and
+  `document-search.md` were checked with LangChain 0.3.
 
 ## Hard rules
 

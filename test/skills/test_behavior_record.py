@@ -4,8 +4,13 @@
 
 import copy
 import dataclasses
+import datetime
+import decimal
+import enum
 import json
+import pathlib
 import threading
+import uuid
 
 import behavior_record
 import pytest
@@ -16,6 +21,7 @@ from behavior_record import (
     ScenarioError,
     ScriptUsedUpError,
     check_scenarios,
+    data_arguments,
     describe,
     load_scenarios,
     message,
@@ -25,6 +31,7 @@ from behavior_record import (
     tool,
     tool_call,
 )
+from pydantic import BaseModel
 
 _SCENARIO = {
     "name": "E1",
@@ -52,8 +59,27 @@ class _Runtime:
     lock: object = dataclasses.field(default_factory=threading.Lock, repr=False)
 
 
+class _Seat(enum.Enum):
+    WINDOW = "window"
+    AISLE = "aisle"
+
+
+class _Trip(BaseModel):
+    start: datetime.date
+    nights: int = 1
+
+
 class _ToolError(Exception):
     """An exception class of a framework, which is not built in."""
+
+
+class _Pause(Exception):
+    """An exception that a framework pauses a run with."""
+
+
+class _PausingRecorder(Recorder):
+    def pauses_run(self, error):
+        return isinstance(error, _Pause)
 
 
 def _write(tmp_path, change=None):
@@ -361,9 +387,20 @@ class TestRecorder:
             ("E2", "finished", None),
         ]
 
-    def test_call_of_a_tool_is_written_down_without_the_objects_that_a_framework_adds(self):
-        recorder = Recorder("new", "scripted")
-        arguments = {"city": "Berlin", "forecast": _Forecast(city="Berlin", degrees=12), "state": object()}
+    def test_typed_argument_of_a_tool_call_is_written_down_the_way_a_model_can_send_it(self):
+        recorder = Recorder("old", "scripted")
+        # A framework can turn the arguments of the model into the types that the tool names for them.
+        arguments = {
+            "city": "Berlin",
+            "day": datetime.date(2026, 1, 2),
+            "at": datetime.datetime(2026, 1, 2, 10, 30, tzinfo=datetime.timezone(datetime.timedelta(hours=1))),
+            "seat": _Seat.WINDOW,
+            "price": decimal.Decimal("12.50"),
+            "booking": uuid.UUID("12345678-1234-5678-1234-567812345678"),
+            "ticket": pathlib.PurePosixPath("tickets/berlin.pdf"),
+            "trip": _Trip(start=datetime.date(2026, 1, 2)),
+            "forecast": _Forecast(city="Berlin", degrees=12),
+        }
 
         with recorder.run(_SCENARIO) as run:
             result = recorder.stand_in_result("get_weather", arguments)
@@ -373,10 +410,49 @@ class TestRecorder:
             {
                 "turn": 0,
                 "name": "get_weather",
-                "arguments": {"city": "Berlin", "forecast": {"city": "Berlin", "degrees": 12}},
+                "arguments": {
+                    "city": "Berlin",
+                    "day": "2026-01-02",
+                    "at": "2026-01-02T10:30:00+01:00",
+                    "seat": "window",
+                    "price": "12.50",
+                    "booking": "12345678-1234-5678-1234-567812345678",
+                    "ticket": "tickets/berlin.pdf",
+                    "trip": {"start": "2026-01-02", "nights": 1},
+                    "forecast": {"city": "Berlin", "degrees": 12},
+                },
                 "result": "Cloudy, 12 degrees",
             }
         ]
+
+    def test_guard_for_arguments_with_unknown_names_leaves_out_the_objects_that_a_framework_adds(self):
+        arguments = {
+            "city": "Berlin",
+            "day": datetime.date(2026, 1, 2),
+            "trip": _Trip(start=datetime.date(2026, 1, 2)),
+            "state": object(),
+            "runtime": _Runtime(state={"city": "Berlin"}),
+        }
+
+        assert data_arguments(arguments) == {
+            "city": "Berlin",
+            "day": "2026-01-02",
+            "trip": {"start": "2026-01-02", "nights": 1},
+        }
+
+    def test_call_that_pauses_the_run_is_not_written_down_as_a_failed_call(self):
+        recorder = _PausingRecorder("old", "model")
+
+        def paused():
+            raise _Pause("Send the mail?")
+
+        with recorder.run(_SCENARIO) as run:
+            with pytest.raises(_Pause, match="Send the mail"):
+                recorder.call_tool("send_mail", {"to": "ada"}, paused)
+            # After the resume, the framework runs the tool again from its start.
+            recorder.call_tool("send_mail", {"to": "ada"}, lambda: "Sent.")
+
+        assert run.tool_calls == [{"turn": 0, "name": "send_mail", "arguments": {"to": "ada"}, "result": "Sent."}]
 
     def test_error_of_the_code_is_named_with_the_error_that_a_framework_wrapped_it_in(self):
         recorder = Recorder("new", "scripted")
@@ -414,6 +490,21 @@ class TestRecorder:
         with pytest.raises(KeyError) as error:
             raise_scripted(entry)
         assert describe(error.value) == "KeyError: Atlantis"
+
+    def test_long_error_of_a_tool_with_line_breaks_is_raised_again_in_full_by_a_replay(self):
+        text = "The request failed:\n" + "\n".join(f"  field_{number}: not a valid integer" for number in range(20))
+        recorder = Recorder("old", "model")
+
+        def failing():
+            raise ValueError(text)
+
+        with recorder.run(_SCENARIO) as run:
+            with pytest.raises(ValueError, match="The request failed:"):
+                recorder.call_tool("get_weather", {"city": "Berlin"}, failing)
+        entry = replay_scenarios([_SCENARIO], recorder.record.to_dict())[0]["tool_results"]["get_weather"][0]
+
+        assert run.tool_calls[0]["error"] == f"ValueError: {text}"
+        assert entry == {"raises": text, "type": "ValueError"}
 
     def test_error_that_the_code_raises_at_its_limit_ends_a_run_as_limit(self):
         recorder = Recorder("new", "scripted", limit_errors=(TimeoutError,))

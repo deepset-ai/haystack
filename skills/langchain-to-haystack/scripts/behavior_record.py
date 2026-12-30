@@ -47,11 +47,15 @@ from __future__ import annotations
 import argparse
 import builtins
 import dataclasses
+import datetime
+import decimal
+import enum
 import json
 import sys
+import uuid
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Any
 
 FORMAT = 1
@@ -212,27 +216,31 @@ def inner_error(error: BaseException) -> BaseException:
     return error
 
 
-def describe(error: BaseException, *, cause: bool = False) -> str:
+def describe(error: BaseException, *, cause: bool = False, full: bool = False) -> str:
     """
     Give an exception as the text that a record holds for it.
 
     :param error: The exception.
     :param cause: Also name the exception that this one was raised from. A framework often wraps the error of the
         code in an error of its own.
-    :returns: The name of its class and its message on one line, shortened if it is long. An exception group also
-        names the first error that it holds.
+    :param full: Keep the message as it is, with its line breaks and at its full length. The record of a failed
+        call of a tool function needs that: a replay raises the exception again from this text.
+    :returns: The name of its class and its message. Unless ``full`` is set, the message stands on one line and is
+        shortened if it is long. An exception group also names the first error that it holds.
     """
     # `str` of a `KeyError` puts its key in quotes, so a replay that raises it from this text would add them twice.
     key_only = isinstance(error, KeyError) and len(error.args) == 1 and isinstance(error.args[0], str)
-    message = " ".join((error.args[0] if key_only else str(error)).split())
-    if len(message) > _ERROR_LENGTH:
-        message = message[:_ERROR_LENGTH] + "..."
+    message = error.args[0] if key_only else str(error)
+    if not full:
+        message = " ".join(message.split())
+        if len(message) > _ERROR_LENGTH:
+            message = message[:_ERROR_LENGTH] + "..."
     text = f"{type(error).__name__}: {message}" if message else type(error).__name__
     held = inner_error(error)
     if held is not error:
-        text += f" (the first one: {describe(held)})"
+        text += f" (the first one: {describe(held, full=full)})"
     if cause and error.__cause__ is not None:
-        text += f" (from {describe(error.__cause__)})"
+        text += f" (from {describe(error.__cause__, full=full)})"
     return text
 
 
@@ -285,6 +293,22 @@ def _fields(value: Any) -> Any:
     return value
 
 
+def _as_sent(value: Any) -> Any:
+    """
+    Give a typed value in the form in which a model can send it. Any other value is given back as it is.
+
+    A framework can turn an argument of the model into the type that the tool names for it: the text
+    ``"2026-01-02"`` reaches the function as a ``date``.
+    """
+    if isinstance(value, enum.Enum):
+        return value.value
+    if isinstance(value, (datetime.date, datetime.time)):
+        return value.isoformat()
+    if isinstance(value, (decimal.Decimal, uuid.UUID, PurePath)):
+        return str(value)
+    return value
+
+
 def _written(value: Any) -> str:
     try:
         return repr(value)
@@ -293,7 +317,7 @@ def _written(value: Any) -> str:
 
 
 def _plain(value: Any, depth: int) -> Any:
-    value = _fields(value) if depth < _DEPTH else _written(value)
+    value = _as_sent(_fields(value)) if depth < _DEPTH else _written(value)
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
     if isinstance(value, dict):
@@ -310,9 +334,9 @@ def plain(value: Any) -> Any:
     Turn a value into something that JSON can hold. It never raises, whatever the value is.
 
     :param value: An argument or a result of a tool, or any other value of a run.
-    :returns: The value itself if it is JSON already. A tuple or a set becomes a list, a Pydantic model or a
-        dataclass becomes an object with its fields, and any other object becomes the text that ``repr`` gives
-        for it.
+    :returns: The value itself if it is JSON already. A tuple or a set becomes a list, and a Pydantic model or a
+        dataclass becomes an object with its fields. A date or a time becomes its ISO text, an enum its value, and
+        a ``Decimal``, a UUID or a path its text. Any other object becomes the text that ``repr`` gives for it.
     """
     return _plain(value, 0)
 
@@ -320,7 +344,7 @@ def plain(value: Any) -> Any:
 def _is_data(value: Any, depth: int = 0) -> bool:
     if depth >= _DEPTH:
         return False
-    value = _fields(value)
+    value = _as_sent(_fields(value))
     if value is None or isinstance(value, (str, int, float, bool)):
         return True
     if isinstance(value, dict):
@@ -336,11 +360,12 @@ def data_arguments(arguments: dict[str, Any]) -> dict[str, Any]:
 
     A framework can hand a tool function more than the model sent: its state, a configuration, a manager for
     callbacks. The recorders keep the arguments that the tool names in its parameters, which are the ones that the
-    model can send. This function is the guard behind them: an argument that is an object of the framework is left
-    out, so that a record only holds what can be compared.
+    model can send. This function is for a call where a recorder can't tell which ones these are: an argument that
+    is an object of the framework is left out, so that a record only holds what can be compared.
 
     :param arguments: The arguments as the function got them, by name.
-    :returns: The arguments that are text, numbers, lists and objects of these, a Pydantic model or a dataclass.
+    :returns: The arguments that are text, numbers, lists and objects of these, a Pydantic model or a dataclass,
+        or a typed value that ``plain`` writes as text, such as a date.
     """
     return {name: plain(value) for name, value in arguments.items() if _is_data(value)}
 
@@ -723,6 +748,16 @@ class Recorder:
         scripted = self.record.kind == "scripted" and self.current is not None and self.current.has_results(name)
         return not real or scripted
 
+    def pauses_run(self, error: BaseException) -> bool:  # noqa: ARG002 - a recorder of a framework reads it
+        """
+        Say whether an exception of a tool function pauses the run, so that it is no failure of the tool.
+
+        :param error: The exception.
+        :returns: ``False``. The recorder of a framework that pauses a run with an exception gives ``True`` for
+            that exception. Such a call is not written down: the tool runs again when the run goes on.
+        """
+        return False
+
     @contextmanager
     def run(self, scenario: dict[str, Any]) -> Iterator[Run]:
         """
@@ -788,9 +823,10 @@ class Recorder:
         try:
             result = function()
         except Exception as error:
-            self.current.tool_call(name, data_arguments(arguments), error=describe(error))
+            if not self.pauses_run(error):
+                self.current.tool_call(name, arguments, error=describe(error, full=True))
             raise
-        self.current.tool_call(name, data_arguments(arguments), result=result)
+        self.current.tool_call(name, arguments, result=result)
         return result
 
     async def call_tool_async(
@@ -809,9 +845,10 @@ class Recorder:
         try:
             result = await function()
         except Exception as error:
-            self.current.tool_call(name, data_arguments(arguments), error=describe(error))
+            if not self.pauses_run(error):
+                self.current.tool_call(name, arguments, error=describe(error, full=True))
             raise
-        self.current.tool_call(name, data_arguments(arguments), result=result)
+        self.current.tool_call(name, arguments, result=result)
         return result
 
     def stand_in_result(self, name: str, arguments: dict[str, Any]) -> Any:

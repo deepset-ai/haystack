@@ -3,16 +3,20 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import dataclasses
+import enum
 import threading
+from datetime import date
 from typing import Annotated, Any
 
 import pytest
+from pydantic import BaseModel
 
 # LangChain is not a test dependency of Haystack, so these tests only run where it is installed, for example in the
 # environment of a LangChain project. There, leave out the settings and the `conftest.py` files of Haystack, except
 # the one of this folder: `python -m pytest -c /dev/null --confcutdir=test/skills test/skills/test_record_langchain.py`.
 pytest.importorskip("langchain_core")
 
+import record_langchain  # noqa: E402
 from behavior_record import ScriptUsedUpError  # noqa: E402
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage  # noqa: E402
 from langchain_core.tools import BaseTool, InjectedToolArg, InjectedToolCallId, Tool, ToolException, tool  # noqa: E402
@@ -69,8 +73,27 @@ def search_documents(query: str) -> tuple[str, list[dict[str, int]]]:
     raise AssertionError("A stand-in must not run the tool.")
 
 
+class Seat(enum.Enum):
+    WINDOW = "window"
+    AISLE = "aisle"
+
+
+class Trip(BaseModel):
+    start: date
+    nights: int = 1
+
+
+def book_seat(day: date, seat: Seat, trip: Trip) -> str:
+    """Book a seat."""
+    return f"Booked a {seat.value} seat for {day.isoformat()}, {trip.nights} nights from {trip.start.isoformat()}."
+
+
 class GraphRecursionError(RecursionError):
     """Has the name of the exception that LangGraph raises at its limit of steps."""
+
+
+class GraphInterrupt(Exception):
+    """Has the name of the exception that LangGraph pauses a run with when a tool calls ``interrupt()``."""
 
 
 class TimeTool(BaseTool):
@@ -210,6 +233,55 @@ class TestScriptedModel:
             {"turn": 0, "name": "book_trip", "arguments": {"city": "Berlin"}, "result": "Booked Berlin with call_7."},
             {"turn": 0, "name": "get_time", "arguments": {"city": "Berlin"}, "result": "09:00 in Berlin"},
         ]
+
+    def test_typed_argument_is_written_down_the_way_the_model_sent_it(self):
+        recorder = LangChainRecorder("scripted")
+        watched = recorder.watch(tool(book_seat))
+        sent = {"day": "2026-01-02", "seat": "window", "trip": {"start": "2026-01-02", "nights": 2}}
+
+        with recorder.run(_E1) as run:
+            result = watched.invoke(sent)
+
+        # LangChain hands the function a `date`, a member of the enum and the Pydantic model.
+        assert result == "Booked a window seat for 2026-01-02, 2 nights from 2026-01-02."
+        assert run.tool_calls[0]["arguments"] == sent
+
+    def test_call_that_pauses_the_run_is_written_down_once_when_it_ran_to_its_end(self):
+        pauses = [GraphInterrupt("Send the mail?")]
+
+        def send_mail(to: str) -> str:
+            """Send a mail."""
+            if pauses:
+                raise pauses.pop()
+            return f"Sent to {to}."
+
+        recorder = LangChainRecorder("scripted")
+        watched = recorder.watch(tool(send_mail))
+
+        with recorder.run(_E1) as run:
+            with pytest.raises(GraphInterrupt, match="Send the mail"):
+                watched.invoke({"to": "ada"})
+            # After the resume, LangGraph runs the tool again from its start.
+            watched.invoke({"to": "ada"})
+
+        assert run.tool_calls == [
+            {"turn": 0, "name": "send_mail", "arguments": {"to": "ada"}, "result": "Sent to ada."}
+        ]
+
+    def test_object_of_langchain_is_left_out_where_langchain_cannot_say_what_the_model_sends(self, monkeypatch):
+        def plan_day(day: date, session: Any) -> str:
+            """Plan a day."""
+            return f"Planned {day.isoformat()}."
+
+        # LangChain 0.0.x has no `convert_to_openai_tool`, so the names of the arguments of the model are not known.
+        monkeypatch.setattr(record_langchain, "convert_to_openai_tool", None)
+        recorder = LangChainRecorder("scripted")
+
+        with recorder.run(_E1) as run:
+            result = recorder.watch(plan_day)(date(2026, 1, 2), session=Session())
+
+        assert result == "Planned 2026-01-02."
+        assert run.tool_calls[0]["arguments"] == {"day": "2026-01-02"}
 
     def test_argument_of_the_model_is_written_down_under_the_name_that_the_function_has_for_it(self):
         recorder = LangChainRecorder("scripted")

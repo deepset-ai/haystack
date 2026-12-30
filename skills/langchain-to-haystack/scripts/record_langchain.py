@@ -46,6 +46,7 @@ from typing import Any, NamedTuple
 from behavior_record import (
     NOT_GIVEN,
     Recorder,
+    data_arguments,
     describe,
     inner_error,
     is_scripted_failure,
@@ -255,17 +256,23 @@ def _sent_names(old_tool: Any, function: Any) -> set[str] | None:
 
 
 def _bound(function: Any, args: tuple[Any, ...], kwargs: dict[str, Any], sent: set[str] | None) -> dict[str, Any]:
-    """Give the arguments of a call by name, and of them the ones that the model can send."""
+    """
+    Give the arguments of a call by name, and of them the ones that the model can send.
+
+    Where the names of these are known, an argument is kept whatever its type is: LangChain turns the text of the
+    model into the type that the tool names, such as a ``date``. Where they are not known, an argument that is no
+    data is taken for an object of LangChain and left out.
+    """
     try:
         signature = inspect.signature(function)
         arguments = dict(signature.bind(*args, **kwargs).arguments)
     except (TypeError, ValueError):
-        return {**{f"argument_{index}": value for index, value in enumerate(args, 1)}, **kwargs}
+        return data_arguments({**{f"argument_{index}": value for index, value in enumerate(args, 1)}, **kwargs})
     for parameter in signature.parameters.values():
         if parameter.kind is inspect.Parameter.VAR_KEYWORD and isinstance(arguments.get(parameter.name), dict):
             arguments.update(arguments.pop(parameter.name))
     if sent is None:
-        return {name: value for name, value in arguments.items() if name not in _FRAMEWORK_ARGUMENTS}
+        return data_arguments({name: value for name, value in arguments.items() if name not in _FRAMEWORK_ARGUMENTS})
     return {name: value for name, value in arguments.items() if name in sent}
 
 
@@ -459,6 +466,16 @@ class LangChainRecorder(Recorder):
             if any(cls.__name__ == "GraphRecursionError" for cls in type(raised).__mro__):
                 return "limit"
         return super().exit_of(error)
+
+    def pauses_run(self, error: BaseException) -> bool:
+        """
+        Say whether an exception of a tool function pauses the run, so that it is no failure of the tool.
+
+        :param error: The exception.
+        :returns: ``True`` for the ``GraphInterrupt`` of LangGraph, which ``interrupt()`` raises inside a tool.
+            After the resume, LangGraph runs the tool again from its start, and that call is written down.
+        """
+        return any(cls.__name__ == "GraphInterrupt" for cls in type(error).__mro__)
 
     def finish(
         self,
