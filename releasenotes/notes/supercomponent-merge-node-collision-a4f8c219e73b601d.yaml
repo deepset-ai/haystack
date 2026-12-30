@@ -1,0 +1,7 @@
+---
+fixes:
+  - |
+    Fix ``Pipeline.draw(..., super_component_expansion=True)`` and ``Pipeline.show(..., super_component_expansion=True)``
+    merging nodes or raising ``KeyError`` when a ``SuperComponent`` shares an internal component name with the outer
+    pipeline, another ``SuperComponent``, or its own name. Colliding internal components are now labelled
+    ``<super_component_name>.<component_name>`` in diagrams.

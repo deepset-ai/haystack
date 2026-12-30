@@ -1846,19 +1846,42 @@ class PipelineBase:  # noqa: PLW1641
 
         This creates a new networkx.MultiDiGraph containing all the components from both the main pipeline
         and all the internal SuperComponents' pipelines. The SuperComponents are removed and their internal
-        components are connected to corresponding input and output sockets of the main pipeline.
+        components are connected to corresponding input and output sockets of the main pipeline. If an internal
+        component name collides with an existing node in the merged graph (including the SuperComponent's own
+        name), the colliding internal node is renamed to `<super_name>.<node>` (with a numeric suffix if that name
+        is already present) while non-colliding names are preserved.
 
         :returns:
             A tuple containing:
             - A networkx.MultiDiGraph with the expanded structure of the main pipeline and all its SuperComponents
-            - A dictionary mapping component names to their SuperComponent name
+            - A dictionary mapping merged graph node names to their SuperComponent name
         """
         merged_graph = self.graph.copy()
         super_component_mapping: dict[str, str] = {}
 
         for super_name, super_component in self._find_super_components():
             internal_pipeline = super_component.pipeline  # type: ignore
-            internal_graph = internal_pipeline.graph.copy()
+            internal_nodes = internal_pipeline.graph.nodes()
+
+            # Rename internal nodes that collide with existing nodes in `merged_graph` (including
+            # `super_name` itself) so `networkx.compose` does not overwrite them and `remove_node`
+            # removes only the wrapper node.
+            occupied = set(merged_graph.nodes()) | set(internal_nodes)
+            relabel_map: dict[str, str] = {}
+            for node in internal_nodes:
+                if node in merged_graph:
+                    candidate = f"{super_name}.{node}"
+                    # Defensive fallback for manually constructed graphs with dotted node names.
+                    suffix = 1
+                    while candidate in occupied:
+                        candidate = f"{super_name}.{node}_{suffix}"
+                        suffix += 1
+                    relabel_map[node] = candidate
+                    occupied.add(candidate)
+            if relabel_map:
+                internal_graph = networkx.relabel_nodes(internal_pipeline.graph, relabel_map, copy=True)
+            else:
+                internal_graph = internal_pipeline.graph.copy()
 
             # Mark all components in the internal pipeline as being part of a SuperComponent
             for node in internal_graph.nodes():
