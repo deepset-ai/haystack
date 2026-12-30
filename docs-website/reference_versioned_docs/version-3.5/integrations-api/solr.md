@@ -200,7 +200,8 @@ __init__(
     top_k: int = 10,
     filter_policy: str | FilterPolicy = FilterPolicy.REPLACE,
     raise_on_failure: bool = True,
-    score_threshold: float | None = None
+    score_threshold: float | None = None,
+    num_candidates: int | None = None
 ) -> None
 ```
 
@@ -213,6 +214,9 @@ Create a `SolrEmbeddingRetriever`.
   according to `filter_policy`. Filters act as a k-NN graph pre-filter, so the search still
   returns up to `top_k` documents.
 - **top_k** (<code>int</code>) – maximum number of documents to return.
+- **num_candidates** (<code>int | None</code>) – number of candidates the approximate search collects before the best `top_k` are
+  returned. A higher value can find more of the true nearest documents, but can make the search slower.
+  Must be at least `top_k`, including a `top_k` passed to `run`. If `None`, `top_k` is used.
 - **filter_policy** (<code>str | FilterPolicy</code>) – how runtime filters combine with the filters given here.
 - **raise_on_failure** (<code>bool</code>) – whether a failing search raises, or logs and returns no documents.
 - **score_threshold** (<code>float | None</code>) – minimum score a document must have to be returned. Documents with a lower score are
@@ -222,7 +226,8 @@ Create a `SolrEmbeddingRetriever`.
 
 **Raises:**
 
-- <code>ValueError</code> – if `document_store` is not a `SolrDocumentStore`, or `top_k` is not positive.
+- <code>ValueError</code> – if `document_store` is not a `SolrDocumentStore`, `top_k` is not positive, or
+  `num_candidates` is less than `top_k`.
 
 #### to_dict
 
@@ -280,7 +285,7 @@ Retrieve documents similar to `query_embedding`.
 
 **Raises:**
 
-- <code>ValueError</code> – if `top_k` is not positive.
+- <code>ValueError</code> – if `top_k` is not positive, or is greater than the configured `num_candidates`.
 
 #### run_async
 
@@ -310,7 +315,7 @@ Retrieve documents similar to `query_embedding`, asynchronously.
 
 **Raises:**
 
-- <code>ValueError</code> – if `top_k` is not positive.
+- <code>ValueError</code> – if `top_k` is not positive, or is greater than the configured `num_candidates`.
 
 #### close
 
