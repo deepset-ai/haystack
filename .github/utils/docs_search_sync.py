@@ -174,8 +174,8 @@ def index_problems(index_name: str) -> list[str]:
     """
     Wait until an index has processed the files of the workspace and return what is wrong with it.
 
-    An index is not as expected if files failed, or if it has more files indexed than the workspace holds: then it
-    still has copies of files that were replaced or deleted, and search returns outdated pages.
+    An index is not as expected if files failed, or if it holds more files than the workspace: then it still has
+    copies of files that were replaced or deleted, and search returns outdated pages.
     """
     url = f"{DEEPSET_API_URL}/workspaces/{DEEPSET_WORKSPACE_DOCS_SEARCH}/indexes/{index_name}"
     headers = {"Accept": "application/json", "Authorization": f"Bearer {DEEPSET_API_KEY_DOCS_SEARCH}"}
@@ -183,27 +183,38 @@ def index_problems(index_name: str) -> list[str]:
     while True:
         response = requests.get(url, headers=headers, timeout=60)
         response.raise_for_status()
-        status = response.json().get("status") or {}
-        if "total_file_count" not in status:
+        index = response.json()
+        if index.get("desired_status") == "UNDEPLOYED":
+            print(f"Index {index_name} is disabled. Skipping its check.")
+            return []
+        status = index.get("status") or {}
+        # The files of an index are counted with its file list, which has one entry per file. The status has an
+        # `indexed_file_count` too, but above about 3,000 files that is an estimate, off by some files either way.
+        response = requests.get(f"{url}/files_with_status", params={"limit": 1}, headers=headers, timeout=60)
+        response.raise_for_status()
+        held = response.json().get("total")
+        total = status.get("total_file_count")
+        if held is None or total is None:
             return [f"Index {index_name} did not report its file counts, so it could not be checked."]
-        if not status.get("pending_file_count"):
+        # The pending files alone don't tell whether an index is done: they are 0 until uploaded files are queued.
+        pending = status.get("pending_file_count", 0)
+        if not pending and held >= total:
             break
         if time.monotonic() > deadline:
-            print(f"Index {index_name} is still indexing {status['pending_file_count']} files. Skipping its check.")
+            print(
+                f"Index {index_name} is still indexing: it holds {held} of {total} files and {pending} are pending. "
+                "Skipping its check."
+            )
             return []
         time.sleep(30)
 
-    print(f"Index {index_name}: {status}")
+    print(f"Index {index_name}: {status}, files in the index: {held}")
     failed = status.get("failed_file_count", 0)
-    # The counts of an index don't add up to its files: an index with 3,095 files reported 3,086 as indexed and 11
-    # without documents. So only the indexed files are compared with the workspace.
-    indexed = status.get("indexed_file_count", 0)
-    total = status.get("total_file_count", 0)
     problems = []
     if failed > 0:
         problems.append(f"Index {index_name} failed to index {failed} files.")
-    if indexed > total:
-        problems.append(f"Index {index_name} has {indexed} files indexed, but the workspace has only {total}.")
+    if held > total:
+        problems.append(f"Index {index_name} holds {held} files, but the workspace has only {total}.")
     return problems
 
 
