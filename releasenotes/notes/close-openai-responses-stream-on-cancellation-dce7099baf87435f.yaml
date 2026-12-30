@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    ``OpenAIResponsesChatGenerator`` (and ``AzureOpenAIResponsesChatGenerator``) now close the
+    OpenAI response stream when a streaming ``run_async`` call is cancelled, instead of leaving
+    the stream open.

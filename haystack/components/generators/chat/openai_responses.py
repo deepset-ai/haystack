@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import asyncio
 import json
 from datetime import datetime
 from typing import Any, ClassVar
@@ -647,12 +648,21 @@ class OpenAIResponsesChatGenerator:
     ) -> list[ChatMessage]:
         component_info = ComponentInfo.from_component(self)
         chunks: list[StreamingChunk] = []
-        async for openai_chunk in responses:
-            chunk_delta = _convert_response_chunk_to_streaming_chunk(
-                chunk=openai_chunk, previous_chunks=chunks, component_info=component_info
-            )
-            chunks.append(chunk_delta)
-            await _invoke_streaming_callback(callback, chunk_delta)
+        try:
+            async for openai_chunk in responses:
+                chunk_delta = _convert_response_chunk_to_streaming_chunk(
+                    chunk=openai_chunk, previous_chunks=chunks, component_info=component_info
+                )
+                chunks.append(chunk_delta)
+                await _invoke_streaming_callback(callback, chunk_delta)
+
+        except asyncio.CancelledError:
+            await asyncio.shield(responses.close())
+            # close the stream when task is cancelled
+            # asyncio.shield ensures the close operation completes
+            # https://docs.python.org/3/library/asyncio-task.html#shielding-from-cancellation
+            raise  # Re-raise to propagate cancellation
+
         chat_message = _convert_streaming_chunks_to_chat_message(chunks=chunks)
         return [chat_message]
 

@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import asyncio
 import json
 import os
 from pathlib import Path
@@ -10,7 +11,8 @@ from unittest.mock import ANY, AsyncMock, MagicMock
 
 import httpx
 import pytest
-from openai import AsyncOpenAI, OpenAIError
+from openai import AsyncOpenAI, AsyncStream, OpenAIError
+from openai.types.responses import ResponseTextDeltaEvent
 from pydantic import BaseModel
 
 import haystack.components.generators.chat.openai_responses as openai_responses_module
@@ -1223,6 +1225,48 @@ class TestOpenAIResponsesChatGeneratorAsync:
         kwargs = openai_mock_async_responses.call_args.kwargs
         assert kwargs["temperature"] == 0.9
         assert kwargs["max_output_tokens"] == 10
+
+    @pytest.mark.asyncio
+    async def test_async_stream_closes_on_cancellation(self) -> None:
+        generator = OpenAIResponsesChatGenerator(api_key=Secret.from_token("test-api-key"))
+
+        # mocked the async stream that will be passed to the _handle_async_stream_response() method
+        mock_stream = AsyncMock(spec=AsyncStream)
+        mock_stream.close = AsyncMock()
+
+        async def mock_event_generator():
+            for i in range(100):
+                yield ResponseTextDeltaEvent(
+                    content_index=0,
+                    delta=f"chunk{i}",
+                    item_id="item_1",
+                    logprobs=[],
+                    output_index=0,
+                    sequence_number=i,
+                    type="response.output_text.delta",
+                )
+                await asyncio.sleep(0.01)
+
+        mock_stream.__aiter__ = lambda _: mock_event_generator()
+
+        received_chunks = []
+
+        async def streaming_callback(chunk: StreamingChunk) -> None:
+            received_chunks.append(chunk)
+
+        task = asyncio.create_task(generator._handle_async_stream_response(mock_stream, streaming_callback))
+
+        # trigger the task, process a few chunks, then cancel
+        await asyncio.sleep(0.05)
+        task.cancel()
+
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+        mock_stream.close.assert_awaited_once()
+
+        # we received some chunks before cancellation but not all of them
+        assert 0 < len(received_chunks) < 100
 
     @pytest.mark.asyncio
     @pytest.mark.skipif(
