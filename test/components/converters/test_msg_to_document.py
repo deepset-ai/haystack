@@ -101,16 +101,20 @@ class TestMSGToDocument:
         with patch.object(Message, "body", new_callable=PropertyMock, return_value=plain_text_body):
             result = MSGToDocument().run(sources=[test_files_path / "msg" / "sample.msg"])
 
-        content = result["documents"][0].content
-        assert "Subject: This is a Subject" in content
-        assert "This is an example email with a body" in content
+        document = result["documents"][0]
+        assert isinstance(document, Document)
+        assert document.content is not None
+        assert "Subject: This is a Subject" in document.content
+        assert "This is an example email with a body" in document.content
 
     def test_run_prefers_plain_text_body_over_html_body(self, test_files_path):
         result = MSGToDocument().run(sources=[test_files_path / "msg" / "sample.msg"])
 
-        content = result["documents"][0].content
-        assert "This is an example email with a body" in content
-        assert "<html>" not in content
+        document = result["documents"][0]
+        assert isinstance(document, Document)
+        assert document.content is not None
+        assert "This is an example email with a body" in document.content
+        assert "<html>" not in document.content
 
     def test_run_wrong_file_type(self, test_files_path, caplog):
         converter = MSGToDocument(store_full_path=False)
