@@ -87,6 +87,38 @@ def test_env_var_secret():
         secret._type = SecretType.TOKEN  # type: ignore[misc]
 
 
+def test_from_dict_treats_string_env_vars_as_single_name(monkeypatch):
+    # Hand-written YAML often uses a scalar string; from_env_var already accepts that shape.
+    monkeypatch.setenv("M", "single-letter-decoy")
+    monkeypatch.setenv("MY_API_KEY", "the-real-token")
+
+    secret = Secret.from_dict({"type": "env_var", "env_vars": "MY_API_KEY", "strict": True})
+
+    assert isinstance(secret, EnvVarSecret)
+    assert secret._env_vars == ("MY_API_KEY",)
+    assert secret.resolve_value() == "the-real-token"
+
+
+def test_from_dict_missing_strict_defaults_to_true():
+    secret = Secret.from_dict({"type": "env_var", "env_vars": ["UNSET_ENV_VAR_FOR_STRICT_DEFAULT"]})
+
+    assert isinstance(secret, EnvVarSecret)
+    assert secret._strict is True
+    with pytest.raises(ValueError, match="None of the following .* variables are set"):
+        secret.resolve_value()
+
+
+def test_from_dict_string_env_vars_missing_strict_defaults_to_true(monkeypatch):
+    monkeypatch.setenv("MY_API_KEY", "the-real-token")
+
+    secret = Secret.from_dict({"type": "env_var", "env_vars": "MY_API_KEY"})
+
+    assert isinstance(secret, EnvVarSecret)
+    assert secret._env_vars == ("MY_API_KEY",)
+    assert secret._strict is True
+    assert secret.resolve_value() == "the-real-token"
+
+
 def test_deserialize_secrets_inplace_deserializes_listed_keys():
     data = {"api_key": Secret.from_env_var("TEST_ENV_VAR1").to_dict(), "model": "gpt"}
 

@@ -200,7 +200,10 @@ class EnvVarSecret(Secret):
 
     @staticmethod
     def _from_dict(dictionary: dict[str, Any]) -> "Secret":
-        return EnvVarSecret(tuple(dictionary["env_vars"]), _strict=dictionary["strict"])
+        env_vars = dictionary["env_vars"]
+        if isinstance(env_vars, str):
+            env_vars = [env_vars]
+        return EnvVarSecret(tuple(env_vars), _strict=dictionary.get("strict", True))
 
     def resolve_value(self) -> Any | None:
         """Resolve the secret to an atomic value. The semantics of the value is secret-dependent."""
