@@ -1,0 +1,7 @@
+---
+fixes:
+  - |
+    Fix ``convert_message_to_hf_format`` passing a tool result made of ``TextContent`` blocks through as a list
+    of ``TextContent`` objects, which is not JSON serializable and made ``HuggingFaceAPIChatGenerator`` fail
+    after such a tool call. Text-only tool results are now joined into a string in order. Tool results with
+    non-text content now raise a clear ``ValueError``.

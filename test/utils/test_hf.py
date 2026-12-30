@@ -49,6 +49,23 @@ def test_convert_message_to_hf_format():
     assert convert_message_to_hf_format(message) == {"role": "tool", "content": tool_result}
 
 
+def test_convert_text_content_block_tool_result_to_hf_format():
+    message = ChatMessage.from_tool(
+        tool_result=[TextContent(text="Pa"), TextContent(text="ris")],
+        origin=ToolCall(id="123", tool_name="lookup", arguments={}),
+    )
+    assert convert_message_to_hf_format(message) == {"role": "tool", "content": "Paris", "tool_call_id": "123"}
+
+
+def test_convert_image_content_block_tool_result_to_hf_format_fails():
+    message = ChatMessage.from_tool(
+        tool_result=[TextContent(text="A cat"), ImageContent(base64_image="dGVzdA==", mime_type="image/png")],
+        origin=ToolCall(id="123", tool_name="lookup", arguments={}),
+    )
+    with pytest.raises(ValueError, match="only supports text in tool results"):
+        convert_message_to_hf_format(message)
+
+
 def test_convert_contentless_assistant_message_to_hf_format():
     # A Chat Generator that discards a malformed tool call returns a reply with no content parts. This format always
     # carries a content field, so the reply is sent with it empty.
