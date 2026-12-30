@@ -4,6 +4,7 @@
 
 import inspect
 from collections import Counter
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Literal, cast
 
@@ -36,6 +37,7 @@ from haystack.core.serialization import (
     generate_qualified_class_name,
 )
 from haystack.dataclasses import ChatMessage, ChatRole, StreamingCallbackT, select_streaming_callback
+from haystack.hooks.human_in_the_loop.hooks import ConfirmationHook
 from haystack.hooks.invocation import _run_hooks, _run_hooks_async
 from haystack.hooks.protocol import (
     AFTER_RUN,
@@ -104,6 +106,41 @@ _RUN_METADATA_STATE_KEYS: dict[str, dict[str, Any]] = {
 #   exposed as an output because it is a best-effort snapshot; see `_record_context_tokens`.
 # - `max_agent_steps`: the Agent's step limit, for hooks to read alongside `step_count`.
 # - `hook_point`: the hook point whose hooks are running, so a hook registered at several points can tell them apart.
+
+_ACTIVE_CONFIRMATION_HOOKS: ContextVar[tuple[ConfirmationHook, ...]] = ContextVar(
+    "haystack_active_confirmation_hooks", default=()
+)
+_ACTIVE_HOOK_CONTEXT: ContextVar[dict[str, Any] | None] = ContextVar("haystack_active_hook_context", default=None)
+
+
+def _collect_confirmation_hooks(hooks: dict[HookPoint, list[Hook]]) -> tuple[ConfirmationHook, ...]:
+    """Combine inherited and local ConfirmationHook instances for propagation into sub-agent tools."""
+    inherited = _ACTIVE_CONFIRMATION_HOOKS.get()
+    local = [h for h in hooks.get(BEFORE_TOOL, []) if isinstance(h, ConfirmationHook)]
+    if not local:
+        return inherited
+    seen = {id(h) for h in inherited}
+    merged = list(inherited)
+    for h in local:
+        if id(h) not in seen:
+            seen.add(id(h))
+            merged.append(h)
+    return tuple(merged)
+
+
+def _effective_before_tool_hooks(hooks: dict[HookPoint, list[Hook]]) -> dict[HookPoint, list[Hook]]:
+    """Prepend inherited ConfirmationHook instances to BEFORE_TOOL hooks without mutating self.hooks."""
+    inherited = _ACTIVE_CONFIRMATION_HOOKS.get()
+    if not inherited:
+        return hooks
+    own_before = hooks.get(BEFORE_TOOL, [])
+    own_ids = {id(h) for h in own_before}
+    extra: list[Hook] = [h for h in inherited if id(h) not in own_ids]
+    if not extra:
+        return hooks
+    return {**hooks, BEFORE_TOOL: [*extra, *own_before]}
+
+
 _INTERNAL_STATE_KEYS: dict[str, dict[str, Any]] = {
     "continue_run": {"type": bool, "handler": replace_values},
     "stop_run": {"type": str, "handler": replace_values},
@@ -852,7 +889,7 @@ class Agent:
         state.set("exit_reason", None)
         state.set("continue_run", False)
         state.set("tools", flat_tools)
-        state.set("hook_context", hook_context or {})
+        state.set("hook_context", hook_context if hook_context is not None else (_ACTIVE_HOOK_CONTEXT.get() or {}))
 
         streaming_callback = select_streaming_callback(  # type: ignore[call-overload]
             init_callback=self.streaming_callback, runtime_callback=streaming_callback, requires_async=requires_async
@@ -1140,7 +1177,7 @@ class Agent:
                 exe_context.state.set("exit_reason", model_exit_reason or _EXIT_REASON_TEXT)
                 return self._continue_after_exit_hooks(exe_context=exe_context)
 
-            _run_hooks(hooks=self.hooks, hook_point=BEFORE_TOOL, state=exe_context.state)
+            _run_hooks(hooks=_effective_before_tool_hooks(self.hooks), hook_point=BEFORE_TOOL, state=exe_context.state)
             # Re-read the pending tool calls from State so that any rewrites a before_tool hook made (e.g.
             # ConfirmationHook rejecting or modifying calls) are honored by the executor.
             pending_tool_call_messages = _pending_tool_call_messages_from_state(state=exe_context.state)
@@ -1151,7 +1188,13 @@ class Agent:
                 **exe_context.tool_execution_inputs,
                 "tools": current_tools,
             }
-            tool_messages, exe_context.state = _run_tool(**tool_execution_inputs)
+            hooks_token = _ACTIVE_CONFIRMATION_HOOKS.set(_collect_confirmation_hooks(self.hooks))
+            ctx_token = _ACTIVE_HOOK_CONTEXT.set(exe_context.state.data.get("hook_context") or {})
+            try:
+                tool_messages, exe_context.state = _run_tool(**tool_execution_inputs)
+            finally:
+                _ACTIVE_CONFIRMATION_HOOKS.reset(hooks_token)
+                _ACTIVE_HOOK_CONTEXT.reset(ctx_token)
             exe_context.state.set("messages", tool_messages)
             _record_tool_calls(state=exe_context.state, tool_messages=tool_messages)
             _run_hooks(hooks=self.hooks, hook_point=AFTER_TOOL, state=exe_context.state)
@@ -1215,7 +1258,9 @@ class Agent:
                 exe_context.state.set("exit_reason", model_exit_reason or _EXIT_REASON_TEXT)
                 return await self._continue_after_exit_hooks_async(exe_context=exe_context)
 
-            await _run_hooks_async(hooks=self.hooks, hook_point=BEFORE_TOOL, state=exe_context.state)
+            await _run_hooks_async(
+                hooks=_effective_before_tool_hooks(self.hooks), hook_point=BEFORE_TOOL, state=exe_context.state
+            )
             # Re-read the pending tool calls from State so that any rewrites a before_tool hook made (e.g.
             # ConfirmationHook rejecting or modifying calls) are honored by the executor.
             pending_tool_call_messages = _pending_tool_call_messages_from_state(state=exe_context.state)
@@ -1226,7 +1271,13 @@ class Agent:
                 **exe_context.tool_execution_inputs,
                 "tools": current_tools,
             }
-            tool_messages, exe_context.state = await _run_tool_async(**tool_execution_inputs)
+            hooks_token = _ACTIVE_CONFIRMATION_HOOKS.set(_collect_confirmation_hooks(self.hooks))
+            ctx_token = _ACTIVE_HOOK_CONTEXT.set(exe_context.state.data.get("hook_context") or {})
+            try:
+                tool_messages, exe_context.state = await _run_tool_async(**tool_execution_inputs)
+            finally:
+                _ACTIVE_CONFIRMATION_HOOKS.reset(hooks_token)
+                _ACTIVE_HOOK_CONTEXT.reset(ctx_token)
             exe_context.state.set("messages", tool_messages)
             _record_tool_calls(state=exe_context.state, tool_messages=tool_messages)
             await _run_hooks_async(hooks=self.hooks, hook_point=AFTER_TOOL, state=exe_context.state)
