@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    ``StructuredOutputHook`` now respects ``max_retries`` when ``SlidingWindowCompactor`` removes earlier
+    correction messages. Previously, the Agent could keep calling the model and tools until it reached
+    ``max_agent_steps``.

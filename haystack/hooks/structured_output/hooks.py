@@ -14,14 +14,12 @@ from haystack import logging
 from haystack.components.agents.state.state import State
 from haystack.components.agents.state.state_utils import replace_values
 from haystack.core.serialization import default_from_dict, default_to_dict
-from haystack.dataclasses import ChatMessage, ChatRole
-from haystack.hooks.utils import _SYSTEM_REMINDER_META_KEY, _is_system_reminder
+from haystack.dataclasses import ChatMessage
+from haystack.hooks.structured_output._retries import _CORRECTION_META_KEY, _count_corrections
+from haystack.hooks.utils import _SYSTEM_REMINDER_META_KEY
 from haystack.utils.type_serialization import deserialize_type, serialize_type
 
 logger = logging.getLogger(__name__)
-
-# Meta key marking the correction messages the hook adds to the conversation.
-_CORRECTION_META_KEY = "structured_output_correction"
 
 # A markdown code fence wrapping the whole reply, with an optional language tag such as `json`.
 _CODE_FENCE_PATTERN = re.compile(r"^```[\w-]*[ \t]*\r?\n(.*?)(?:\r?\n)?[ \t]*```$", re.DOTALL)
@@ -221,31 +219,6 @@ class StructuredOutputHook:
         if isinstance(init_params.get("schema"), str):
             data = {**data, "init_parameters": {**init_params, "schema": deserialize_type(init_params["schema"])}}
         return default_from_dict(cls, data=data)
-
-
-def _count_corrections(messages: list[ChatMessage]) -> int:
-    """
-    Count the correction messages the hook added since the last message from the user.
-
-    Only the current turn is counted, so corrections from earlier turns of a multi-turn conversation don't use up
-    the retries of the current one. System reminders added by other hooks are not user turns, so they are skipped.
-    """
-    count = 0
-    # Walk back from the newest message
-    for message in reversed(messages):
-        # Skip all non-user messages, including the assistant's reply and any tool results
-        if not message.is_from(ChatRole.USER):
-            continue
-        # Count the corrections this hook added. Check this first: a correction may also carry the system reminder tag
-        if message.meta.get(_CORRECTION_META_KEY):
-            count += 1
-            continue
-        # Reminders that hooks such as `StepBudgetReminderHook` add as user messages don't start a new turn
-        if _is_system_reminder(message=message):
-            continue
-        # Any other user message is the start of the current turn, so stop counting
-        break
-    return count
 
 
 def _strip_code_fence(text: str) -> str:

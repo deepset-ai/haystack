@@ -5,11 +5,8 @@
 from collections.abc import Callable
 
 from haystack.dataclasses import ChatMessage, ChatRole
-from haystack.hooks.utils import _is_system_reminder
+from haystack.hooks.utils import _COMPACTION_META_KEY, _is_real_user_message
 from haystack.token_counters import TokenCounter
-
-# Meta key marking a message that a compactor produced. Its value records which strategy ran.
-_COMPACTION_META_KEY = "context_compaction"
 
 
 def _leading_system_end(messages: list[ChatMessage]) -> int:
@@ -18,15 +15,6 @@ def _leading_system_end(messages: list[ChatMessage]) -> int:
         if not message.is_from(role=ChatRole.SYSTEM) or _COMPACTION_META_KEY in message.meta:
             return index
     return len(messages)
-
-
-def _is_real_user_message(message: ChatMessage) -> bool:
-    """Return whether a message is a user message not produced by compaction or by a system reminder."""
-    return (
-        message.is_from(role=ChatRole.USER)
-        and _COMPACTION_META_KEY not in message.meta
-        and not _is_system_reminder(message=message)
-    )
 
 
 def _latest_user_index(messages: list[ChatMessage]) -> int | None:
