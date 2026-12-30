@@ -66,11 +66,15 @@ class TestFileToFileContent:
 
         assert file_content.base64_data is not None
         assert file_content.mime_type == mime_type
-        assert file_content.filename is None
+        assert file_content.filename == Path(file_path).name
         assert file_content.extra == {}
 
         expected_base64 = base64.b64encode(byte_stream.data).decode("utf-8")
         assert file_content.base64_data == expected_base64
+
+        anonymous_stream = ByteStream(data=byte_stream.data, mime_type=mime_type)
+        results = converter.run(sources=[anonymous_stream])
+        assert results["file_contents"][0].filename is None
 
     @pytest.mark.parametrize(
         ("meta", "expected_filename"),
