@@ -844,6 +844,23 @@ def test_document_matches_filter_raises_filter_error_for_datetime_and_numeric_va
         document_matches_filter(filters, Document(meta={"date": datetime(2025, 1, 1)}))
 
 
+@pytest.mark.parametrize("operator", [">", ">=", "<", "<="])
+@pytest.mark.parametrize("field_value", [[1, 2, 3], {"a": 1}])
+def test_document_matches_filter_raises_filter_error_for_list_or_dict_field_value(operator, field_value):
+    filters = {"field": "meta.value", "operator": operator, "value": 2}
+
+    with pytest.raises(FilterError, match="Document field value can't be of type"):
+        document_matches_filter(filters, Document(meta={"value": field_value}))
+
+
+@pytest.mark.parametrize("operator", [">", ">=", "<", "<="])
+def test_document_matches_filter_raises_filter_error_for_dict_filter_value(operator):
+    filters = {"field": "meta.value", "operator": operator, "value": {"a": 1}}
+
+    with pytest.raises(FilterError, match="Filter value can't be of type"):
+        document_matches_filter(filters, Document(meta={"value": 5}))
+
+
 def test_dotted_field_with_unknown_root_is_treated_as_missing():
     # A dotted field whose root is not a Document attribute must be treated as a missing field
     # (matching the documented "treat it as None" behavior and non-dotted unknown fields),

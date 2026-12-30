@@ -1,0 +1,7 @@
+---
+fixes:
+  - |
+    Ordering metadata filters (``>``, ``>=``, ``<``, ``<=``) applied to a
+    document field whose value is a list or a dict now raise ``FilterError``
+    instead of leaking a raw ``TypeError``. A dict filter value is rejected
+    the same way as a list filter value already was.
