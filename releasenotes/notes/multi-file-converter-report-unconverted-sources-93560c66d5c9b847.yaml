@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    ``MultiFileConverter`` now returns in ``failed`` every source that its converter returns no documents for,
+    such as a malformed JSON file or a corrupted PDF. Previously, these sources were missing from the output:
+    they were in neither ``documents`` nor ``failed``.
