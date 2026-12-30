@@ -147,6 +147,7 @@ Convert office files to the specified output format using LibreOffice.
 - <code>LibreOfficeFileConverterOutput</code> – A dictionary with the following key:
 - `output`: List of `ByteStream` objects containing the converted file
   data, in the same order as `sources`.
+  Metadata of `ByteStream` sources is preserved.
 
 **Raises:**
 
@@ -185,6 +186,7 @@ This is the asynchronous version of the `run` method with the same parameters an
 - <code>LibreOfficeFileConverterOutput</code> – A dictionary with the following key:
 - `output`: List of `ByteStream` objects containing the converted file
   data, in the same order as `sources`.
+  Metadata of `ByteStream` sources is preserved.
 
 **Raises:**
 
