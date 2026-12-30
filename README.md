@@ -176,7 +176,7 @@
 | haystack/document\_stores/errors/\_\_init\_\_.py                           |        2 |        0 |    100% |           |
 | haystack/document\_stores/errors/errors.py                                 |        6 |        0 |    100% |           |
 | haystack/document\_stores/in\_memory/\_\_init\_\_.py                       |        5 |        0 |    100% |           |
-| haystack/document\_stores/in\_memory/document\_store.py                    |      482 |       15 |     97% |519-520, 531, 638, 722, 775, 777, 805-806, 866, 1011, 1013, 1031, 1036-1037 |
+| haystack/document\_stores/in\_memory/document\_store.py                    |      484 |       15 |     97% |522-523, 534, 641, 725, 778, 780, 808-809, 869, 1014, 1016, 1034, 1039-1040 |
 | haystack/document\_stores/types/\_\_init\_\_.py                            |        4 |        0 |    100% |           |
 | haystack/document\_stores/types/filter\_policy.py                          |       70 |       10 |     86% |27, 40-41, 203, 211-217, 263-268, 272-278 |
 | haystack/document\_stores/types/policy.py                                  |        6 |        0 |    100% |           |
@@ -248,7 +248,7 @@
 | haystack/tools/agent\_tool.py                                              |       55 |        0 |    100% |           |
 | haystack/tools/component\_tool.py                                          |      125 |        3 |     98% |413-414, 458 |
 | haystack/tools/errors.py                                                   |        6 |        0 |    100% |           |
-| haystack/tools/from\_function.py                                           |       70 |        0 |    100% |           |
+| haystack/tools/from\_function.py                                           |       74 |        0 |    100% |           |
 | haystack/tools/parameters\_schema\_utils.py                                |      131 |        5 |     96% |122, 162-163, 225-228 |
 | haystack/tools/pipeline\_tool.py                                           |       30 |        2 |     93% |  240, 243 |
 | haystack/tools/searchable\_toolset.py                                      |      131 |        0 |    100% |           |
@@ -268,7 +268,7 @@
 | haystack/utils/auth.py                                                     |      105 |        6 |     94% |22, 116, 124, 128, 133, 161 |
 | haystack/utils/azure.py                                                    |        6 |        2 |     67% |     15-16 |
 | haystack/utils/base\_serialization.py                                      |      155 |        9 |     94% |213-216, 240, 251, 381-385 |
-| haystack/utils/callable\_serialization.py                                  |       69 |       10 |     86% |38-39, 60, 64, 121-123, 133, 144, 175 |
+| haystack/utils/callable\_serialization.py                                  |       72 |        9 |     88% |38-39, 60, 64, 123-125, 135, 146 |
 | haystack/utils/dataclasses.py                                              |       22 |        0 |    100% |           |
 | haystack/utils/deserialization.py                                          |       18 |        1 |     94% |        54 |
 | haystack/utils/device.py                                                   |      216 |       17 |     92% |237-239, 325-327, 364, 403, 456, 477, 493, 521-524, 548-549 |
@@ -286,7 +286,7 @@
 | haystack/utils/type\_serialization.py                                      |      144 |        6 |     96% |106, 108, 260-261, 269, 285 |
 | haystack/utils/url\_validation.py                                          |        4 |        0 |    100% |           |
 | haystack/version.py                                                        |        5 |        2 |     60% |      9-10 |
-| **TOTAL**                                                                  | **19669** |  **583** | **97%** |           |
+| **TOTAL**                                                                  | **19678** |  **582** | **97%** |           |
 
 
 ## Setup coverage badge
