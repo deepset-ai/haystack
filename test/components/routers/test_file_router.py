@@ -426,6 +426,15 @@ class TestFileTypeRouter:
         assert test_file in output[custom_mime]
         assert "unclassified" not in output
 
+    def test_additional_mimetypes_override_built_in_mapping(self, tmp_path):
+        test_file = tmp_path / "readme.md"
+        test_file.touch()
+
+        router = FileTypeRouter(mime_types=["text/x-md"], additional_mimetypes={"text/x-md": ".md"})
+        output = router.run(sources=[test_file])
+
+        assert output == {"text/x-md": [test_file]}
+
     def test_serde_in_pipeline(self):
         """
         Test if a pipeline containing the component can be serialized and deserialized without errors.

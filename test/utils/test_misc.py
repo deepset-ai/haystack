@@ -229,3 +229,7 @@ class TestGuessMimeType:
     def test_other_extensions_still_use_the_system_guess(self):
         with patch("haystack.utils.misc.mimetypes.guess_type", return_value=("application/pdf", None)):
             assert _guess_mime_type(Path("doc.pdf")) == "application/pdf"
+
+    def test_additional_mimetypes_override_built_in_mapping(self):
+        assert _guess_mime_type(Path("a.md"), {"text/x-md": ".md"}) == "text/x-md"
+        assert _guess_mime_type(Path("data.csv"), {"text/x-csv": ".csv"}) == "text/x-csv"

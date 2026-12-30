@@ -183,7 +183,7 @@ class FileTypeRouter:
                     mime_types["failed"].append(source)
                     continue
 
-                mime_type = _guess_mime_type(source)
+                mime_type = _guess_mime_type(source, self._additional_mimetypes)
 
             elif isinstance(source, ByteStream):
                 mime_type = source.mime_type
