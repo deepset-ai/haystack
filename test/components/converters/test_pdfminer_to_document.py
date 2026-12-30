@@ -15,6 +15,33 @@ from haystack.components.preprocessors import DocumentSplitter
 from haystack.dataclasses import ByteStream
 
 
+def _minimal_pdf_with_link(indirect_uri: bool) -> bytes:
+    """One-page PDF with a single link annotation whose /URI is a direct string or an indirect object."""
+    objs = {
+        1: b"<< /Type /Catalog /Pages 2 0 R >>",
+        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R "
+        b"/Resources << /Font << /F1 5 0 R >> >> /Annots [6 0 R] >>",
+        5: b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    }
+    stream = b"BT /F1 12 Tf 20 100 Td (Hello link) Tj ET"
+    objs[4] = b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream"
+    uri = b"7 0 R" if indirect_uri else b"(https://example.com/x)"
+    objs[6] = b"<< /Type /Annot /Subtype /Link /Rect [20 95 100 115] /A << /S /URI /URI " + uri + b" >> >>"
+    if indirect_uri:
+        objs[7] = b"(https://example.com/x)"
+    out, offsets = b"%PDF-1.4\n", {}
+    for num in sorted(objs):
+        offsets[num] = len(out)
+        out += b"%d 0 obj\n" % num + objs[num] + b"\nendobj\n"
+    xref, size = len(out), max(objs) + 1
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % size
+    for num in range(1, size):
+        out += b"%010d 00000 n \n" % offsets[num]
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (size, xref)
+    return out
+
+
 class TestPDFMinerToDocument:
     def test_run(self, test_files_path):
         """
@@ -311,6 +338,34 @@ class TestPDFMinerToDocument:
             converter_plain = PDFMinerToDocument(link_format="plain")
             text_plain = converter_plain._convert_page(mock_lt_page, mock_pdf_page)
             assert "https://example.com (https://example.com)" in text_plain
+
+    @pytest.mark.parametrize(
+        ("link_format", "expected"),
+        [
+            ("markdown", "[https://example.com/x](https://example.com/x)"),
+            ("plain", "https://example.com/x (https://example.com/x)"),
+        ],
+    )
+    def test_converter_with_indirect_uri(self, link_format, expected):
+        """
+        Test that a link annotation whose /URI is an indirect object (e.g. `/URI 7 0 R`) is resolved to the URL.
+        """
+        source = ByteStream(data=_minimal_pdf_with_link(indirect_uri=True))
+
+        content = PDFMinerToDocument(link_format=link_format).run(sources=[source])["documents"][0].content
+
+        assert expected in content
+        assert "PDFObjRef" not in content
+
+    def test_converter_with_direct_uri(self):
+        """
+        Negative control: a direct /URI string keeps working as before.
+        """
+        source = ByteStream(data=_minimal_pdf_with_link(indirect_uri=False))
+
+        content = PDFMinerToDocument(link_format="markdown").run(sources=[source])["documents"][0].content
+
+        assert "[https://example.com/x](https://example.com/x)" in content
 
     def test_malformed_annotation(self):
         from unittest.mock import MagicMock
