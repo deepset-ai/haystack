@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    Fixed ``SentenceSplitter`` joining sentences across two inch marks (e.g. ``27" ... 32"``) by requiring double quotes
+    in ``QUOTE_SPANS_RE`` not to be preceded by a word character.
