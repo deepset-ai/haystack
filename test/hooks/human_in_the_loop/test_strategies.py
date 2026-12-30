@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import asyncio
+import threading
 from typing import Any
 
 import pytest
@@ -10,6 +11,7 @@ import pytest
 from haystack.components.agents.state.state import State
 from haystack.components.agents.tool_calling import ToolNotFoundException, _run_tool
 from haystack.dataclasses import ChatMessage, ReasoningContent, ToolCall
+from haystack.hooks.human_in_the_loop.types.protocol import ConfirmationStrategy
 from haystack.hooks.human_in_the_loop import (
     AlwaysAskPolicy,
     AskOncePolicy,
@@ -689,7 +691,57 @@ class TrueAsyncConfirmationStrategy:
         return cls(**data.get("init_parameters", {}))
 
 
+class SyncOnlyConfirmationStrategy(ConfirmationStrategy):
+    def run(
+        self,
+        *,
+        tool_name: str,
+        tool_description: str,
+        tool_params: dict[str, Any],
+        tool_call_id: str | None = None,
+        confirmation_strategy_context: dict[str, Any] | None = None,
+    ) -> ToolExecutionDecision:
+        return ToolExecutionDecision(tool_name=tool_name, execute=False, feedback="no")
+
+
+class ThreadReportingSyncStrategy(ConfirmationStrategy):
+    def run(
+        self,
+        *,
+        tool_name: str,
+        tool_description: str,
+        tool_params: dict[str, Any],
+        tool_call_id: str | None = None,
+        confirmation_strategy_context: dict[str, Any] | None = None,
+    ) -> ToolExecutionDecision:
+        return ToolExecutionDecision(tool_name=tool_name, execute=False, feedback=threading.current_thread().name)
+
+
 class TestAsyncConfirmationStrategies:
+    @pytest.mark.asyncio
+    async def test_sync_only_subclass_run_async(self, tools):
+        teds = await _run_confirmation_strategies_async(
+            confirmation_strategies={tools[0].name: SyncOnlyConfirmationStrategy()},
+            messages_with_tool_calls=[
+                ChatMessage.from_assistant(tool_calls=[ToolCall(tools[0].name, {"a": 1, "b": 2}, id="1")])
+            ],
+            tools=tools,
+        )
+
+        assert len(teds) == 1
+        assert teds[0].execute is False
+        assert teds[0].tool_call_id == "1"
+
+    @pytest.mark.asyncio
+    async def test_sync_only_subclass_run_async_runs_off_event_loop(self):
+        strategy = ThreadReportingSyncStrategy()
+
+        decision = await strategy.run_async(
+            tool_name="test_tool", tool_description="A test tool", tool_params={}, tool_call_id="1"
+        )
+
+        assert decision.feedback != threading.current_thread().name
+
     @pytest.mark.asyncio
     async def test_async_strategy_confirm(self):
         strategy = TrueAsyncConfirmationStrategy(delay=0.01, decision="confirm")
