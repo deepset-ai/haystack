@@ -453,6 +453,32 @@ def test_secondary_splits_without_headings_preserve_independent_input_header_met
     assert doc.meta == {"header": "Existing", "parent_headers": ["Original"]}
 
 
+@pytest.mark.parametrize("keep_headers", [False, True])
+@pytest.mark.parametrize("split_length", [2, 64])
+def test_secondary_split_repeated_sections_get_unique_ids(keep_headers, split_length):
+    # Two identical sections must not share a document ID, or indexing with
+    # DuplicatePolicy.OVERWRITE silently drops one of them.
+    text = (
+        "# Library event\n"
+        "Doors open at nine.\n"
+        "## Shuttle arrival\n"
+        "12 visitors\n"
+        "## Shuttle arrival\n"
+        "12 visitors\n"
+        "## Walk-ins\n"
+        "6 visitors\n"
+    )
+    splitter = MarkdownHeaderSplitter(keep_headers=keep_headers, secondary_split="word", split_length=split_length)
+
+    split_docs = splitter.run(documents=[Document(content=text)])["documents"]
+
+    assert "".join(doc.content or "" for doc in split_docs).count("12 visitors") == 2
+    assert len({doc.id for doc in split_docs}) == len(split_docs)
+    # IDs are deterministic, so re-indexing replaces the same chunks instead of duplicating them.
+    rerun_docs = splitter.run(documents=[Document(content=text)])["documents"]
+    assert [doc.id for doc in rerun_docs] == [doc.id for doc in split_docs]
+
+
 def test_secondary_split_keeps_content_before_embedded_header():
     """With keep_headers=False, prose before an embedded lower-level header must
     not be dropped during the secondary split."""
