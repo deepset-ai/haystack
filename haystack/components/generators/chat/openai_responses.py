@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import asyncio
 import json
 from datetime import datetime
 from typing import Any, ClassVar
@@ -633,12 +634,20 @@ class OpenAIResponsesChatGenerator:
         component_info = ComponentInfo.from_component(self)
         chunks: list[StreamingChunk] = []
 
-        for openai_chunk in responses:
-            chunk_delta = _convert_response_chunk_to_streaming_chunk(
-                chunk=openai_chunk, previous_chunks=chunks, component_info=component_info
-            )
-            chunks.append(chunk_delta)
-            callback(chunk_delta)
+        try:
+            for openai_chunk in responses:
+                chunk_delta = _convert_response_chunk_to_streaming_chunk(
+                    chunk=openai_chunk, previous_chunks=chunks, component_info=component_info
+                )
+                chunks.append(chunk_delta)
+                callback(chunk_delta)
+        except BaseException:
+            # Same as the async path: close the stream when the callback raises or the run is interrupted.
+            try:
+                responses.close()
+            except Exception as close_error:
+                logger.warning("Failed to close the OpenAI Responses stream: {error}", error=close_error)
+            raise
         chat_message = _convert_streaming_chunks_to_chat_message(chunks=chunks)
         return [chat_message]
 
@@ -647,12 +656,25 @@ class OpenAIResponsesChatGenerator:
     ) -> list[ChatMessage]:
         component_info = ComponentInfo.from_component(self)
         chunks: list[StreamingChunk] = []
-        async for openai_chunk in responses:
-            chunk_delta = _convert_response_chunk_to_streaming_chunk(
-                chunk=openai_chunk, previous_chunks=chunks, component_info=component_info
-            )
-            chunks.append(chunk_delta)
-            await _invoke_streaming_callback(callback, chunk_delta)
+        try:
+            async for openai_chunk in responses:
+                chunk_delta = _convert_response_chunk_to_streaming_chunk(
+                    chunk=openai_chunk, previous_chunks=chunks, component_info=component_info
+                )
+                chunks.append(chunk_delta)
+                await _invoke_streaming_callback(callback, chunk_delta)
+        except BaseException:
+            # Close the stream when the task is cancelled or the callback raises, so the provider stops sending
+            # events. A completed stream is already closed by the SDK and needs no second close.
+            try:
+                # asyncio.shield ensures the close operation completes even when the task is being cancelled
+                # https://docs.python.org/3/library/asyncio-task.html#shielding-from-cancellation
+                await asyncio.shield(responses.close())
+            except Exception as close_error:
+                # A close failure must not replace the cancellation or the error that ended the stream.
+                logger.warning("Failed to close the OpenAI Responses stream: {error}", error=close_error)
+            raise
+
         chat_message = _convert_streaming_chunks_to_chat_message(chunks=chunks)
         return [chat_message]
 
