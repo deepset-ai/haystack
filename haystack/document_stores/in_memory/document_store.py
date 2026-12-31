@@ -287,7 +287,9 @@ class InMemoryDocumentStore:
         :returns:
             A list of tokens.
         """
-        text = unicodedata.normalize("NFC", text.lower())
+        # Python lowercases the Turkish capital "İ" to "i" plus a combining dot above (U+0307). Drop the redundant dot
+        # so that "İstanbul" and "istanbul" give the same token.
+        text = unicodedata.normalize("NFC", text.lower().replace("i\u0307", "i"))
         return self.tokenizer(text)
 
     def _score_bm25l(self, query: str, documents: list[Document]) -> list[tuple[Document, float]]:

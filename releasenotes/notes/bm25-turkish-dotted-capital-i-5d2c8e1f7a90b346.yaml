@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    BM25 retrieval in ``InMemoryDocumentStore`` now ignores case for the Turkish and Azerbaijani capital letter "İ".
+    Before, the query "istanbul" did not find a document containing "İstanbul".

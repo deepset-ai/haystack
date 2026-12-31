@@ -1387,6 +1387,21 @@ class TestMemoryDocumentStore(
         results = in_memory_doc_store.bm25_retrieval(query="தமிழ்", top_k=3)
         assert [doc.content for doc in results] == [tamil]
 
+    @pytest.mark.parametrize(
+        ("content", "query"),
+        [
+            ("İstanbul en kalabalık şehirdir.", "istanbul"),
+            ("istanbul en kalabalık şehirdir.", "İSTANBUL"),
+            # Decomposed form of the same letter: "I" followed by a combining dot above
+            ("I\u0307stanbul en kalabalık şehirdir.", "istanbul"),
+        ],
+    )
+    def test_bm25_retrieval_ignores_case_of_turkish_dotted_i(self, in_memory_doc_store, content, query):
+        in_memory_doc_store.write_documents([Document(content=content), Document(content="Ankara başkenttir.")])
+
+        results = in_memory_doc_store.bm25_retrieval(query=query)
+        assert [doc.content for doc in results] == [content]
+
     def test_bm25_retrieval_with_single_char_query(self, in_memory_doc_store):
         docs = [
             Document(content="C programming language"),
