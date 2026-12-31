@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    ``ConditionalRouter.run()`` now defaults omitted ``optional_variables`` to
+    ``None`` when called directly, matching pipeline execution behavior.

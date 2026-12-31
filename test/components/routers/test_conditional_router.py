@@ -997,26 +997,67 @@ class TestRouter:
             router.run(value="not_an_int")
 
     def test_conditional_router_passthrough_optional_variable_routes_none(self):
-        """Test that a passthrough variable in optional_variables routes None when the pipeline omits it.
-
-        optional_variables registers the input with default=None. Inside a pipeline, missing optional
-        inputs are filled with their default before run() is called. We simulate that here by passing
-        maybe_value=None explicitly.
-        """
+        """Test that a passthrough variable in optional_variables routes None when omitted or passed as None."""
         routes: list[Route] = [
             {
                 "condition": "{{True}}",
                 "output": "maybe_value",
                 "output_name": "out",
-                "output_type": str,
+                "output_type": str | None,  # type: ignore[typeddict-item]
                 "output_passthrough": True,
             }
         ]
 
-        router = ConditionalRouter(routes, optional_variables=["maybe_value"])
-        # Simulate pipeline behaviour: optional input not connected → filled with default None
-        result = router.run(maybe_value=None)
-        assert result == {"out": None}
+        router = ConditionalRouter(routes, optional_variables=["maybe_value"], validate_output_type=True)
+        # Direct call with omitted optional variable defaults to None
+        assert router.run() == {"out": None}
+        # Explicit None and explicit non-None values still work as expected
+        assert router.run(maybe_value=None) == {"out": None}
+        assert router.run(maybe_value="hello") == {"out": "hello"}
+
+    def test_conditional_router_optional_variable_defaults_to_none_in_condition_and_output(self):
+        """Test that omitted optional_variables default to None in direct run() calls."""
+        routes: list[Route] = [
+            {
+                "condition": "{{ x is none }}",
+                "output": "{{ x }}",
+                "output_name": "missing",
+                "output_type": str | None,  # type: ignore[typeddict-item]
+            },
+            {
+                "condition": "{{ True }}",
+                "output": "{{ x }}",
+                "output_name": "present",
+                "output_type": str | int | bool,  # type: ignore[typeddict-item]
+            },
+        ]
+
+        router = ConditionalRouter(routes, optional_variables=["x"], validate_output_type=True)
+
+        assert router.run() == {"missing": None}
+        assert router.run(x=None) == {"missing": None}
+        # Explicit falsy values must not be overwritten by the None default
+        assert router.run(x="") == {"present": ""}
+        assert router.run(x=0) == {"present": 0}
+        assert router.run(x=False) == {"present": False}
+        assert router.run(x="value") == {"present": "value"}
+
+    def test_conditional_router_optional_variable_output_template_omitted(self):
+        """Test that an output template referencing an omitted optional variable evaluates to None, not ''."""
+        routes: list[Route] = [
+            {
+                "condition": "{{ True }}",
+                "output": "{{ x }}",
+                "output_name": "out",
+                "output_type": str | None,  # type: ignore[typeddict-item]
+            }
+        ]
+
+        router = ConditionalRouter(routes, optional_variables=["x"])
+        assert router.run() == {"out": None}
+
+        unsafe_router = ConditionalRouter(routes, optional_variables=["x"], unsafe=True)
+        assert unsafe_router.run() == {"out": None}
 
     def test_conditional_router_passthrough_skips_output_template_validation(self):
         """Test that an invalid Jinja2 string in output is accepted when output_passthrough is True."""

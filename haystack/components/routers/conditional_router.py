@@ -422,6 +422,9 @@ class ConditionalRouter:
             If type validation is enabled and the route output doesn't match the declared type, or if
             `output_passthrough` is `True` and the variable named in `output` is not found in kwargs.
         """
+        for optional_var_name in self.optional_variables:
+            kwargs.setdefault(optional_var_name, None)
+
         for route in self.routes:
             # Separate try so all condition errors, including ValueError, raise RouteConditionException.
             try:
