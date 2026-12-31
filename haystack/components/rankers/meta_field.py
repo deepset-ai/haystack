@@ -5,7 +5,7 @@
 from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Literal
 
 from dateutil.parser import parse as date_parse
@@ -23,8 +23,14 @@ def _parse_date(value: str) -> datetime:
     ``dateutil`` fills the parts a value leaves out from the current date, so ``"2024"`` would mean December 27,
     2024 today and January 1, 2024 in January, and the ranking would change from one day to the next. Completing a
     partial date to the start of its period keeps the ranking stable, as the metadata filters already do.
+
+    A value that carries a UTC offset parses to an aware datetime, which cannot be compared with the naive ones. It is
+    converted to UTC and made naive, so the comparison stays total.
     """
-    return date_parse(value, default=datetime(1, 1, 1))
+    parsed = date_parse(value, default=datetime(1, 1, 1))
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
+    return parsed
 
 
 @component

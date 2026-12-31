@@ -121,6 +121,20 @@ class TestMetaFieldRanker:
         assert _parse_date("2024-06") == datetime(2024, 6, 1)
         assert _parse_date("2024-06-15") == datetime(2024, 6, 15)
 
+    def test_meta_value_type_date_compares_a_timezone_aware_value_as_utc(self):
+        """
+        A value with a UTC offset cannot be compared with a naive one, so it is read as UTC and made naive.
+        """
+        assert _parse_date("2024-06-01T00:00:00+05:00") == datetime(2024, 5, 31, 19, 0)
+
+    def test_meta_value_type_date_ranks_aware_and_partial_values_together(self):
+        ranker = MetaFieldRanker(meta_field="rating", weight=1.0, meta_value_type="date")
+        docs_before = [
+            Document(content="abc", meta={"rating": value}) for value in ["2024", "2024-06-01T00:00:00+05:00"]
+        ]
+        docs_after = ranker.run(documents=docs_before)["documents"]
+        assert [doc.meta["rating"] for doc in docs_after] == ["2024-06-01T00:00:00+05:00", "2024"]
+
     def test_meta_value_type_date_ranks_a_partial_date_before_a_later_full_date_in_the_same_year(self):
         ranker = MetaFieldRanker(meta_field="rating", weight=1.0, meta_value_type="date")
         docs_before = [Document(content="abc", meta={"rating": value}) for value in ["2024", "2024-06-15"]]
