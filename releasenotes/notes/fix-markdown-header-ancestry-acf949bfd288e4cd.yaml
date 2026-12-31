@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    ``MarkdownHeaderSplitter`` preserves ancestor headings in ``parent_headers``
+    when splitting only at child heading levels.
