@@ -196,6 +196,11 @@ class TestExpandPageRange:
         with pytest.raises(ValueError, match="No valid page numbers"):
             expand_page_range([])
 
+    @pytest.mark.parametrize("page", [True, False])
+    def test_boolean_page_raises_value_error(self, page):
+        with pytest.raises(ValueError, match="Invalid page range"):
+            expand_page_range([1, page])
+
     def test_invalid_string_raises_value_error(self):
         with pytest.raises(ValueError, match="Invalid page range"):
             expand_page_range(["abc"])

@@ -1,0 +1,4 @@
+---
+fixes:
+  - |
+    ``expand_page_range`` now rejects boolean values instead of treating them as page numbers.

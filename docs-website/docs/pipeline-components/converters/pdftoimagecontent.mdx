@@ -40,6 +40,8 @@ This component is often used in query pipelines just before a `ChatPromptBuilder
 
 ## Usage
 
+Pass `page_range` as a list of page numbers or ranges, such as `[1, "3-5"]`. Boolean entries raise `ValueError`.
+
 ### On its own
 
 ```python
@@ -99,7 +101,7 @@ sources = ["flan_paper.pdf"]
 
 result = pipeline.run(
     data={
-        "image_converter": {"sources": ["flan_paper.pdf"], "page_range": "9"},
+        "image_converter": {"sources": ["flan_paper.pdf"], "page_range": [9]},
         "chat_prompt_builder": {"question": "What is the main takeaway of Figure 6?"},
     },
 )

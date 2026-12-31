@@ -65,7 +65,7 @@ def expand_page_range(page_range: list[str | int]) -> list[int]:
     expanded_page_range = []
 
     for page in page_range:
-        if isinstance(page, int):
+        if isinstance(page, int) and not isinstance(page, bool):
             # check if it's a range wrongly passed as an integer expression
             if "-" in str(page):
                 msg = "range must be a string in the format 'start-end'"
