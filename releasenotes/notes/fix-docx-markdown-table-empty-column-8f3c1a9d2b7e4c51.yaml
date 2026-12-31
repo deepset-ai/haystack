@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    ``DOCXToDocument`` with ``table_format="markdown"`` now writes a valid Markdown table when a column is empty in
+    every row. Before, the separator row had no dash for that column, so the output was not read as a table.
