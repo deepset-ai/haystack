@@ -770,3 +770,274 @@ class TestPipeline:
         p.connect("producer.label", "receiver.texts")
 
         assert await p.run_async({}) == {"receiver": {"result": ["a"]}}
+
+    def test_run_greedy_variadic_multiple_senders(self):
+        events: list[str] = []
+
+        @component
+        class Producer:
+            def __init__(self, name: str):
+                self.name = name
+
+            @component.output_types(out=int)
+            def run(self, x: int) -> dict[str, int]:
+                events.append(self.name)
+                return {"out": x}
+
+        @component
+        class GreedyConsumer:
+            def __init__(self):
+                self.total = 0
+                self.calls = 0
+                self.received: list[list[int]] = []
+
+            @component.output_types(total=int)
+            def run(self, values: GreedyVariadic[int]) -> dict[str, int]:
+                events.append("g")
+                self.calls += 1
+                vals = list(values)
+                self.received.append(vals)
+                self.total += sum(vals)
+                return {"total": self.total}
+
+        p = Pipeline()
+        g = GreedyConsumer()
+        p.add_component("a", Producer("a"))
+        p.add_component("b", Producer("b"))
+        p.add_component("g", g)
+        p.connect("a.out", "g.values")
+        p.connect("b.out", "g.values")
+
+        result = p.run({"a": {"x": 1}, "b": {"x": 2}})
+        assert g.calls == 2
+        assert g.received == [[1], [2]]
+        assert events == ["a", "g", "b", "g"]
+        assert result == {"g": {"total": 3}}
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("concurrency_limit", [1, 4])
+    async def test_run_async_greedy_variadic_multiple_senders(self, concurrency_limit):
+        @component
+        class Producer:
+            @component.output_types(out=int)
+            def run(self, x: int) -> dict[str, int]:
+                return {"out": x}
+
+        @component
+        class GreedyConsumer:
+            def __init__(self):
+                self.total = 0
+                self.calls = 0
+                self.received: list[list[int]] = []
+
+            @component.output_types(total=int)
+            def run(self, values: GreedyVariadic[int]) -> dict[str, int]:
+                self.calls += 1
+                vals = list(values)
+                self.received.append(vals)
+                self.total += sum(vals)
+                return {"total": self.total}
+
+        p = Pipeline()
+        g = GreedyConsumer()
+        p.add_component("a", Producer())
+        p.add_component("b", Producer())
+        p.add_component("g", g)
+        p.connect("a.out", "g.values")
+        p.connect("b.out", "g.values")
+
+        result = await p.run_async({"a": {"x": 1}, "b": {"x": 2}}, concurrency_limit=concurrency_limit)
+        assert g.calls == 2
+        assert sorted(g.received) == [[1], [2]]
+        assert result == {"g": {"total": 3}}
+
+    def test_run_greedy_variadic_multiple_senders_with_no_output_branch(self):
+        @component
+        class ConditionalProducer:
+            @component.output_types(out=int)
+            def run(self, x: int | None = None) -> dict[str, int]:
+                if x is None:
+                    return {}
+                return {"out": x}
+
+        @component
+        class GreedyConsumer:
+            def __init__(self):
+                self.total = 0
+                self.calls = 0
+
+            @component.output_types(total=int)
+            def run(self, values: GreedyVariadic[int]) -> dict[str, int]:
+                self.calls += 1
+                self.total += sum(values)
+                return {"total": self.total}
+
+        p = Pipeline()
+        g = GreedyConsumer()
+        p.add_component("a", ConditionalProducer())
+        p.add_component("b", ConditionalProducer())
+        p.add_component("c", ConditionalProducer())
+        p.add_component("g", g)
+        p.connect("a.out", "g.values")
+        p.connect("b.out", "g.values")
+        p.connect("c.out", "g.values")
+
+        result = p.run({"a": {"x": 1}, "b": {"x": None}, "c": {"x": 3}})
+        assert g.calls == 2
+        assert result == {"g": {"total": 4}}
+
+    @pytest.mark.asyncio
+    async def test_run_async_greedy_variadic_multiple_senders_with_no_output_branch(self):
+        @component
+        class ConditionalProducer:
+            @component.output_types(out=int)
+            def run(self, x: int | None = None) -> dict[str, int]:
+                if x is None:
+                    return {}
+                return {"out": x}
+
+        @component
+        class GreedyConsumer:
+            def __init__(self):
+                self.total = 0
+                self.calls = 0
+
+            @component.output_types(total=int)
+            def run(self, values: GreedyVariadic[int]) -> dict[str, int]:
+                self.calls += 1
+                self.total += sum(values)
+                return {"total": self.total}
+
+        p = Pipeline()
+        g = GreedyConsumer()
+        p.add_component("a", ConditionalProducer())
+        p.add_component("b", ConditionalProducer())
+        p.add_component("c", ConditionalProducer())
+        p.add_component("g", g)
+        p.connect("a.out", "g.values")
+        p.connect("b.out", "g.values")
+        p.connect("c.out", "g.values")
+
+        result = await p.run_async({"a": {"x": 1}, "b": {"x": None}, "c": {"x": 3}})
+        assert g.calls == 2
+        assert result == {"g": {"total": 4}}
+
+    def test_run_greedy_variadic_single_sender_multiple_outputs(self):
+        @component
+        class DualProducer:
+            @component.output_types(first=int, second=int)
+            def run(self) -> dict[str, int]:
+                return {"first": 10, "second": 20}
+
+        @component
+        class GreedyConsumer:
+            def __init__(self):
+                self.total = 0
+                self.calls = 0
+
+            @component.output_types(total=int)
+            def run(self, values: GreedyVariadic[int]) -> dict[str, int]:
+                self.calls += 1
+                self.total += sum(values)
+                return {"total": self.total}
+
+        p = Pipeline()
+        g = GreedyConsumer()
+        p.add_component("producer", DualProducer())
+        p.add_component("g", g)
+        p.connect("producer.first", "g.values")
+        p.connect("producer.second", "g.values")
+
+        result = p.run({})
+        assert g.calls == 2
+        assert result == {"g": {"total": 30}}
+
+    @pytest.mark.asyncio
+    async def test_run_async_greedy_variadic_single_sender_multiple_outputs(self):
+        @component
+        class DualProducer:
+            @component.output_types(first=int, second=int)
+            def run(self) -> dict[str, int]:
+                return {"first": 10, "second": 20}
+
+        @component
+        class GreedyConsumer:
+            def __init__(self):
+                self.total = 0
+                self.calls = 0
+
+            @component.output_types(total=int)
+            def run(self, values: GreedyVariadic[int]) -> dict[str, int]:
+                self.calls += 1
+                self.total += sum(values)
+                return {"total": self.total}
+
+        p = Pipeline()
+        g = GreedyConsumer()
+        p.add_component("producer", DualProducer())
+        p.add_component("g", g)
+        p.connect("producer.first", "g.values")
+        p.connect("producer.second", "g.values")
+
+        result = await p.run_async({})
+        assert g.calls == 2
+        assert result == {"g": {"total": 30}}
+
+    def test_run_greedy_variadic_user_input_and_sender(self):
+        @component
+        class Producer:
+            @component.output_types(out=int)
+            def run(self, x: int) -> dict[str, int]:
+                return {"out": x}
+
+        @component
+        class GreedyConsumer:
+            def __init__(self):
+                self.total = 0
+                self.calls = 0
+
+            @component.output_types(total=int)
+            def run(self, values: GreedyVariadic[int]) -> dict[str, int]:
+                self.calls += 1
+                self.total += sum(values)
+                return {"total": self.total}
+
+        p = Pipeline()
+        g = GreedyConsumer()
+        p.add_component("a", Producer())
+        p.add_component("g", g)
+        p.connect("a.out", "g.values")
+
+        result = p.run({"g": {"values": 10}, "a": {"x": 20}})
+        assert g.calls == 2
+        assert result == {"g": {"total": 30}}
+
+    @pytest.mark.asyncio
+    async def test_run_async_greedy_variadic_user_input_and_sender(self):
+        @component
+        class Producer:
+            @component.output_types(out=int)
+            def run(self, x: int) -> dict[str, int]:
+                return {"out": x}
+
+        @component
+        class GreedyConsumer:
+            def __init__(self):
+                self.total = 0
+                self.calls = 0
+
+            @component.output_types(total=int)
+            def run(self, values: GreedyVariadic[int]) -> dict[str, int]:
+                self.calls += 1
+                self.total += sum(values)
+                return {"total": self.total}
+
+        p = Pipeline()
+        g = GreedyConsumer()
+        p.add_component("a", Producer())
+        p.add_component("g", g)
+        p.connect("a.out", "g.values")
+
+        result = await p.run_async({"g": {"values": 10}, "a": {"x": 20}})
+        assert g.calls == 2
+        assert result == {"g": {"total": 30}}

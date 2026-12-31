@@ -26,6 +26,7 @@ from haystack.core.pipeline.breakpoint import (
     _validate_break_point_against_pipeline,
     _validate_pipeline_snapshot_against_pipeline,
 )
+from haystack.core.pipeline.component_checks import _NoOutputProduced, is_any_greedy_socket_ready
 from haystack.core.pipeline.utils import _deepcopy_with_exceptions
 from haystack.core.serialization_security import mark_deserialization_internal
 from haystack.dataclasses import AsyncStreamingCallbackT, StreamingCallbackT, StreamingChunk, select_streaming_callback
@@ -529,7 +530,15 @@ class Pipeline(PipelineBase):
                     pipeline_outputs[component_name] = component_pipeline_outputs
                 else:
                     pipeline_outputs.pop(component_name, None)
-                if self._is_queue_stale(priority_queue):
+
+                has_greedy_update = is_any_greedy_socket_ready(component, inputs.get(component_name, {})) or any(
+                    receiver_socket.is_greedy
+                    and not isinstance(
+                        component_outputs.get(sender_socket.name, _NoOutputProduced()), _NoOutputProduced
+                    )
+                    for _, sender_socket, receiver_socket, _ in cached_receivers[component_name]
+                )
+                if self._is_queue_stale(priority_queue, has_greedy_update=has_greedy_update):
                     priority_queue = self._fill_queue(ordered_component_names, inputs, component_visits)
 
             if isinstance(break_point, Breakpoint):
