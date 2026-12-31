@@ -28,8 +28,11 @@ if TYPE_CHECKING:
 
 
 def _split_tool_name(name: str) -> str:
-    """Return the tool name with snake_case and camelCase boundaries replaced by spaces."""
-    return re.sub(r"_|(?<=[a-z0-9])(?=[A-Z])", " ", name)
+    """Return search terms for snake_case and camelCase names, including words after acronyms."""
+    words = re.sub(r"_|(?<=[a-z0-9])(?=[A-Z])", " ", name)
+    # Keep the previously indexed token (PDFReport) alongside its parts (PDF and Report).
+    # A trailing plural "s" belongs to the acronym (URLs), not a new word (Ls).
+    return re.sub(r"\b([A-Z]{2,})([A-Z](?!s\b)[a-z]\w*)", r"\g<0> \1 \2", words)
 
 
 class SearchableToolset(Toolset):
