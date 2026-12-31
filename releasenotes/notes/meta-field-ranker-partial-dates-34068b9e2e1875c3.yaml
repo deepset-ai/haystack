@@ -1,0 +1,7 @@
+---
+fixes:
+  - |
+    ``MetaFieldRanker`` with ``meta_value_type="date"`` now completes a partial date to the start of its period
+    instead of filling the missing parts from the current date. With values such as ``"2024"`` or ``"2024-06"`` the
+    ranking of the same Documents no longer changes from one day to the next, and a partial date ranks before a later
+    full date in the same period. The metadata filters already parse partial dates this way.
