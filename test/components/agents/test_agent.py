@@ -750,6 +750,44 @@ class TestAgentRun:
         # With no tools the loop always exits after the first reply, reporting the "text" exit reason.
         assert response["exit_reason"] == "text"
 
+    def test_no_tools_with_tool_call_only_reply_reports_pending_tool_calls(self, weather_tool):
+        # The tool is registered on the Agent but disabled for this run with tools=[]; the generator still
+        # returns a call to it. Dispatch must stay disabled, and the unresolved request must not be
+        # reported as a complete text reply.
+        tool_call_message = ChatMessage.from_assistant(
+            tool_calls=[ToolCall(tool_name="weather_tool", arguments={"location": "Berlin"})]
+        )
+        agent = Agent(
+            chat_generator=MockChatGenerator(responses=[tool_call_message, "Berlin is sunny."]),
+            tools=[weather_tool],
+            max_agent_steps=2,
+        )
+
+        response = agent.run(messages=[ChatMessage.from_user("Weather in Berlin?")], tools=[])
+
+        assert response["exit_reason"] == "pending_tool_calls"
+        assert response["last_message"].text is None
+        assert len(response["last_message"].tool_calls) == 1
+        assert response["tool_call_counts"] == {}
+
+    @pytest.mark.asyncio
+    async def test_no_tools_with_tool_call_only_reply_reports_pending_tool_calls_async(self, weather_tool):
+        tool_call_message = ChatMessage.from_assistant(
+            tool_calls=[ToolCall(tool_name="weather_tool", arguments={"location": "Berlin"})]
+        )
+        agent = Agent(
+            chat_generator=MockChatGenerator(responses=[tool_call_message, "Berlin is sunny."]),
+            tools=[weather_tool],
+            max_agent_steps=2,
+        )
+
+        response = await agent.run_async(messages=[ChatMessage.from_user("Weather in Berlin?")], tools=[])
+
+        assert response["exit_reason"] == "pending_tool_calls"
+        assert response["last_message"].text is None
+        assert len(response["last_message"].tool_calls) == 1
+        assert response["tool_call_counts"] == {}
+
     def test_no_tools_with_chat_generator_without_tools_support(self):
         chat_generator = MockChatGeneratorWithoutTools()
         agent = Agent(chat_generator=chat_generator, max_agent_steps=1)
