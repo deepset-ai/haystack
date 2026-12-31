@@ -1,0 +1,8 @@
+---
+features:
+  - |
+    Added ``RetrievalReportTracer`` in ``haystack.tracing``: an opt-in tracer that records a structured,
+    in-process report per retriever span (query, retriever name and type, runtime ``top_k``, retrieved
+    document ids/scores/ranks, and span latency) without retaining document content. Reports from one
+    pipeline run share a correlation id, which callers can supply with ``use_correlation_id`` to join a
+    report to their own logs. Retention is bounded by ``max_reports``.
