@@ -2,11 +2,14 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import json
+
 import pytest
+import torch
 
 from haystack.dataclasses import ChatMessage, ChatRole, ImageContent, ReasoningContent, TextContent, ToolCall
 from haystack.dataclasses.chat_message import ToolCallResult
-from haystack.utils.hf import convert_message_to_hf_format
+from haystack.utils.hf import convert_message_to_hf_format, deserialize_hf_model_kwargs, serialize_hf_model_kwargs
 
 
 def test_convert_message_to_hf_format():
@@ -140,4 +143,29 @@ def test_convert_message_to_hf_format_with_tool_call_and_reasoning():
         "tool_calls": [
             {"id": "123", "type": "function", "function": {"name": "weather", "arguments": {"city": "Paris"}}}
         ],
+    }
+
+
+def test_serialize_hf_model_kwargs_recurses_into_lists():
+    kwargs = {"dtype": torch.float32, "dtypes": [torch.float16, torch.bfloat16], "nested": {"dtypes": [torch.int8]}}
+    serialize_hf_model_kwargs(kwargs)
+    assert kwargs == {
+        "dtype": "torch.float32",
+        "dtypes": ["torch.float16", "torch.bfloat16"],
+        "nested": {"dtypes": ["torch.int8"]},
+    }
+    json.dumps(kwargs)
+
+
+def test_deserialize_hf_model_kwargs_recurses_into_lists():
+    kwargs = {
+        "dtype": "torch.float32",
+        "dtypes": ["torch.float16", "torch.bfloat16"],
+        "nested": {"dtypes": ["torch.int8"]},
+    }
+    deserialize_hf_model_kwargs(kwargs)
+    assert kwargs == {
+        "dtype": torch.float32,
+        "dtypes": [torch.float16, torch.bfloat16],
+        "nested": {"dtypes": [torch.int8]},
     }
