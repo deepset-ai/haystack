@@ -70,7 +70,7 @@ pipeline.connect("converter", "cleaner")
 pipeline.connect("cleaner", "splitter")
 pipeline.connect("splitter", "writer")
 
-pipeline.run({"converter": {"sources": file_names}})
+pipeline.run({"converter": {"sources": ["my_file.pdf"]}})
 ```
 
 ## Additional References
