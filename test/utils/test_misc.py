@@ -242,8 +242,17 @@ class TestMakeMetadataValueHashable:
         assert _make_metadata_value_hashable({1, 2}) == _make_metadata_value_hashable({2, 1})
         assert len({_make_metadata_value_hashable({1, 2}), _make_metadata_value_hashable({2, 1})}) == 1
 
-    def test_frozenset_value_passes_through_untagged(self):
-        assert _make_metadata_value_hashable(frozenset({1, 2})) == frozenset({1, 2})
+    def test_frozenset_value_is_hashable(self):
+        result = _make_metadata_value_hashable(frozenset({1, 2}))
+        assert result == ("frozenset", frozenset({1, 2}))
+        hash(result)
+
+    def test_frozenset_nested_in_list_and_dict(self):
+        assert _make_metadata_value_hashable([frozenset({1, 2})]) == ("list", (("frozenset", frozenset({1, 2})),))
+        assert _make_metadata_value_hashable({"a": frozenset({1, 2})}) == (
+            "dict",
+            frozenset((("a", ("frozenset", frozenset({1, 2}))),)),
+        )
 
     def test_set_nested_in_list_and_dict(self):
         assert _make_metadata_value_hashable([{1, 2}]) == ("list", (("set", frozenset({1, 2})),))
