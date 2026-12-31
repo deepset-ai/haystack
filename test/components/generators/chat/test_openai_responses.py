@@ -1422,8 +1422,8 @@ META_WITH_RATE_LIMIT_HEADERS = {
 }
 
 
-def test_sync_stream_closes_on_callback_error() -> None:
-    generator = OpenAIResponsesChatGenerator(api_key=Secret.from_token("test-api-key"))
+def _mock_sync_responses_stream(count: int) -> MagicMock:
+    """Return a mocked Stream that yields *count* text delta events."""
     events = [
         ResponseTextDeltaEvent(
             content_index=0,
@@ -1434,10 +1434,16 @@ def test_sync_stream_closes_on_callback_error() -> None:
             sequence_number=i,
             type="response.output_text.delta",
         )
-        for i in range(5)
+        for i in range(count)
     ]
     mock_stream = MagicMock()
     mock_stream.__iter__.return_value = iter(events)
+    return mock_stream
+
+
+def test_sync_stream_closes_on_callback_error() -> None:
+    generator = OpenAIResponsesChatGenerator(api_key=Secret.from_token("test-api-key"))
+    mock_stream = _mock_sync_responses_stream(count=5)
     received_chunks = []
 
     def streaming_callback(chunk: StreamingChunk) -> None:
@@ -1449,6 +1455,56 @@ def test_sync_stream_closes_on_callback_error() -> None:
 
     mock_stream.close.assert_called_once()
     assert len(received_chunks) == 1
+
+
+def test_sync_stream_closes_on_keyboard_interrupt() -> None:
+    generator = OpenAIResponsesChatGenerator(api_key=Secret.from_token("test-api-key"))
+    mock_stream = _mock_sync_responses_stream(count=5)
+    received_chunks = []
+
+    def streaming_callback(chunk: StreamingChunk) -> None:
+        received_chunks.append(chunk)
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        generator._handle_stream_response(mock_stream, streaming_callback)
+
+    mock_stream.close.assert_called_once()
+    assert len(received_chunks) == 1
+
+
+def test_sync_stream_close_error_does_not_mask_callback_error(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.WARNING)
+    generator = OpenAIResponsesChatGenerator(api_key=Secret.from_token("test-api-key"))
+    mock_stream = _mock_sync_responses_stream(count=5)
+    mock_stream.close.side_effect = RuntimeError("close failed")
+
+    def streaming_callback(chunk: StreamingChunk) -> None:
+        raise ValueError("callback failed")
+
+    with pytest.raises(ValueError, match="callback failed"):
+        generator._handle_stream_response(mock_stream, streaming_callback)
+
+    mock_stream.close.assert_called_once()
+    assert "Failed to close the OpenAI Responses stream" in caplog.text
+    assert "close failed" in caplog.text
+
+
+def test_sync_stream_not_closed_again_after_completion() -> None:
+    generator = OpenAIResponsesChatGenerator(api_key=Secret.from_token("test-api-key"))
+    mock_stream = _mock_sync_responses_stream(count=2)
+    received_chunks = []
+
+    def streaming_callback(chunk: StreamingChunk) -> None:
+        received_chunks.append(chunk)
+
+    replies = generator._handle_stream_response(mock_stream, streaming_callback)
+
+    assert [chunk.content for chunk in received_chunks] == ["chunk0", "chunk1"]
+    assert len(replies) == 1
+    assert replies[0].text == "chunk0chunk1"
+    # The OpenAI SDK closes a fully consumed stream itself; we only close streams left open by an error.
+    mock_stream.close.assert_not_called()
 
 
 class TestRateLimitHeaders:
