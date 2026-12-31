@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 
 def _split_tool_name(name: str) -> str:
     """Return the tool name with snake_case and camelCase boundaries replaced by spaces."""
-    return re.sub(r"_|(?<=[a-z0-9])(?=[A-Z])", " ", name)
+    return re.sub(r"_|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", name)
 
 
 class SearchableToolset(Toolset):
