@@ -12,6 +12,7 @@ from haystack import Document
 from haystack.utils.misc import (
     _deduplicate_documents,
     _guess_mime_type,
+    _make_metadata_value_hashable,
     _normalize_metadata_field_name,
     _parse_dict_from_json,
     _reciprocal_rank_fusion,
@@ -229,3 +230,37 @@ class TestGuessMimeType:
     def test_other_extensions_still_use_the_system_guess(self):
         with patch("haystack.utils.misc.mimetypes.guess_type", return_value=("application/pdf", None)):
             assert _guess_mime_type(Path("doc.pdf")) == "application/pdf"
+
+
+class TestMakeMetadataValueHashable:
+    def test_set_value_is_hashable(self):
+        result = _make_metadata_value_hashable({1, 2})
+        assert result == ("set", frozenset({1, 2}))
+        hash(result)
+
+    def test_set_value_is_order_insensitive(self):
+        assert _make_metadata_value_hashable({1, 2}) == _make_metadata_value_hashable({2, 1})
+        assert len({_make_metadata_value_hashable({1, 2}), _make_metadata_value_hashable({2, 1})}) == 1
+
+    def test_frozenset_value_is_hashable(self):
+        result = _make_metadata_value_hashable(frozenset({1, 2}))
+        assert result == ("frozenset", frozenset({1, 2}))
+        hash(result)
+
+    def test_frozenset_nested_in_list_and_dict(self):
+        assert _make_metadata_value_hashable([frozenset({1, 2})]) == ("list", (("frozenset", frozenset({1, 2})),))
+        assert _make_metadata_value_hashable({"a": frozenset({1, 2})}) == (
+            "dict",
+            frozenset((("a", ("frozenset", frozenset({1, 2}))),)),
+        )
+
+    def test_set_nested_in_list_and_dict(self):
+        assert _make_metadata_value_hashable([{1, 2}]) == ("list", (("set", frozenset({1, 2})),))
+        assert _make_metadata_value_hashable({"a": {1, 2}}) == (
+            "dict",
+            frozenset((("a", ("set", frozenset({1, 2}))),)),
+        )
+
+    def test_set_distinct_from_frozenset_and_list(self):
+        assert _make_metadata_value_hashable({1, 2}) != _make_metadata_value_hashable(frozenset({1, 2}))
+        assert _make_metadata_value_hashable({1, 2}) != _make_metadata_value_hashable([1, 2])

@@ -1,0 +1,7 @@
+---
+fixes:
+  - |
+    Fixed ``_make_metadata_value_hashable`` raising ``TypeError`` for set metadata
+    values (including sets nested in lists or dicts) during unique value counting
+    and document evaluation. Set values are now converted to a tagged frozenset,
+    like the existing list, tuple, and dict handling.
