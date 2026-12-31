@@ -2,5 +2,6 @@
 fixes:
   - |
     ``OpenAIResponsesChatGenerator`` (and ``AzureOpenAIResponsesChatGenerator``) now close the
-    OpenAI response stream when a streaming ``run_async`` call is cancelled, instead of leaving
-    the stream open.
+    OpenAI response stream when a streaming ``run_async`` call is cancelled or its
+    ``streaming_callback`` raises, instead of leaving the stream open. A failure while closing
+    the stream is logged and no longer replaces the cancellation or the callback's exception.

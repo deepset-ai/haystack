@@ -655,13 +655,17 @@ class OpenAIResponsesChatGenerator:
                 )
                 chunks.append(chunk_delta)
                 await _invoke_streaming_callback(callback, chunk_delta)
-
-        except asyncio.CancelledError:
-            await asyncio.shield(responses.close())
-            # close the stream when task is cancelled
-            # asyncio.shield ensures the close operation completes
-            # https://docs.python.org/3/library/asyncio-task.html#shielding-from-cancellation
-            raise  # Re-raise to propagate cancellation
+        except BaseException:
+            # Close the stream when the task is cancelled or the callback raises, so the provider stops sending
+            # events. A completed stream is already closed by the SDK and needs no second close.
+            try:
+                # asyncio.shield ensures the close operation completes even when the task is being cancelled
+                # https://docs.python.org/3/library/asyncio-task.html#shielding-from-cancellation
+                await asyncio.shield(responses.close())
+            except Exception as close_error:
+                # A close failure must not replace the cancellation or the error that ended the stream.
+                logger.warning("Failed to close the OpenAI Responses stream: {error}", error=close_error)
+            raise
 
         chat_message = _convert_streaming_chunks_to_chat_message(chunks=chunks)
         return [chat_message]
