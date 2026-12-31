@@ -411,3 +411,9 @@ E,F,,,G,H
     def test_incorrect_split_mode(self) -> None:
         with pytest.raises(ValueError, match="not recognized"):
             CSVDocumentSplitter(split_mode="incorrect_mode")  # type: ignore[arg-type]
+
+
+def test_split_when_later_table_is_wider():
+    content = "a,b\n1,2\n\n\nx,y,z\n3,4,5\n"
+    result = CSVDocumentSplitter().run([Document(content=content)])
+    assert len(result["documents"]) == 2
