@@ -287,13 +287,12 @@ class CompactionHook:
             self.compactor.warm_up()
 
     async def warm_up_async(self) -> None:
-        """Warm up the token counter and the compactor on the serving event loop."""
-        if hasattr(self.token_counter, "warm_up"):
-            self.token_counter.warm_up()
-        if hasattr(self.compactor, "warm_up_async"):
-            await self.compactor.warm_up_async()
-        elif hasattr(self.compactor, "warm_up"):
-            self.compactor.warm_up()
+        """Prefer async warm-up for both resources, falling back to synchronous warm-up."""
+        for resource in (self.token_counter, self.compactor):
+            if hasattr(resource, "warm_up_async"):
+                await resource.warm_up_async()
+            elif hasattr(resource, "warm_up"):
+                resource.warm_up()
 
     def close(self) -> None:
         """Release the token counter's and the compactor's resources."""
