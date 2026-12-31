@@ -77,10 +77,12 @@ from haystack.utils.deserialization import deserialize_component_inplace
 logger = logging.getLogger(__name__)
 
 # `exit_reason` values the Agent sets when it stops without a tool exit condition: a tool-call-free reply, an
-# incomplete model generation, or the `max_agent_steps` budget running out.
+# incomplete model generation, tool calls it cannot dispatch because no tools are available, or the
+# `max_agent_steps` budget running out.
 _EXIT_REASON_TEXT = "text"
 _EXIT_REASON_LENGTH = "length"
 _EXIT_REASON_CONTENT_FILTER = "content_filter"
+_EXIT_REASON_PENDING_TOOL_CALLS = "pending_tool_calls"
 _EXIT_REASON_MAX_STEPS = "max_agent_steps"
 
 # Run-metadata state keys the Agent populates automatically during a run. Users may not define them in their own
@@ -206,6 +208,20 @@ def _get_model_exit_reason(messages: list[ChatMessage]) -> str | None:
 
     # If we reached here no valid exit reason was found, so don't exit.
     return None
+
+
+def _get_terminal_exit_reason(messages: list[ChatMessage], model_exit_reason: str | None) -> str:
+    """
+    Return the exit reason when the Agent stops after a model reply it will not dispatch tool calls from.
+
+    A reply that still carries tool calls is not a complete text reply, even when no tools are available for the
+    run (for example `tools=[]`): the request is unresolved, so report it distinctly instead of as `"text"`.
+    """
+    if model_exit_reason is not None:
+        return model_exit_reason
+    if any(message.tool_calls for message in messages):
+        return _EXIT_REASON_PENDING_TOOL_CALLS
+    return _EXIT_REASON_TEXT
 
 
 def _pending_tool_call_messages_from_state(state: State) -> list[ChatMessage]:
@@ -951,8 +967,10 @@ class Agent:
             - "exit_reason": Why the Agent stopped, useful for routing the output downstream (e.g. with a
               `ConditionalRouter`). One of: `"text"` (the model returned a complete reply with no tool calls),
               `"length"` or `"content_filter"` (the model returned an incomplete reply, which may contain partial
-              text), the name of the tool that satisfied a tool exit condition (its result is the last tool message in
-              `messages` whose `tool_call_result.origin.tool_name` matches it, which may not be `last_message` when
+              text), `"pending_tool_calls"` (the model requested tool calls but no tools were available to run
+              them, so the request is unresolved), the name of the tool that satisfied a tool exit condition (its
+              result is the last tool message in `messages` whose `tool_call_result.origin.tool_name` matches it,
+              which may not be `last_message` when
               the model called several tools at once), or `"max_agent_steps"` (the Agent hit `max_agent_steps` before
               meeting an exit condition), or a custom reason a hook supplied through the `stop_run` state key.
             - Additional keys from `state_schema` passed as inputs or set during the run.
@@ -1049,8 +1067,10 @@ class Agent:
             - "exit_reason": Why the Agent stopped, useful for routing the output downstream (e.g. with a
               `ConditionalRouter`). One of: `"text"` (the model returned a complete reply with no tool calls),
               `"length"` or `"content_filter"` (the model returned an incomplete reply, which may contain partial
-              text), the name of the tool that satisfied a tool exit condition (its result is the last tool message in
-              `messages` whose `tool_call_result.origin.tool_name` matches it, which may not be `last_message` when
+              text), `"pending_tool_calls"` (the model requested tool calls but no tools were available to run
+              them, so the request is unresolved), the name of the tool that satisfied a tool exit condition (its
+              result is the last tool message in `messages` whose `tool_call_result.origin.tool_name` matches it,
+              which may not be `last_message` when
               the model called several tools at once), or `"max_agent_steps"` (the Agent hit `max_agent_steps` before
               meeting an exit condition), or a custom reason a hook supplied through the `stop_run` state key.
             - Additional keys from `state_schema` passed as inputs or set during the run.
@@ -1137,7 +1157,9 @@ class Agent:
             if not current_tools or model_exit_reason is not None:
                 exe_context.counter += 1
                 exe_context.state.set("step_count", exe_context.counter)
-                exe_context.state.set("exit_reason", model_exit_reason or _EXIT_REASON_TEXT)
+                exe_context.state.set(
+                    "exit_reason", _get_terminal_exit_reason(messages=llm_messages, model_exit_reason=model_exit_reason)
+                )
                 return self._continue_after_exit_hooks(exe_context=exe_context)
 
             _run_hooks(hooks=self.hooks, hook_point=BEFORE_TOOL, state=exe_context.state)
@@ -1212,7 +1234,9 @@ class Agent:
             if not current_tools or model_exit_reason is not None:
                 exe_context.counter += 1
                 exe_context.state.set("step_count", exe_context.counter)
-                exe_context.state.set("exit_reason", model_exit_reason or _EXIT_REASON_TEXT)
+                exe_context.state.set(
+                    "exit_reason", _get_terminal_exit_reason(messages=llm_messages, model_exit_reason=model_exit_reason)
+                )
                 return await self._continue_after_exit_hooks_async(exe_context=exe_context)
 
             await _run_hooks_async(hooks=self.hooks, hook_point=BEFORE_TOOL, state=exe_context.state)
