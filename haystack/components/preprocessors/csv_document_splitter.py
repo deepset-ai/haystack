@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import csv
 from copy import deepcopy
 from io import StringIO
 from typing import Any, Literal, get_args
@@ -119,7 +120,7 @@ class CSVDocumentSplitter:
         split_dfs = []
         for document in documents:
             try:
-                df = pd.read_csv(StringIO(document.content), **resolved_read_csv_kwargs)
+                df = self._read_csv(document.content, resolved_read_csv_kwargs)
             except Exception as e:
                 logger.exception(
                     "Error processing document {document_id}. Keeping it, but skipping splitting. Error: {error}",
@@ -174,6 +175,33 @@ class CSVDocumentSplitter:
                 )
 
         return {"documents": split_documents}
+
+    @staticmethod
+    def _read_csv(content: str | None, read_csv_kwargs: dict[str, Any]) -> "pd.DataFrame":
+        """
+        Reads CSV content, allowing later rows to have more fields than the first one.
+
+        :param content: CSV-formatted text.
+        :param read_csv_kwargs: Keyword arguments passed to `pandas.read_csv`.
+        :return: The parsed DataFrame.
+        """
+        try:
+            return pd.read_csv(StringIO(content), **read_csv_kwargs)
+        except pd.errors.ParserError:
+            # pandas takes the column count from the first line, so a wider table further down fails
+            if read_csv_kwargs["header"] is not None or {"names", "usecols", "index_col"} & read_csv_kwargs.keys():
+                raise
+            delimiter = read_csv_kwargs.get("sep", read_csv_kwargs.get("delimiter", ","))
+            quotechar = read_csv_kwargs.get("quotechar", '"')
+            if (
+                not isinstance(delimiter, str)
+                or len(delimiter) != 1
+                or (quotechar is not None and (not isinstance(quotechar, str) or len(quotechar) != 1))
+            ):
+                raise
+            rows = csv.reader(StringIO(content), delimiter=delimiter, quotechar=quotechar)
+            width = max(len(row) for row in rows)
+            return pd.read_csv(StringIO(content), names=range(width), **read_csv_kwargs)
 
     @staticmethod
     def _find_split_indices(

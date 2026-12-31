@@ -411,3 +411,19 @@ E,F,,,G,H
     def test_incorrect_split_mode(self) -> None:
         with pytest.raises(ValueError, match="not recognized"):
             CSVDocumentSplitter(split_mode="incorrect_mode")  # type: ignore[arg-type]
+
+
+def test_split_when_later_table_is_wider() -> None:
+    content = "a,b\n1,2\n\n\nx,y,z\n3,4,5\n"
+    result = CSVDocumentSplitter().run([Document(content=content)])
+    assert len(result["documents"]) == 2
+    assert result["documents"][0].content == "a,b,\n1,2,\n"
+    assert result["documents"][1].content == "x,y,z\n3,4,5\n"
+
+
+def test_read_csv_non_single_char_delimiter_reraises_parser_error() -> None:
+    import pandas as pd
+
+    content = "a::b\n1::2\n\n\nx::y::z\n3::4::5\n"
+    with pytest.raises(pd.errors.ParserError):
+        CSVDocumentSplitter._read_csv(content, {"header": None, "sep": "::", "engine": "python"})

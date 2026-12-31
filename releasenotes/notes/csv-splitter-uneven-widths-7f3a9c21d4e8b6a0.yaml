@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    ``CSVDocumentSplitter`` now splits CSV documents in which a later table has more columns than the first line.
+    Previously, such documents were returned unsplit.
