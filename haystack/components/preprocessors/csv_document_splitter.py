@@ -193,6 +193,12 @@ class CSVDocumentSplitter:
                 raise
             delimiter = read_csv_kwargs.get("sep", read_csv_kwargs.get("delimiter", ","))
             quotechar = read_csv_kwargs.get("quotechar", '"')
+            if (
+                not isinstance(delimiter, str)
+                or len(delimiter) != 1
+                or (quotechar is not None and (not isinstance(quotechar, str) or len(quotechar) != 1))
+            ):
+                raise
             rows = csv.reader(StringIO(content), delimiter=delimiter, quotechar=quotechar)
             width = max(len(row) for row in rows)
             return pd.read_csv(StringIO(content), names=range(width), **read_csv_kwargs)
