@@ -1422,6 +1422,35 @@ META_WITH_RATE_LIMIT_HEADERS = {
 }
 
 
+def test_sync_stream_closes_on_callback_error() -> None:
+    generator = OpenAIResponsesChatGenerator(api_key=Secret.from_token("test-api-key"))
+    events = [
+        ResponseTextDeltaEvent(
+            content_index=0,
+            delta=f"chunk{i}",
+            item_id="item_1",
+            logprobs=[],
+            output_index=0,
+            sequence_number=i,
+            type="response.output_text.delta",
+        )
+        for i in range(5)
+    ]
+    mock_stream = MagicMock()
+    mock_stream.__iter__.return_value = iter(events)
+    received_chunks = []
+
+    def streaming_callback(chunk: StreamingChunk) -> None:
+        received_chunks.append(chunk)
+        raise ValueError("callback failed")
+
+    with pytest.raises(ValueError, match="callback failed"):
+        generator._handle_stream_response(mock_stream, streaming_callback)
+
+    mock_stream.close.assert_called_once()
+    assert len(received_chunks) == 1
+
+
 class TestRateLimitHeaders:
     @staticmethod
     def _generator(response: httpx.Response, **kwargs: Any) -> OpenAIResponsesChatGenerator:

@@ -634,12 +634,20 @@ class OpenAIResponsesChatGenerator:
         component_info = ComponentInfo.from_component(self)
         chunks: list[StreamingChunk] = []
 
-        for openai_chunk in responses:
-            chunk_delta = _convert_response_chunk_to_streaming_chunk(
-                chunk=openai_chunk, previous_chunks=chunks, component_info=component_info
-            )
-            chunks.append(chunk_delta)
-            callback(chunk_delta)
+        try:
+            for openai_chunk in responses:
+                chunk_delta = _convert_response_chunk_to_streaming_chunk(
+                    chunk=openai_chunk, previous_chunks=chunks, component_info=component_info
+                )
+                chunks.append(chunk_delta)
+                callback(chunk_delta)
+        except BaseException:
+            # Same as the async path: close the stream when the callback raises or the run is interrupted.
+            try:
+                responses.close()
+            except Exception as close_error:
+                logger.warning("Failed to close the OpenAI Responses stream: {error}", error=close_error)
+            raise
         chat_message = _convert_streaming_chunks_to_chat_message(chunks=chunks)
         return [chat_message]
 
