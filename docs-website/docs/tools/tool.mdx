@@ -38,7 +38,7 @@ class Tool:
 
 - `name` is the name of the Tool.
 - `description` is a string describing what the Tool does.
-- `parameters` is a JSON schema describing the expected parameters.
+- `parameters` is a JSON schema describing the expected parameters. The `Agent` skips arguments that the model passes but the schema doesn't declare. To let the model pass additional arguments, set `"additionalProperties": True` in the schema.
 - `function` is invoked when the Tool is called. It must be a regular (sync) function.
 - `async_function` (optional) is a coroutine function awaited when the Tool is invoked in an async context. See [Async Tools](#async-tools) below.
 - `outputs_to_string` (optional) controls how parts of the tool’s output are converted into one or more strings (e.g. for LLM consumption).

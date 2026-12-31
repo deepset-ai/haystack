@@ -16,7 +16,7 @@ from haystack.components.agents.state.state import (
     replace_values,
 )
 from haystack.components.agents.state.state_utils import merge_lists
-from haystack.components.agents.tool_calling import _run_tool, _run_tool_async
+from haystack.components.agents.tool_calling import _drop_undeclared_args, _run_tool, _run_tool_async
 from haystack.components.agents.utils import (
     _record_context_tokens,
     _record_llm_usage,
@@ -1127,7 +1127,7 @@ class Agent:
                 llm_span.set_content_tag("haystack.agent.step.llm.input", chat_generator_inputs)
                 result = self.chat_generator.run(**chat_generator_inputs)
                 llm_span.set_content_tag("haystack.agent.step.llm.output", result)
-            llm_messages = result["replies"]
+            llm_messages = _drop_undeclared_args(messages=result["replies"], tools=current_tools)
             exe_context.state.set("messages", llm_messages)
             _record_llm_usage(state=exe_context.state, llm_messages=llm_messages)
             _record_context_tokens(state=exe_context.state, llm_messages=llm_messages)
@@ -1202,7 +1202,7 @@ class Agent:
                 # which copies the current contextvars context — preserving the active tracing span.
                 result = await _execute_component_async(self.chat_generator, **chat_generator_inputs)
                 llm_span.set_content_tag("haystack.agent.step.llm.output", result)
-            llm_messages = result["replies"]
+            llm_messages = _drop_undeclared_args(messages=result["replies"], tools=current_tools)
             exe_context.state.set("messages", llm_messages)
             _record_llm_usage(state=exe_context.state, llm_messages=llm_messages)
             _record_context_tokens(state=exe_context.state, llm_messages=llm_messages)

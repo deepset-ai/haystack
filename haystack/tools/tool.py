@@ -36,6 +36,8 @@ class Tool:
         Description of the Tool.
     :param parameters:
         A JSON schema defining the parameters expected by the Tool.
+        The Agent skips arguments that the LLM passes but the schema doesn't declare. To let the LLM pass additional
+        arguments, set `"additionalProperties": True` in the schema.
     :param function:
         The synchronous function invoked by `Tool.invoke`. Must be a regular function — coroutine functions should
         be passed to `async_function` instead. Either `function` or `async_function` (or both) must be set.

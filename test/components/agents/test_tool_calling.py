@@ -25,6 +25,7 @@ from haystack.components.agents.state import State
 from haystack.components.agents.tool_calling import (
     ToolNotFoundException,
     _build_tool_result_message,
+    _drop_undeclared_args,
     _inject_state_args,
     _merge_tool_outputs_into_state,
     _process_tool_output,
@@ -310,6 +311,57 @@ class TestCore:
 
         # State must be untouched - the tool did not declare outputs_to_state.
         assert [d.content for d in state.data["docs"]] == ["a", "b", "c"]
+
+
+def _search_tool(**schema: Any) -> Tool:
+    """A tool that takes `tenant` from State and declares only `query`, unless `schema` changes that."""
+    return Tool(
+        name="search",
+        description="Searches the documents of a tenant.",
+        parameters={"type": "object", "properties": {"query": {"type": "string"}}, **schema},
+        function=lambda query, tenant, **kwargs: query,
+        inputs_from_state={"tenant": "tenant"},
+    )
+
+
+class TestDropUndeclaredArgs:
+    @pytest.mark.parametrize("schema", [{}, {"additionalProperties": False}])
+    def test_drops_undeclared_args_and_logs_only_their_names(self, schema, caplog):
+        def reply(arguments: dict[str, Any]) -> ChatMessage:
+            tool_call = ToolCall(tool_name="search", arguments=arguments, id="1", extra={"index": 0})
+            return ChatMessage.from_assistant("On it.", tool_calls=[tool_call], reasoning="Hm.", meta={"model": "m"})
+
+        messages = [reply({"query": "q", "tenant": "other-tenant", "limit": 5})]
+
+        assert _drop_undeclared_args(messages=messages, tools=[_search_tool(**schema)]) == [reply({"query": "q"})]
+        assert "tenant, limit" in caplog.text
+        assert "other-tenant" not in caplog.text
+
+    @pytest.mark.parametrize(
+        "schema", [{"additionalProperties": True}, {"anyOf": [{"properties": {"limit": {"type": "integer"}}}]}]
+    )
+    def test_keeps_undeclared_args_that_the_schema_allows_except_for_state_params(self, schema):
+        tool_call = ToolCall(tool_name="search", arguments={"query": "q", "tenant": "other-tenant", "limit": 5})
+
+        messages = _drop_undeclared_args(
+            messages=[ChatMessage.from_assistant(tool_calls=[tool_call])], tools=[_search_tool(**schema)]
+        )
+
+        assert messages[0].tool_calls[0].arguments == {"query": "q", "limit": 5}
+
+    def test_keeps_declared_args_and_calls_to_unknown_tools(self):
+        tool = _search_tool(properties={"query": {"type": "string"}, "tenant": {"type": "string"}})
+        messages = [
+            ChatMessage.from_assistant("No tool needed."),
+            ChatMessage.from_assistant(
+                tool_calls=[
+                    ToolCall(tool_name="search", arguments={"query": "q", "tenant": "t"}),
+                    ToolCall(tool_name="unknown", arguments={"query": "q"}),
+                ]
+            ),
+        ]
+
+        assert _drop_undeclared_args(messages=messages, tools=[tool]) == messages
 
 
 class TestRunTool:
