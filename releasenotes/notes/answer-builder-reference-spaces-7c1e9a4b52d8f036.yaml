@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    ``AnswerBuilder`` with ``expand_reference_ranges=True`` now recognizes references that contain spaces,
+    such as ``[1, 3]`` or ``[2 - 4]``. Before, it ignored them and left those documents out of the answer.
