@@ -1,0 +1,7 @@
+---
+fixes:
+  - |
+    Fixed ``Agent`` reporting ``exit_reason="text"`` when a run had no tools available (for example
+    ``tools=[]``) but the model reply still contained tool calls. Such runs now report
+    ``exit_reason="pending_tool_calls"``, so routers do not treat an unresolved tool request as a
+    complete text reply.
