@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    Fix ``AnswerBuilder`` raising a ``ValueError`` when ``expand_reference_ranges=True`` and the reply
+    contains bracketed text with more than one dash, such as a date like ``[2024-01-15]``.
+    Such text is now ignored instead of being parsed as a reference range.

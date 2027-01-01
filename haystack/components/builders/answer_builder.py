@@ -12,7 +12,7 @@ from haystack.dataclasses.chat_message import ChatMessage
 logger = logging.getLogger(__name__)
 
 DEFAULT_REFERENCE_PATTERN = r"\[(\d+)\]"
-EXPANDED_REFERENCE_PATTERN = r"\[(\d+(?:[,-]\d+)*)\]"
+EXPANDED_REFERENCE_PATTERN = r"\[(\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*)\]"
 
 
 @component
@@ -114,6 +114,7 @@ class AnswerBuilder:
             If True, reference ranges like `[6-10]` are expanded to documents 6 through 10.
             Defaults to False for backwards compatibility.
             When enabled with the default `reference_pattern`, a broader pattern is used automatically.
+            Bracketed text with a single dash, such as `[12-25]`, is read as a range.
         """
         if pattern:
             AnswerBuilder._check_num_groups_in_regex(pattern)
@@ -176,6 +177,7 @@ class AnswerBuilder:
             Example: `\\[(\\d+)\\]` finds "1" in a string "this is an answer[1]".
         :param expand_reference_ranges:
             If True, reference ranges like `[6-10]` are expanded to documents 6 through 10.
+            Bracketed text with a single dash, such as `[12-25]`, is read as a range.
             If not specified, the value from the component initialization is used.
 
         :returns: A dictionary with the following keys:
