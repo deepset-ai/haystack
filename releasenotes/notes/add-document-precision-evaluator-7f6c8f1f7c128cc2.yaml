@@ -1,0 +1,9 @@
+---
+features:
+  - |
+    Added ``DocumentPrecisionEvaluator``, which computes the proportion of retrieved documents that are relevant,
+    without using an LLM. Set ``top_k`` to get Precision@k, and ``document_comparison_field`` to match documents by
+    ``content``, ``id`` or a ``meta.<key>``. It returns the average ``score`` and the ``individual_scores``.
+    Optionally, it scores several ``cutoffs`` at once, ignores repeated retrieved documents with
+    ``duplicate_policy="skip"``, compares normalized text with ``normalize_text``, and explains each score in
+    ``details``.
