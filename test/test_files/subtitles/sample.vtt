@@ -1,0 +1,24 @@
+WEBVTT - Lesson 1
+Language: en
+
+NOTE
+This comment is not part of the subtitles.
+
+STYLE
+::cue {
+  color: yellow;
+}
+
+intro
+00:01.000 --> 00:04.000 align:start position:0%
+<v Teacher>Welcome to the course.</v>
+
+00:00:04.500 --> 00:00:07.500
+Today we talk about
+<c.highlight>retrieval</c> &amp; <00:00:06.000>ranking.
+
+NOTE end of the first part
+
+3
+01:01:05.000 --> 01:01:08.250
+Any questions?

@@ -1,0 +1,17 @@
+---
+features:
+  - |
+    Added ``SubtitleToDocument``, a converter for SRT and WebVTT subtitle files. Each file becomes one document,
+    or set ``chunk_duration`` to split it into documents that cover at most that many seconds. The metadata holds
+    the source file and the ``start_time`` and ``end_time`` in seconds.
+
+    .. code:: python
+
+      from haystack.components.converters import SubtitleToDocument
+
+      converter = SubtitleToDocument(chunk_duration=60)
+      documents = converter.run(sources=["lecture.srt"])["documents"]
+
+    Optionally, chunks can overlap (``chunk_overlap``) or be split at pauses (``max_gap``), WebVTT speaker names
+    can be written into the text, sound descriptions and rolling automatic captions can be removed, and the timing
+    of every cue can be stored in the metadata.
