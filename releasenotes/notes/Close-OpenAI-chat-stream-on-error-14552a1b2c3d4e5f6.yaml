@@ -1,0 +1,8 @@
+---
+fixes:
+  - |
+    ``OpenAIChatGenerator`` now closes the OpenAI stream when streaming ends
+    abnormally, for example when the streaming callback raises or the run is
+    interrupted or cancelled. Previously the stream stayed open and the
+    provider kept sending chunks. A failure while closing no longer replaces
+    the original exception.

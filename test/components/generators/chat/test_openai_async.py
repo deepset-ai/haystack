@@ -444,7 +444,25 @@ class TestOpenAIChatGeneratorAsync:
         assert message.meta["finish_reason"] == "tool_calls"
 
     @pytest.mark.asyncio
-    async def test_async_stream_closes_on_cancellation(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def test_async_stream_closes_on_callback_error(
+        self, openai_mock_async_chat_completion_chunk: MagicMock
+    ) -> None:
+        generator = OpenAIChatGenerator(api_key=Secret.from_token("test-api-key"))
+        stream = openai_mock_async_chat_completion_chunk.return_value
+        stream.close = AsyncMock()
+        error = ValueError("callback failed")
+
+        with pytest.raises(ValueError, match="callback failed") as exc_info:
+            await generator._handle_async_stream_response(chat_completion=stream, callback=AsyncMock(side_effect=error))
+
+        assert exc_info.value is error
+        stream.close.assert_awaited_once_with()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("close_error", [None, RuntimeError("close failed")], ids=["success", "close_error"])
+    async def test_async_stream_closes_on_cancellation(
+        self, monkeypatch: pytest.MonkeyPatch, close_error: RuntimeError | None
+    ) -> None:
 
         monkeypatch.setenv("OPENAI_API_KEY", "test-api-key")
         generator = OpenAIChatGenerator(
@@ -457,7 +475,7 @@ class TestOpenAIChatGeneratorAsync:
 
         # mocked the async stream that will be passed to the _handle_async_stream_response() method
         mock_stream = AsyncMock(spec=AsyncStream)
-        mock_stream.close = AsyncMock()
+        mock_stream.close = AsyncMock(side_effect=close_error)
 
         async def mock_chunk_generator():
             for i in range(10):

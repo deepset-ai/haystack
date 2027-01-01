@@ -2006,6 +2006,21 @@ class TestChatCompletionChunkConversion:
         assert result.meta["completion_start_time"] is not None
         assert result.meta["usage"] == STREAMED_USAGE.model_dump()
 
+    @pytest.mark.parametrize("error_type", [ValueError, KeyboardInterrupt])
+    def test_stream_closes_on_callback_error(
+        self, openai_mock_chat_completion_chunk: MagicMock, error_type: type[BaseException]
+    ) -> None:
+        generator = OpenAIChatGenerator(api_key=Secret.from_token("test-api-key"))
+        stream = openai_mock_chat_completion_chunk.return_value
+        stream.close = MagicMock(side_effect=RuntimeError("close failed"))
+        error = error_type("callback failed")
+
+        with pytest.raises(error_type, match="callback failed") as exc_info:
+            generator._handle_stream_response(chat_completion=stream, callback=MagicMock(side_effect=error))
+
+        assert exc_info.value is error
+        stream.close.assert_called_once_with()
+
     def test_streaming_preserves_refusal(self) -> None:
         events = [
             ChatCompletionChunk(id="test", created=0, model="test", object="chat.completion.chunk", choices=[choice])
