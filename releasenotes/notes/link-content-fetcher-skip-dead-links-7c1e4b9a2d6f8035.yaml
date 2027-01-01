@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    ``LinkContentFetcher`` no longer retries pages that return HTTP 404 or 410, so dead links fail right away
+    instead of delaying the run. Other errors are still retried as before.
