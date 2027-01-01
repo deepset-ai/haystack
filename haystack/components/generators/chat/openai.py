@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import asyncio
+import contextlib
 import json
 from datetime import datetime
 from typing import Any, ClassVar
@@ -619,13 +620,19 @@ class OpenAIChatGenerator:
     def _handle_stream_response(self, chat_completion: Stream, callback: SyncStreamingCallbackT) -> list[ChatMessage]:
         component_info = ComponentInfo.from_component(self)
         chunks: list[StreamingChunk] = []
-        for chunk in chat_completion:
-            assert len(chunk.choices) <= 1, "Streaming responses should have at most one choice."
-            chunk_delta = self._convert_chat_completion_chunk_to_streaming_chunk(
-                chunk=chunk, previous_chunks=chunks, component_info=component_info
-            )
-            chunks.append(chunk_delta)
-            callback(chunk_delta)
+        try:
+            for chunk in chat_completion:
+                assert len(chunk.choices) <= 1, "Streaming responses should have at most one choice."
+                chunk_delta = self._convert_chat_completion_chunk_to_streaming_chunk(
+                    chunk=chunk, previous_chunks=chunks, component_info=component_info
+                )
+                chunks.append(chunk_delta)
+                callback(chunk_delta)
+        except BaseException:
+            with contextlib.suppress(BaseException):
+                chat_completion.close()
+            raise
+
         return [self._convert_streaming_chunks_to_chat_message(chunks=chunks)]
 
     async def _handle_async_stream_response(
@@ -642,12 +649,10 @@ class OpenAIChatGenerator:
                 chunks.append(chunk_delta)
                 await _invoke_streaming_callback(callback, chunk_delta)
 
-        except asyncio.CancelledError:
-            await asyncio.shield(chat_completion.close())
-            # close the stream when task is cancelled
-            # asyncio.shield ensures the close operation completes
-            # https://docs.python.org/3/library/asyncio-task.html#shielding-from-cancellation
-            raise  # Re-raise to propagate cancellation
+        except BaseException:
+            with contextlib.suppress(BaseException):
+                await asyncio.shield(chat_completion.close())
+            raise
 
         return [self._convert_streaming_chunks_to_chat_message(chunks=chunks)]
 
