@@ -1,0 +1,6 @@
+---
+features:
+  - |
+    Added ``DocumentContentDeduplicator``, a preprocessor that removes documents with the same text even when
+    their IDs differ. Differences in whitespace are ignored, and ``ignore_case=True`` also ignores letter case.
+    The duplicate with the highest score is kept, otherwise the first one. Documents without text are never removed.
