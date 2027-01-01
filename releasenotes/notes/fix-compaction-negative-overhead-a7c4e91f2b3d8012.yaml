@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    Clamp negative estimated non-message overhead in ``CompactionHook`` to ``0`` when the configured ``TokenCounter``
+    overestimates message tokens relative to the provider-reported ``context_tokens``, preventing inflated compaction
+    targets and negative re-estimated ``context_tokens`` in ``State``.

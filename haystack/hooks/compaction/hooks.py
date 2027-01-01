@@ -225,6 +225,7 @@ class CompactionHook:
                 message_tokens=message_tokens,
                 estimated=estimated,
             )
+            overhead = 0
         target_tokens = max(int(self.context_window * self.compact_to) - overhead, 0)
 
         if span is not None:
