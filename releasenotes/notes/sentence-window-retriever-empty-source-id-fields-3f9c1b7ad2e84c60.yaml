@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    ``SentenceWindowRetriever`` now raises a ``ValueError`` when it is created with an empty list for
+    ``source_id_meta_field``. Previously, the empty list was accepted and context windows could mix chunks from
+    unrelated sources. Pass at least one metadata field, or omit the parameter to use the default ``"source_id"``.

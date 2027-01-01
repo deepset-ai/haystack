@@ -29,6 +29,10 @@ class TestSentenceWindowRetriever:
         with pytest.raises(ValueError):
             SentenceWindowRetriever(in_memory_doc_store, window_size=-2)
 
+    def test_init_rejects_empty_source_id_meta_field_list(self, in_memory_doc_store):
+        with pytest.raises(ValueError, match="source_id_meta_field must not be an empty list"):
+            SentenceWindowRetriever(in_memory_doc_store, source_id_meta_field=[])
+
     def test_merge_documents(self):
         docs = [
             {

@@ -99,13 +99,19 @@ class SentenceWindowRetriever:
                 For example, `window_size: 2` fetches 2 preceding and 2 following documents.
         :param source_id_meta_field: The metadata field that contains the source ID of the document.
             This can be a single field or a list of fields. If multiple fields are provided, the retriever will
-            consider the document as part of the same source if all the fields match.
+            consider the document as part of the same source if all the fields match. The list must not be empty.
         :param split_id_meta_field: The metadata field that contains the split ID of the document.
         :param raise_on_missing_meta_fields: If True, raises an error if the documents do not contain the required
             metadata fields. If False, it will skip retrieving the context for documents that are missing
             the required metadata fields, but will still include the original document in the results.
+        :raises ValueError: If `window_size` is less than 1 or `source_id_meta_field` is an empty list.
         """
         self._validate_window_size(window_size)
+        if source_id_meta_field == []:
+            raise ValueError(
+                "source_id_meta_field must not be an empty list. Provide at least one metadata field that identifies "
+                "the source of a document."
+            )
 
         self.window_size = window_size
         self.document_store = document_store
