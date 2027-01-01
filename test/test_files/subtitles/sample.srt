@@ -1,0 +1,12 @@
+1
+00:00:01,000 --> 00:00:04,000
+Welcome to the course.
+
+2
+00:00:04,500 --> 00:00:07,500
+Today we talk about
+<i>retrieval</i>.
+
+3
+00:01:05,000 --> 00:01:08,250
+Any questions?
