@@ -233,6 +233,7 @@ def _create_pipeline_snapshot(
     ordered_component_names: list[str],
     include_outputs_from: set[str],
     pipeline_outputs: dict[str, Any],
+    pending_queue: list[str] | None = None,
 ) -> PipelineSnapshot:
     """
     Create a snapshot of the pipeline at the point where the breakpoint was triggered.
@@ -246,6 +247,8 @@ def _create_pipeline_snapshot(
     :param ordered_component_names: The ordered component names.
     :param include_outputs_from: Set of component names whose outputs should be included in the pipeline results.
     :param pipeline_outputs: The current outputs of the pipeline.
+    :param pending_queue: Ordered list of component names waiting to run in the current execution wave,
+        starting with the paused or failed component.
     :returns:
         A PipelineSnapshot containing the state of the pipeline at the point of the breakpoint.
     """
@@ -269,6 +272,7 @@ def _create_pipeline_snapshot(
             component_visits=component_visits,
             pipeline_outputs=serialized_pipeline_outputs,
             inputs_format=INTERNAL_INPUTS_FORMAT,
+            pending_queue=pending_queue,
         ),
         timestamp=datetime.now(),
         break_point=break_point,

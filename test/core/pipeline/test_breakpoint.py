@@ -452,6 +452,128 @@ class TestResumeFromPipelineSnapshot:
         assert any(isinstance(value, _NoOutputProduced) for value in restored_values)
         assert pipeline.run(data={}, pipeline_snapshot=snapshot) == expected
 
+    def test_resume_in_loop_preserves_pending_run_order_after_failure(self):
+        """Resuming after a failure inside a loop must run pending components before looping back."""
+
+        @component
+        class _Fetcher:
+            @component.output_types(items=list[str], page=int)
+            def run(self, start: int, next_page: int | None = None):
+                page = next_page or start
+                return {"items": [f"page {page}"], "page": page}
+
+        @component
+        class _Pager:
+            @component.output_types(next_page=int, last_page=int)
+            def run(self, page: int):
+                return {"next_page": page + 1} if page < 3 else {"last_page": page}
+
+        @component
+        class _Recorder:
+            def __init__(self, fail_once: bool = False):
+                self.fail_once = fail_once
+                self.seen: list[str] = []
+
+            @component.output_types(count=int)
+            def run(self, items: list[str]):
+                if self.fail_once:
+                    self.fail_once = False
+                    raise ConnectionError("transient failure")
+                self.seen.extend(items)
+                return {"count": len(self.seen)}
+
+        writer1 = _Recorder(fail_once=True)
+        writer2 = _Recorder()
+        pipeline = Pipeline()
+        pipeline.add_component("fetcher", _Fetcher())
+        pipeline.add_component("pager", _Pager())
+        pipeline.add_component("writer1", writer1)
+        pipeline.add_component("writer2", writer2)
+        pipeline.connect("fetcher.page", "pager.page")
+        pipeline.connect("pager.next_page", "fetcher.next_page")
+        pipeline.connect("fetcher.items", "writer1.items")
+        pipeline.connect("fetcher.items", "writer2.items")
+
+        with pytest.raises(PipelineRuntimeError) as exc_info:
+            pipeline.run({"fetcher": {"start": 1}})
+
+        snapshot = exc_info.value.pipeline_snapshot
+        assert snapshot is not None
+        assert snapshot.pipeline_state.pending_queue == ["writer1", "writer2"]
+
+        pipeline.run({}, pipeline_snapshot=snapshot)
+        assert writer1.seen == ["page 1", "page 2", "page 3"]
+        assert writer2.seen == ["page 1", "page 2", "page 3"]
+
+    def test_resume_in_loop_preserves_pending_run_order_after_breakpoint_json_roundtrip(self):
+        """A breakpoint snapshot serialized to JSON and loaded back preserves the pending run order."""
+
+        @component
+        class _Fetcher:
+            @component.output_types(items=list[str], page=int)
+            def run(self, start: int, next_page: int | None = None):
+                page = next_page or start
+                return {"items": [f"page {page}"], "page": page}
+
+        @component
+        class _Pager:
+            @component.output_types(next_page=int, last_page=int)
+            def run(self, page: int):
+                return {"next_page": page + 1} if page < 3 else {"last_page": page}
+
+        @component
+        class _Recorder:
+            def __init__(self):
+                self.seen: list[str] = []
+
+            @component.output_types(count=int)
+            def run(self, items: list[str]):
+                self.seen.extend(items)
+                return {"count": len(self.seen)}
+
+        writer1 = _Recorder()
+        writer2 = _Recorder()
+        pipeline = Pipeline()
+        pipeline.add_component("fetcher", _Fetcher())
+        pipeline.add_component("pager", _Pager())
+        pipeline.add_component("writer1", writer1)
+        pipeline.add_component("writer2", writer2)
+        pipeline.connect("fetcher.page", "pager.page")
+        pipeline.connect("pager.next_page", "fetcher.next_page")
+        pipeline.connect("fetcher.items", "writer1.items")
+        pipeline.connect("fetcher.items", "writer2.items")
+
+        with pytest.raises(BreakpointException) as exc_info:
+            pipeline.run({"fetcher": {"start": 1}}, break_point=Breakpoint(component_name="writer1", visit_count=0))
+
+        snapshot = exc_info.value.pipeline_snapshot
+        assert snapshot is not None
+
+        roundtripped = PipelineSnapshot.from_dict(json.loads(json.dumps(snapshot.to_dict())))
+        assert roundtripped.pipeline_state.pending_queue == ["writer1", "writer2"]
+
+        pipeline.run({}, pipeline_snapshot=roundtripped)
+        assert writer1.seen == ["page 1", "page 2", "page 3"]
+        assert writer2.seen == ["page 1", "page 2", "page 3"]
+
+    def test_resume_from_snapshot_without_pending_queue_still_loads(self):
+        """Snapshots without `pending_queue` deserialize with `pending_queue=None` and still resume."""
+        pipeline = _three_component_pipeline()
+
+        with pytest.raises(BreakpointException) as exc_info:
+            pipeline.run(data={"comp1": {"input_value": "test"}}, break_point=Breakpoint(component_name="comp2"))
+
+        snapshot = exc_info.value.pipeline_snapshot
+        assert snapshot is not None
+
+        snapshot_dict = snapshot.to_dict()
+        snapshot_dict["pipeline_state"].pop("pending_queue", None)
+        loaded = PipelineSnapshot.from_dict(snapshot_dict)
+        assert loaded.pipeline_state.pending_queue is None
+
+        result = pipeline.run(data={}, pipeline_snapshot=loaded)
+        assert result["comp3"]["result"] == "test_processed_processed_processed"
+
 
 class TestResumeFromLegacyPipelineSnapshot:
     def test_resume_from_legacy_snapshot_without_sender_information(self):
