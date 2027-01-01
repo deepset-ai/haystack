@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+import json
 import logging
 from typing import Any
 from unittest.mock import patch
@@ -319,6 +320,40 @@ Found {{ x }}
         assert builder.required_variables == "*"
         res = builder.run(existing_documents=None)
         assert res["prompt"] == "Found no documents"
+
+    @pytest.mark.parametrize(
+        "optional_inputs",
+        [{}, {"answer_language": ""}, {"answer_language": "German"}],
+        ids=["omitted", "empty_string", "explicit"],
+    )
+    def test_run_in_pipeline_with_omitted_optional_variable_uses_jinja_default(self, optional_inputs):
+        template = (
+            "Question: {{ query }}\n"
+            "Answer in {{ answer_language | default('English') }}."
+            "{% if answer_language is defined %} (defined){% endif %}"
+        )
+        pipe = Pipeline()
+        pipe.add_component("prompt_builder", PromptBuilder(template=template, required_variables=["query"]))
+
+        result = pipe.run(data={"prompt_builder": {"query": "hi", **optional_inputs}})["prompt_builder"]["prompt"]
+        if "answer_language" in optional_inputs:
+            assert result == f"Question: hi\nAnswer in {optional_inputs['answer_language']}. (defined)"
+        else:
+            assert result == "Question: hi\nAnswer in English."
+
+    def test_pipeline_inputs_omits_sentinel_default(self):
+        template = "Question: {{ query }}\nAnswer in {{ answer_language | default('English') }}."
+        pipe = Pipeline()
+        pipe.add_component("prompt_builder", PromptBuilder(template=template, required_variables=["query"]))
+
+        inputs = pipe.inputs()
+        assert inputs["prompt_builder"]["answer_language"] == {"type": Any, "is_mandatory": False}
+        assert "default_value" not in inputs["prompt_builder"]["answer_language"]
+        serializable = {
+            comp: {name: {**meta, "type": str(meta["type"])} for name, meta in sockets.items()}
+            for comp, sockets in inputs.items()
+        }
+        json.dumps(serializable)
 
 
 class TestPromptBuilderWithJinja2TimeExtension:

@@ -771,6 +771,45 @@ class TestChatPromptBuilderDynamic:
         with pytest.raises(ValueError, match="templatize_part filter cannot be used"):
             builder.run(template=template, variable="test")
 
+    @pytest.mark.parametrize(
+        "optional_inputs",
+        [{}, {"answer_language": ""}, {"answer_language": "German"}],
+        ids=["omitted", "empty_string", "explicit"],
+    )
+    def test_run_in_pipeline_with_omitted_optional_variable_uses_jinja_default(self, optional_inputs):
+        template = [
+            ChatMessage.from_user(
+                "Question: {{ query }}\n"
+                "Answer in {{ answer_language | default('English') }}."
+                "{% if answer_language is defined %} (defined){% endif %}"
+            )
+        ]
+        pipe = Pipeline()
+        pipe.add_component("prompt_builder", ChatPromptBuilder(template=template, required_variables=["query"]))
+
+        result = pipe.run(data={"prompt_builder": {"query": "hi", **optional_inputs}})["prompt_builder"]["prompt"]
+        if "answer_language" in optional_inputs:
+            expected = f"Question: hi\nAnswer in {optional_inputs['answer_language']}. (defined)"
+        else:
+            expected = "Question: hi\nAnswer in English."
+        assert result == [ChatMessage.from_user(expected)]
+
+    def test_pipeline_inputs_omits_sentinel_default(self):
+        template = [
+            ChatMessage.from_user("Question: {{ query }}\nAnswer in {{ answer_language | default('English') }}.")
+        ]
+        pipe = Pipeline()
+        pipe.add_component("prompt_builder", ChatPromptBuilder(template=template, required_variables=["query"]))
+
+        inputs = pipe.inputs()
+        assert inputs["prompt_builder"]["answer_language"] == {"type": Any, "is_mandatory": False}
+        assert "default_value" not in inputs["prompt_builder"]["answer_language"]
+        serializable = {
+            comp: {name: {**meta, "type": str(meta["type"])} for name, meta in sockets.items()}
+            for comp, sockets in inputs.items()
+        }
+        json.dumps(serializable)
+
 
 class TestChatPromptBuilderWithStrTemplate:
     def test_init(self):
@@ -1170,3 +1209,45 @@ Hello, my name is {{name}}!
             ChatMessage.from_user("earlier"),
             ChatMessage.from_user("now"),
         ]
+
+    @pytest.mark.parametrize(
+        "optional_inputs",
+        [{}, {"answer_language": ""}, {"answer_language": "German"}],
+        ids=["omitted", "empty_string", "explicit"],
+    )
+    def test_run_in_pipeline_with_omitted_optional_variable_uses_jinja_default(self, optional_inputs):
+        template = (
+            '{% message role="user" %}'
+            "Question: {{ query }}\n"
+            "Answer in {{ answer_language | default('English') }}."
+            "{% if answer_language is defined %} (defined){% endif %}"
+            "{% endmessage %}"
+        )
+        pipe = Pipeline()
+        pipe.add_component("prompt_builder", ChatPromptBuilder(template=template, required_variables=["query"]))
+
+        result = pipe.run(data={"prompt_builder": {"query": "hi", **optional_inputs}})["prompt_builder"]["prompt"]
+        if "answer_language" in optional_inputs:
+            expected = f"Question: hi\nAnswer in {optional_inputs['answer_language']}. (defined)"
+        else:
+            expected = "Question: hi\nAnswer in English."
+        assert result == [ChatMessage.from_user(expected)]
+
+    def test_pipeline_inputs_omits_sentinel_default_str_template(self):
+        template = (
+            '{% message role="user" %}'
+            "Question: {{ query }}\n"
+            "Answer in {{ answer_language | default('English') }}."
+            "{% endmessage %}"
+        )
+        pipe = Pipeline()
+        pipe.add_component("prompt_builder", ChatPromptBuilder(template=template, required_variables=["query"]))
+
+        inputs = pipe.inputs()
+        assert inputs["prompt_builder"]["answer_language"] == {"type": Any, "is_mandatory": False}
+        assert "default_value" not in inputs["prompt_builder"]["answer_language"]
+        serializable = {
+            comp: {name: {**meta, "type": str(meta["type"])} for name, meta in sockets.items()}
+            for comp, sockets in inputs.items()
+        }
+        json.dumps(serializable)
