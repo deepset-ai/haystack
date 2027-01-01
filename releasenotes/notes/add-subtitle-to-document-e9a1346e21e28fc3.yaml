@@ -11,3 +11,7 @@ features:
 
       converter = SubtitleToDocument(chunk_duration=60)
       documents = converter.run(sources=["lecture.srt"])["documents"]
+
+    Optionally, chunks can overlap (``chunk_overlap``) or be split at pauses (``max_gap``), WebVTT speaker names
+    can be written into the text, sound descriptions and rolling automatic captions can be removed, and the timing
+    of every cue can be stored in the metadata.

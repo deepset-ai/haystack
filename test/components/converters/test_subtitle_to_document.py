@@ -217,3 +217,189 @@ def test_run_in_pipeline(test_files_path: Path) -> None:
     result = pipeline.run({"converter": {"sources": [test_files_path / "subtitles" / "sample.srt"]}})
 
     assert len(result["converter"]["documents"]) == 2
+
+
+def vtt(*blocks: str) -> ByteStream:
+    return ByteStream.from_string("\n\n".join(["WEBVTT", *blocks]) + "\n")
+
+
+def contents(documents: list[Document]) -> list[str | None]:
+    return [document.content for document in documents]
+
+
+def numbered(count: int, step: int = 10) -> ByteStream:
+    return srt(*[(f"00:00:{i * step:02},000", f"00:00:{i * step + 5:02},000", str(i)) for i in range(count)])
+
+
+@pytest.mark.parametrize(
+    "kwargs, message",
+    [
+        ({"chunk_overlap": -1}, "chunk_overlap"),
+        ({"chunk_overlap": float("nan")}, "chunk_overlap"),
+        ({"chunk_overlap": 5}, "requires a chunk_duration"),
+        ({"chunk_duration": 5, "chunk_overlap": 5}, "requires a chunk_duration"),
+        ({"max_gap": -1}, "max_gap"),
+        ({"max_gap": True}, "max_gap"),
+    ],
+)
+def test_init_with_invalid_chunking_options(kwargs: dict[str, Any], message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        SubtitleToDocument(**kwargs)
+
+
+def test_chunk_overlap_repeats_last_cues() -> None:
+    documents = convert(numbered(5), chunk_duration=25, chunk_overlap=8)
+
+    assert contents(documents) == ["0\n1\n2", "2\n3\n4"]
+
+
+def test_chunk_overlap_is_skipped_when_no_new_cue_would_fit() -> None:
+    source = srt(
+        ("00:00:00,000", "00:00:05,000", "a"),
+        ("00:00:06,000", "00:00:10,000", "b"),
+        ("00:00:11,000", "00:00:40,000", "c"),
+    )
+
+    assert contents(convert(source, chunk_duration=12, chunk_overlap=8)) == ["a\nb", "c"]
+
+
+def test_every_overlapping_chunk_adds_new_text() -> None:
+    documents = convert(numbered(6), chunk_duration=35, chunk_overlap=30)
+
+    seen: set[str] = set()
+    for document in documents:
+        lines = set((document.content or "").split())
+        assert lines - seen
+        seen |= lines
+    assert seen == {str(i) for i in range(6)}
+
+
+def test_max_gap_splits_without_chunk_duration() -> None:
+    source = srt(
+        ("00:00:00,000", "00:00:02,000", "a"),
+        ("00:00:05,000", "00:00:06,000", "b"),
+        ("00:01:00,000", "00:01:01,000", "c"),
+    )
+
+    assert contents(convert(source, max_gap=3)) == ["a\nb", "c"]
+
+
+def test_no_overlap_across_a_pause() -> None:
+    source = srt(
+        ("00:00:00,000", "00:00:02,000", "a"),
+        ("00:00:02,000", "00:00:04,000", "b"),
+        ("00:00:30,000", "00:00:31,000", "c"),
+    )
+
+    assert contents(convert(source, chunk_duration=20, chunk_overlap=10, max_gap=5)) == ["a\nb", "c"]
+
+
+def test_chunk_metadata() -> None:
+    documents = convert(numbered(3), chunk_duration=5)
+
+    assert [document.meta["chunk_index"] for document in documents] == [0, 1, 2]
+    assert all(document.meta["cue_count"] == 1 for document in documents)
+    assert all(document.meta["subtitle_format"] == "srt" for document in documents)
+    assert "speakers" not in documents[0].meta
+    assert "cues" not in documents[0].meta
+
+
+def test_store_cues() -> None:
+    documents = convert(numbered(2), store_cues=True)
+
+    assert documents[0].meta["cues"] == [
+        {"start_time": 0.0, "end_time": 5.0, "text": "0"},
+        {"start_time": 10.0, "end_time": 15.0, "text": "1"},
+    ]
+
+
+@pytest.mark.parametrize("include_speaker_names", [False, True])
+def test_speakers(include_speaker_names: bool) -> None:
+    source = vtt(
+        "00:01.000 --> 00:02.000\n<v Anna>Hello</v>",
+        "00:03.000 --> 00:04.000\n<v.loud Bob &amp; Co>Hi</v>",
+        "00:05.000 --> 00:06.000\n<v Anna>Bye",
+    )
+
+    documents = convert(source, include_speaker_names=include_speaker_names)
+
+    assert documents[0].meta["speakers"] == ["Anna", "Bob & Co"]
+    expected = "Anna: Hello\nBob & Co: Hi\nAnna: Bye" if include_speaker_names else "Hello\nHi\nBye"
+    assert documents[0].content == expected
+
+
+def test_vtt_line_with_only_spaces_does_not_end_the_cue() -> None:
+    source = vtt("00:01.000 --> 00:02.000\n \nfirst words")
+
+    assert contents(convert(source)) == ["first words"]
+
+
+@pytest.mark.parametrize(
+    "line, expected",
+    [
+        ("[Music]", None),
+        ("- [door slams]", None),
+        ("(applause)", None),
+        ("♪♪", None),
+        ("[laughs] That is funny", "That is funny"),
+        ("Call f(x) first", "Call f(x) first"),
+        ("♪ happy birthday ♪", "♪ happy birthday ♪"),
+        ("...", "..."),
+    ],
+)
+def test_remove_sound_descriptions(line: str, expected: str | None) -> None:
+    source = srt(("00:00:01,000", "00:00:02,000", line))
+
+    assert contents(convert(source, remove_sound_descriptions=True)) == ([expected] if expected else [])
+    assert contents(convert(source)) == [line]
+
+
+def test_remove_rolling_captions() -> None:
+    source = vtt(
+        "00:00.000 --> 00:02.000\n \nwelcome<00:01.000><c> everyone</c>",
+        "00:02.000 --> 00:02.010\nwelcome everyone",
+        "00:02.010 --> 00:04.000\nwelcome everyone\nto the lecture",
+        "00:04.000 --> 00:06.000\nto the lecture\nabout retrieval",
+    )
+
+    documents = convert(source, remove_rolling_captions=True)
+
+    assert contents(documents) == ["welcome everyone\nto the lecture\nabout retrieval"]
+    assert documents[0].meta["cue_count"] == 3
+
+
+def test_repeated_lines_after_a_pause_are_kept() -> None:
+    source = srt(("00:00:01,000", "00:00:02,000", "No."), ("00:00:09,000", "00:00:10,000", "No."))
+
+    assert contents(convert(source, remove_rolling_captions=True)) == ["No.\nNo."]
+
+
+def test_serialization_of_all_options() -> None:
+    options = {
+        "chunk_duration": 60,
+        "chunk_overlap": 5,
+        "max_gap": 10,
+        "include_speaker_names": True,
+        "remove_sound_descriptions": True,
+        "remove_rolling_captions": True,
+        "store_cues": True,
+    }
+    data = component_to_dict(SubtitleToDocument(**options), "converter")  # type: ignore[arg-type]
+
+    restored = component_from_dict(SubtitleToDocument, data, "converter")
+
+    assert {name: getattr(restored, name) for name in options} == options
+
+
+def test_overlap_with_a_long_cue_covering_a_pause() -> None:
+    # "a" covers the silence between "b" and "c", so a chunk starting at "b" could not reach "c".
+    source = srt(
+        ("00:00:00,000", "00:00:10,000", "a"),
+        ("00:00:01,000", "00:00:02,000", "b"),
+        ("00:00:10,000", "00:00:11,000", "c"),
+        ("00:00:11,000", "00:00:16,000", "d"),
+    )
+
+    documents = convert(source, chunk_duration=15, chunk_overlap=10, max_gap=0.5)
+
+    assert contents(documents) == ["a\nb\nc", "c\nd"]
