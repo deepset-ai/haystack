@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    ``OpenAIResponsesChatGenerator`` and ``AzureOpenAIResponsesChatGenerator`` now raise a ``RuntimeError`` when a
+    non-streaming Responses API call returns ``status="failed"``, allowing ``FallbackChatGenerator`` to switch to the
+    next configured generator instead of returning an empty reply.

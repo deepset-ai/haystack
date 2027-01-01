@@ -16,6 +16,7 @@ from pydantic import BaseModel
 import haystack.components.generators.chat.openai_responses as openai_responses_module
 from haystack import component
 from haystack.components.agents import Agent
+from haystack.components.generators.chat.fallback import FallbackChatGenerator
 from haystack.components.generators.chat.openai_responses import OpenAIResponsesChatGenerator
 from haystack.components.generators.utils import print_streaming_chunk
 from haystack.dataclasses import ChatMessage, ChatRole, FileContent, ImageContent, StreamingChunk, TextContent, ToolCall
@@ -1349,3 +1350,108 @@ class TestRateLimitHeaders:
 
         assert result["replies"][0].text == "Paris"
         assert result["replies"][0].meta == META_WITH_RATE_LIMIT_HEADERS
+
+
+FAILED_RESPONSE_PAYLOAD = {
+    "id": "resp_failed",
+    "object": "response",
+    "created_at": 1700000000,
+    "status": "failed",
+    "error": {"code": "server_error", "message": "upstream generation failed"},
+    "model": "gpt-4o-mini",
+    "output": [],
+    "parallel_tool_calls": True,
+    "tool_choice": "auto",
+    "tools": [],
+}
+
+
+@component
+class _FakeBackupGenerator:
+    def __init__(self, text: str = "backup reply") -> None:
+        self.text = text
+        self.calls = 0
+
+    @component.output_types(replies=list[ChatMessage])
+    def run(
+        self,
+        messages: list[ChatMessage],
+        generation_kwargs: dict[str, Any] | None = None,
+        tools: Any = None,
+        streaming_callback: Any = None,
+    ) -> dict[str, list[ChatMessage]]:
+        self.calls += 1
+        return {"replies": [ChatMessage.from_assistant(self.text)]}
+
+    @component.output_types(replies=list[ChatMessage])
+    async def run_async(
+        self,
+        messages: list[ChatMessage],
+        generation_kwargs: dict[str, Any] | None = None,
+        tools: Any = None,
+        streaming_callback: Any = None,
+    ) -> dict[str, list[ChatMessage]]:
+        self.calls += 1
+        return {"replies": [ChatMessage.from_assistant(self.text)]}
+
+
+class TestFailedResponse:
+    @staticmethod
+    def _generator(payload: dict[str, Any]) -> OpenAIResponsesChatGenerator:
+        return OpenAIResponsesChatGenerator(
+            api_key=Secret.from_token("offline-provider-key"),
+            model="gpt-4o-mini",
+            api_base_url="https://provider.invalid/v1",
+            max_retries=0,
+            http_client_kwargs={"transport": httpx.MockTransport(lambda _: httpx.Response(200, json=payload))},
+        )
+
+    def test_run_raises_on_failed_response(self) -> None:
+        generator = self._generator(FAILED_RESPONSE_PAYLOAD)
+        with pytest.raises(RuntimeError, match="server_error: upstream generation failed"):
+            generator.run("Summarize the quarterly figures.")
+
+    async def test_run_async_raises_on_failed_response(self) -> None:
+        generator = self._generator(FAILED_RESPONSE_PAYLOAD)
+        with pytest.raises(RuntimeError, match="server_error: upstream generation failed"):
+            await generator.run_async("Summarize the quarterly figures.")
+
+    def test_fallback_switches_generator_on_failed_response(self) -> None:
+        backup = _FakeBackupGenerator()
+        fallback = FallbackChatGenerator(chat_generators=[self._generator(FAILED_RESPONSE_PAYLOAD), backup])
+
+        result = fallback.run("Summarize the quarterly figures.")
+
+        assert backup.calls == 1
+        assert result["replies"] == [ChatMessage.from_assistant("backup reply")]
+        assert isinstance(result["meta"], dict)
+        assert result["meta"]["successful_chat_generator_index"] == 1
+        assert result["meta"]["failed_chat_generators"] == ["OpenAIResponsesChatGenerator"]
+
+        unused_backup = _FakeBackupGenerator()
+        succeeded = FallbackChatGenerator(chat_generators=[self._generator(RESPONSE_PAYLOAD), unused_backup]).run(
+            "What's the capital of France?"
+        )
+        assert unused_backup.calls == 0
+        assert isinstance(succeeded["replies"], list)
+        assert succeeded["replies"][0].text == "Paris"
+
+    async def test_fallback_switches_generator_on_failed_response_async(self) -> None:
+        backup = _FakeBackupGenerator()
+        fallback = FallbackChatGenerator(chat_generators=[self._generator(FAILED_RESPONSE_PAYLOAD), backup])
+
+        result = await fallback.run_async("Summarize the quarterly figures.")
+
+        assert backup.calls == 1
+        assert result["replies"] == [ChatMessage.from_assistant("backup reply")]
+        assert isinstance(result["meta"], dict)
+        assert result["meta"]["successful_chat_generator_index"] == 1
+        assert result["meta"]["failed_chat_generators"] == ["OpenAIResponsesChatGenerator"]
+
+        unused_backup = _FakeBackupGenerator()
+        succeeded = await FallbackChatGenerator(
+            chat_generators=[self._generator(RESPONSE_PAYLOAD), unused_backup]
+        ).run_async("What's the capital of France?")
+        assert unused_backup.calls == 0
+        assert isinstance(succeeded["replies"], list)
+        assert succeeded["replies"][0].text == "Paris"
