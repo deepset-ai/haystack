@@ -214,6 +214,48 @@ class TestLinkContentFetcher:
         assert streams[0].data == successful_response.text.encode()
         assert client.get.call_count == 2
 
+    @pytest.mark.parametrize("status_code", [404, 410])
+    def test_run_does_not_retry_on_non_retryable_status_codes(self, status_code):
+        url = "https://www.example.com"
+        request = httpx.Request("GET", url)
+        error_response = Mock(status_code=status_code)
+        error_response.raise_for_status.side_effect = httpx.HTTPStatusError(
+            f"{status_code} Error", request=request, response=httpx.Response(status_code=status_code, request=request)
+        )
+
+        with patch("haystack.components.fetchers.link_content.httpx.Client") as client_mock:
+            client = client_mock.return_value
+            client.headers = {}
+            client.get.return_value = error_response
+
+            fetcher = LinkContentFetcher(retry_attempts=2, raise_on_failure=True)
+            with patch("haystack.components.fetchers.link_content.wait_exponential", return_value=wait_none()):
+                with pytest.raises(httpx.HTTPStatusError):
+                    fetcher.run(urls=[url])
+
+        assert client.get.call_count == 1
+
+    def test_run_retries_on_retryable_status_code(self):
+        url = "https://www.example.com"
+        request = httpx.Request("GET", url)
+        error_response = Mock(status_code=403)
+        error_response.raise_for_status.side_effect = httpx.HTTPStatusError(
+            "403 Forbidden", request=request, response=httpx.Response(status_code=403, request=request)
+        )
+        successful_response = Mock(status_code=200, text="Success", headers={"Content-Type": "text/plain"})
+
+        with patch("haystack.components.fetchers.link_content.httpx.Client") as client_mock:
+            client = client_mock.return_value
+            client.headers = {}
+            client.get.side_effect = [error_response, successful_response]
+
+            fetcher = LinkContentFetcher(retry_attempts=1)
+            with patch("haystack.components.fetchers.link_content.wait_exponential", return_value=wait_none()):
+                streams = fetcher.run(urls=[url])["streams"]
+
+        assert streams[0].data == successful_response.text.encode()
+        assert client.get.call_count == 2
+
     def test_request_headers_merging_and_ua_override(self):
         # Patch the Client class to control the instance created by LinkContentFetcher
         with patch("haystack.components.fetchers.link_content.httpx.Client") as ClientMock:
@@ -522,6 +564,28 @@ class TestLinkContentFetcherAsync:
             fetcher = LinkContentFetcher(raise_on_failure=True, retry_attempts=0)
             with pytest.raises(httpx.HTTPStatusError):
                 await fetcher.run_async(urls=["https://www.example.com"])
+
+    @pytest.mark.parametrize("status_code", [404, 410])
+    async def test_run_async_does_not_retry_on_non_retryable_status_codes(self, status_code):
+        url = "https://www.example.com"
+        request = httpx.Request("GET", url)
+        error_response = Mock(status_code=status_code)
+        error_response.raise_for_status.side_effect = httpx.HTTPStatusError(
+            f"{status_code} Error", request=request, response=httpx.Response(status_code=status_code, request=request)
+        )
+
+        with (
+            patch(
+                "haystack.components.fetchers.link_content.httpx.AsyncClient.get", return_value=error_response
+            ) as mock_get,
+            patch("asyncio.sleep") as mock_sleep,
+        ):
+            fetcher = LinkContentFetcher(retry_attempts=2, raise_on_failure=True)
+            with pytest.raises(httpx.HTTPStatusError):
+                await fetcher.run_async(urls=[url])
+
+        assert mock_get.call_count == 1
+        mock_sleep.assert_not_called()
 
     async def test_run_async_user_agent_rotation(self):
         """Test user agent rotation in async fetching"""

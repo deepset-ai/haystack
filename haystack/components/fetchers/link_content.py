@@ -11,7 +11,7 @@ from fnmatch import fnmatch
 from typing import Any, cast
 
 import httpx
-from tenacity import RetryCallState, retry, retry_if_exception_type, stop_after_attempt, wait_exponential
+from tenacity import RetryCallState, retry, retry_if_exception, stop_after_attempt, wait_exponential
 
 from haystack import component, logging
 from haystack.dataclasses import ByteStream
@@ -71,6 +71,13 @@ def _binary_content_handler(response: httpx.Response) -> ByteStream:
     :returns: The extracted binary file-like object.
     """
     return ByteStream(data=response.content)
+
+
+def _is_retryable(error: BaseException) -> bool:
+    """Skip retries for 404 and 410 responses because the requested resource is permanently missing or gone."""
+    if isinstance(error, httpx.HTTPStatusError):
+        return error.response.status_code not in (404, 410)
+    return isinstance(error, httpx.RequestError)
 
 
 @component
@@ -185,7 +192,7 @@ class LinkContentFetcher:
             reraise=True,
             stop=stop_after_attempt(self.retry_attempts + 1),
             wait=wait_exponential(multiplier=1, min=2, max=10),
-            retry=(retry_if_exception_type((httpx.HTTPStatusError, httpx.RequestError))),
+            retry=retry_if_exception(_is_retryable),
             # This callback is invoked only after failed requests (exception raised)
             after=rotate_user_agent,
         )
@@ -453,6 +460,8 @@ class LinkContentFetcher:
                 response.raise_for_status()
                 return response
             except (httpx.HTTPStatusError, httpx.RequestError) as e:
+                if not _is_retryable(e):
+                    raise
                 last_exception = e
                 attempt += 1
                 if attempt <= self.retry_attempts:
