@@ -222,8 +222,8 @@ def _strict_types_are_compatible(sender: Any, receiver: Any) -> bool:  # noqa: P
     if not receiver_args and receiver_origin:
         receiver_args = (Any,) * (len(sender_args) if sender_args else 1)
 
-    return not (len(sender_args) > len(receiver_args)) and all(
-        _strict_types_are_compatible(*args) for args in zip(sender_args, receiver_args, strict=False)
+    return len(sender_args) == len(receiver_args) and all(
+        _strict_types_are_compatible(*args) for args in zip(sender_args, receiver_args, strict=True)
     )
 
 
