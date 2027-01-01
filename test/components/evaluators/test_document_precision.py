@@ -35,14 +35,16 @@ def test_run_scores_each_question_and_averages_them() -> None:
         ground_truth_documents=[docs("a"), docs("b", "c"), docs("d")],
         retrieved_documents=[docs("a"), docs("b", "x", "y", "c"), docs("x", "y")],
     )
-    assert result == {"score": 0.5, "individual_scores": [1.0, 0.5, 0.0]}
+    assert result["score"] == 0.5
+    assert result["individual_scores"] == [1.0, 0.5, 0.0]
 
 
 @pytest.mark.parametrize("top_k, expected", [(1, 0.0), (2, 0.5), (4, 0.5), (10, 0.5)])
 def test_run_with_top_k(top_k: int, expected: float) -> None:
     evaluator = DocumentPrecisionEvaluator(top_k=top_k)
     result = evaluator.run(ground_truth_documents=[docs("a", "b")], retrieved_documents=[docs("x", "a", "y", "b")])
-    assert result == {"score": expected, "individual_scores": [expected]}
+    assert result["score"] == expected
+    assert result["individual_scores"] == [expected]
 
 
 def test_run_divides_by_retrieved_count_when_fewer_than_top_k() -> None:
@@ -79,7 +81,8 @@ def test_run_scores_zero_and_warns_when_a_side_is_empty(
     evaluator = DocumentPrecisionEvaluator()
     with caplog.at_level(logging.WARNING):
         result = evaluator.run(ground_truth_documents=[truths], retrieved_documents=[retrieved])
-    assert result == {"score": 0.0, "individual_scores": [0.0]}
+    assert result["score"] == 0.0
+    assert result["individual_scores"] == [0.0]
     assert message in caplog.text
 
 
@@ -140,4 +143,84 @@ def test_run_in_pipeline() -> None:
     result = pipeline.run(
         {"evaluator": {"ground_truth_documents": [docs("a")], "retrieved_documents": [docs("a", "x")]}}
     )
-    assert result["evaluator"] == {"score": 1.0, "individual_scores": [1.0]}
+    assert result["evaluator"]["score"] == 1.0
+    assert result["evaluator"]["individual_scores"] == [1.0]
+
+
+@pytest.mark.parametrize("cutoffs", [[0], [-1], [1.5], [True]])
+def test_invalid_cutoffs(cutoffs) -> None:
+    with pytest.raises(ValueError, match="cutoffs"):
+        DocumentPrecisionEvaluator(cutoffs=cutoffs)
+
+
+def test_invalid_duplicate_policy() -> None:
+    with pytest.raises(ValueError, match="duplicate_policy"):
+        DocumentPrecisionEvaluator(duplicate_policy="merge")
+
+
+def test_cutoffs_are_sorted_and_unique() -> None:
+    assert DocumentPrecisionEvaluator(cutoffs=[5, 1, 5]).cutoffs == [1, 5]
+
+
+def test_scores_at_several_cutoffs() -> None:
+    evaluator = DocumentPrecisionEvaluator(cutoffs=[1, 2, 10])
+    result = evaluator.run(
+        ground_truth_documents=[docs("a"), docs("b")], retrieved_documents=[docs("a", "x"), docs("x", "b")]
+    )
+    assert result["individual_scores_at_k"] == {1: [1.0, 0.0], 2: [0.5, 0.5], 10: [0.5, 0.5]}
+    assert result["scores_at_k"] == {1: 0.5, 2: 0.5, 10: 0.5}
+
+
+def test_without_cutoffs_the_outputs_are_empty() -> None:
+    result = DocumentPrecisionEvaluator().run(ground_truth_documents=[docs("a")], retrieved_documents=[docs("a")])
+    assert result["scores_at_k"] == {}
+    assert result["individual_scores_at_k"] == {}
+
+
+def test_details_are_limited_to_top_k() -> None:
+    result = DocumentPrecisionEvaluator(top_k=3).run(
+        ground_truth_documents=[docs("a", "b")], retrieved_documents=[docs("x", "a", "b", "a")]
+    )
+    assert result["details"] == [
+        {
+            "precision": 2 / 3,
+            "retrieved_count": 3,
+            "relevant_retrieved_count": 2,
+            "relevant_ranks": [2, 3],
+            "first_relevant_rank": 2,
+        }
+    ]
+
+
+def test_details_without_retrieved_documents() -> None:
+    result = DocumentPrecisionEvaluator().run(ground_truth_documents=[docs("a")], retrieved_documents=[[]])
+    assert result["score"] == 0.0
+    assert result["details"][0]["first_relevant_rank"] is None
+
+
+def test_skip_duplicates_before_the_cutoff() -> None:
+    truth, retrieved = [docs("a", "b")], [docs("a", "a", "b")]
+    assert DocumentPrecisionEvaluator(top_k=2).run(truth, retrieved)["score"] == 1.0
+    retrieved = [docs("x", "x", "a")]
+    assert DocumentPrecisionEvaluator(top_k=2).run(truth, retrieved)["score"] == 0.0
+    assert DocumentPrecisionEvaluator(top_k=2, duplicate_policy="skip").run(truth, retrieved)["score"] == 0.5
+
+
+def test_skip_keeps_documents_without_value() -> None:
+    retrieved = [[Document(content=None), Document(content=""), *docs("a")]]
+    result = DocumentPrecisionEvaluator(duplicate_policy="skip").run([docs("a")], retrieved)
+    assert result["details"][0]["retrieved_count"] == 3
+
+
+def test_normalize_text() -> None:
+    truth, retrieved = [docs("The  Eiffel Tower")], [docs("the eiffel\ntower")]
+    assert DocumentPrecisionEvaluator().run(truth, retrieved)["score"] == 0.0
+    assert DocumentPrecisionEvaluator(normalize_text=True).run(truth, retrieved)["score"] == 1.0
+
+
+def test_serialization_of_options() -> None:
+    evaluator = DocumentPrecisionEvaluator(cutoffs=[3], duplicate_policy="skip", normalize_text=True)
+    restored = component_from_dict(DocumentPrecisionEvaluator, component_to_dict(evaluator, "evaluator"), "evaluator")
+    assert restored.cutoffs == [3]
+    assert restored.duplicate_policy == "skip"
+    assert restored.normalize_text is True
