@@ -1332,6 +1332,16 @@ class TestOpenAIChatGenerator:
         assert len(component.tools) == 2
         assert all(isinstance(ts, Toolset) for ts in component.tools)
 
+    def test_init_and_serde_with_tuple_of_tools(self, monkeypatch: pytest.MonkeyPatch, tools: list[Tool]) -> None:
+        """Test initialization and a serialization round trip with a tuple of Tools."""
+        monkeypatch.setenv("OPENAI_API_KEY", "test-api-key")
+
+        component = OpenAIChatGenerator(tools=tuple(tools))
+        restored = OpenAIChatGenerator.from_dict(component.to_dict())
+
+        assert component.tools == tuple(tools)
+        assert restored.to_dict() == component.to_dict()
+
     def test_serde_with_list_of_toolsets(self, monkeypatch: pytest.MonkeyPatch, tools: list[Tool]) -> None:
         """Test serialization and deserialization with a list of Toolsets."""
         monkeypatch.setenv("OPENAI_API_KEY", "test-api-key")

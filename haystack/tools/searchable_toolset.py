@@ -4,7 +4,7 @@
 
 import copy
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from typing import TYPE_CHECKING, Annotated, Any
 
 from haystack.core.serialization import generate_qualified_class_name
@@ -98,7 +98,7 @@ class SearchableToolset(Toolset):
         """
         Initialize the SearchableToolset.
 
-        :param catalog: Source of tools - a list of Tools, list of Toolsets, or a single Toolset.
+        :param catalog: Source of tools - a sequence (e.g. list or tuple) of Tools and/or Toolsets, or a single Toolset.
         :param top_k: Default number of results for search_tools.
         :param search_threshold: Minimum catalog size to activate search. If catalog has fewer tools, acts as
             passthrough (all tools visible). Default is 8.
@@ -111,11 +111,14 @@ class SearchableToolset(Toolset):
             Example: `{"tool_keywords": "Keywords to find tools, e.g. 'email send'"}`
         """
         valid_catalog = isinstance(catalog, Toolset) or (
-            isinstance(catalog, list) and all(isinstance(item, (Tool, Toolset)) for item in catalog)
+            isinstance(catalog, Sequence)
+            and not isinstance(catalog, str)
+            and all(isinstance(item, (Tool, Toolset)) for item in catalog)
         )
         if not valid_catalog:
             raise TypeError(
-                f"Invalid catalog type: {type(catalog)}. Expected Tool, Toolset, or list of Tools and/or Toolsets."
+                f"Invalid catalog type: {type(catalog)}. "
+                "Expected Tool, Toolset, or a sequence of Tools and/or Toolsets."
             )
 
         if search_tool_parameters_description is not None:

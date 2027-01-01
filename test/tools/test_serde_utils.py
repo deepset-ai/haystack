@@ -216,6 +216,25 @@ class TestToolSerdeUtils:
         assert data[1]["type"] == "haystack.tools.toolset.Toolset"
         assert data[1]["data"]["tools"][0]["data"]["parameters"] == calculator_parameters
 
+    def test_serialize_mixed_tuple_tools_and_toolsets(self):
+        """Test that a tuple is serialized like the equivalent list."""
+        tool = Tool(
+            name="weather", description="Get weather report", parameters=weather_parameters, function=get_weather_report
+        )
+        toolset = Toolset(
+            [
+                Tool(
+                    name="calculator",
+                    description="Calculate numbers",
+                    parameters=calculator_parameters,
+                    function=calculate,
+                )
+            ]
+        )
+        tools: list[Tool | Toolset] = [tool, toolset]
+
+        assert serialize_tools_or_toolset(tuple(tools)) == serialize_tools_or_toolset(tools)
+
     def test_serialize_mixed_list_multiple_tools_and_toolsets(self):
         """Test serialization of a mixed list with multiple Tools and a Toolset containing multiple tools."""
         tool1 = Tool(
