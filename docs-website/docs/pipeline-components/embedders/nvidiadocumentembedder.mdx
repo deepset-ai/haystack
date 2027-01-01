@@ -59,7 +59,7 @@ documents = [
 ]
 
 embedder = NvidiaDocumentEmbedder(
-    model="nvidia/nv-embedqa-e5-v5",
+    model="nvidia/nemotron-3.5-embed-1b",
     api_url="https://integrate.api.nvidia.com/v1",
     api_key=Secret.from_token("<your-api-key>"),
 )
@@ -118,7 +118,7 @@ indexing_pipeline = Pipeline()
 indexing_pipeline.add_component(
     "embedder",
     NvidiaDocumentEmbedder(
-        model="nvidia/nv-embedqa-e5-v5",
+        model="nvidia/nemotron-3.5-embed-1b",
         api_url="https://integrate.api.nvidia.com/v1",
         api_key=Secret.from_token("<your-api-key>"),
     ),
@@ -132,7 +132,7 @@ query_pipeline = Pipeline()
 query_pipeline.add_component(
     "text_embedder",
     NvidiaTextEmbedder(
-        model="nvidia/nv-embedqa-e5-v5",
+        model="nvidia/nemotron-3.5-embed-1b",
         api_url="https://integrate.api.nvidia.com/v1",
         api_key=Secret.from_token("<your-api-key>"),
     ),

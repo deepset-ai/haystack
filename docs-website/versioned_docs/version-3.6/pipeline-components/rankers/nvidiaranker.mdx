@@ -26,7 +26,7 @@ Use this component to rank documents based on their similarity to the query usin
 
 ## Overview
 
-`NvidiaRanker` ranks `Documents` based on semantic relevance to a specified query. It uses ranking models provided by [NVIDIA NIMs](https://ai.nvidia.com). If you don't set the `model` parameter, the hosted default `nv-rerank-qa-mistral-4b:1` is used.
+`NvidiaRanker` ranks `Documents` based on semantic relevance to a specified query. It uses ranking models provided by [NVIDIA NIMs](https://ai.nvidia.com). If you don't set the `model` parameter, the hosted default `nvidia/nemotron-3.5-rerank-1b` is used.
 
 You can also specify the `top_k` parameter to set the maximum number of documents to return.
 
@@ -56,7 +56,7 @@ from haystack import Document
 from haystack.utils import Secret
 
 ranker = NvidiaRanker(
-    model="nvidia/nv-rerankqa-mistral-4b-v3",
+    model="nvidia/nemotron-3.5-rerank-1b",
     api_key=Secret.from_env_var("NVIDIA_API_KEY"),
 )
 
