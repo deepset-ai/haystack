@@ -1,6 +1,7 @@
 loaders:
   - search_path: [../haystack/components/preprocessors]
     modules: ["csv_document_cleaner", "csv_document_splitter", "document_cleaner",
+      "document_content_deduplicator",
       "document_preprocessor", "document_splitter", "embedding_based_document_splitter",
       "hierarchical_document_splitter", "markdown_header_splitter", "recursive_splitter",
       "text_cleaner"]
