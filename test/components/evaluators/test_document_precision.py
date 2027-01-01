@@ -148,14 +148,14 @@ def test_run_in_pipeline() -> None:
 
 
 @pytest.mark.parametrize("cutoffs", [[0], [-1], [1.5], [True]])
-def test_invalid_cutoffs(cutoffs) -> None:
+def test_invalid_cutoffs(cutoffs: list) -> None:
     with pytest.raises(ValueError, match="cutoffs"):
         DocumentPrecisionEvaluator(cutoffs=cutoffs)
 
 
 def test_invalid_duplicate_policy() -> None:
     with pytest.raises(ValueError, match="duplicate_policy"):
-        DocumentPrecisionEvaluator(duplicate_policy="merge")
+        DocumentPrecisionEvaluator(duplicate_policy="merge")  # type: ignore[arg-type]
 
 
 def test_cutoffs_are_sorted_and_unique() -> None:
