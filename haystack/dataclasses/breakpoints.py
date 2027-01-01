@@ -61,12 +61,16 @@ class PipelineState:
         that sent it, in the order it arrived, as in `{component: {socket: [{"sender": ..., "value": ...}]}}`.
         `None` marks snapshots taken before Haystack recorded the sender, which hold one flattened value per socket,
         `{component: {socket: value}}`, and can only be resumed on a component's first visit.
+    :param pending_queue: Optional ordered list of component names still waiting to run in the current execution wave
+        when the snapshot was taken, starting with the paused or failed component. `None` for snapshots created before
+        the pending queue was recorded.
     """
 
     inputs: dict[str, Any]
     component_visits: dict[str, int]
     pipeline_outputs: dict[str, Any]
     inputs_format: str | None = None
+    pending_queue: list[str] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """
@@ -120,6 +124,14 @@ class PipelineSnapshot:
                 f"Inconsistent state: components in PipelineState.component_visits {components_in_state} "
                 f"do not match components in PipelineSnapshot.ordered_component_names {components_in_order}"
             )
+
+        if self.pipeline_state.pending_queue is not None:
+            unknown_pending = set(self.pipeline_state.pending_queue) - components_in_order
+            if unknown_pending:
+                raise ValueError(
+                    f"Inconsistent state: components in PipelineState.pending_queue {unknown_pending} "
+                    f"are not in PipelineSnapshot.ordered_component_names {components_in_order}"
+                )
 
     def to_dict(self) -> dict[str, Any]:
         """

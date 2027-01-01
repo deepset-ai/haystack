@@ -414,7 +414,12 @@ class Pipeline(PipelineBase):
                 "haystack.pipeline.execution_mode": "sync",
             },
         ) as span:
-            priority_queue = self._fill_queue(ordered_component_names, inputs, component_visits)
+            initial_queue_names = (
+                pipeline_snapshot.pipeline_state.pending_queue
+                if pipeline_snapshot is not None and pipeline_snapshot.pipeline_state.pending_queue
+                else ordered_component_names
+            )
+            priority_queue = self._fill_queue(initial_queue_names, inputs, component_visits)
 
             # check if pipeline is blocked before execution
             self.validate_pipeline(priority_queue)
@@ -493,6 +498,12 @@ class Pipeline(PipelineBase):
                     else:
                         saved_break_point = error.break_point
 
+                    pending_queue = [component_name]
+                    if priority <= ComponentPriority.READY:
+                        pending_queue.extend(
+                            name for prio, _, name in sorted(priority_queue._queue) if prio <= ComponentPriority.READY
+                        )
+
                     # Create a snapshot of the state of the pipeline before the error occurred.
                     pipeline_snapshot = _create_pipeline_snapshot(
                         inputs=_deepcopy_with_exceptions(inputs),
@@ -503,6 +514,7 @@ class Pipeline(PipelineBase):
                         ordered_component_names=ordered_component_names,
                         include_outputs_from=include_outputs_from,
                         pipeline_outputs=pipeline_outputs,
+                        pending_queue=pending_queue,
                     )
 
                     # Attach the pipeline snapshot to the error before re-raising
