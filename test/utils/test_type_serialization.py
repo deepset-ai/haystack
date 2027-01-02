@@ -265,6 +265,34 @@ def test_output_type_deserialization_legacy_ellipsis_literal():
     assert deserialize_type("typing.Callable[Ellipsis, int]") == Callable[..., int]
 
 
+@pytest.mark.parametrize(
+    "type_str",
+    [
+        "list[]",
+        "dict[]",
+        "tuple[]",
+        "set[]",
+        "typing.Optional[]",
+        "typing.Union[]",
+        "list[dict[]]",
+        "dict[str, list[]]",
+        "list[typing.Optional[]]",
+        "list[] | int",
+    ],
+)
+def test_deserialize_type_empty_generic_args(type_str):
+    # An empty generic argument list is malformed and must be reported as a DeserializationError,
+    # like every other malformed type string, instead of leaking an IndexError.
+    with pytest.raises(DeserializationError, match="Could not deserialize type"):
+        deserialize_type(type_str)
+
+
+def test_deserialize_type_callable_with_empty_parameter_list_still_works():
+    # "[]" inside the arguments of a Callable is an empty parameter list, not an empty argument list.
+    assert deserialize_type("typing.Callable[[], int]") == Callable[[], int]
+    assert deserialize_type("list[typing.Callable[[], int]]") == list[Callable[[], int]]
+
+
 def test_output_type_serialization_callable_with_parameter_list():
     # `Callable[[X, Y], R]` returns its parameter list from `typing.get_args` as a Python list ([X, Y]),
     # not as a type. It must be serialized as "[X, Y]" so the parameters survive the round-trip.

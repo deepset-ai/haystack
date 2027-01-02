@@ -254,6 +254,10 @@ def deserialize_type(type_str: str) -> Any:
 
         generic_args = [_deserialize_type_arg(arg) for arg in _parse_generic_args(generics_str)]
 
+        # An empty argument list (e.g. "list[]") would otherwise fail with an IndexError below.
+        if not generic_args:
+            raise DeserializationError(f"Could not deserialize type: {type_str}")
+
         # Reconstruct
         try:
             return main_type[tuple(generic_args) if len(generic_args) > 1 else generic_args[0]]
