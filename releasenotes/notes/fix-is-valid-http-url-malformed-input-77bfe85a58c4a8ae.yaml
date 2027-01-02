@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    Fix ``is_valid_http_url`` raising on malformed IPv6 URLs and accepting
+    hostless, out-of-range-port, or space-in-host URLs; it now returns
+    ``False`` for those inputs.
