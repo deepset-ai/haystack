@@ -1557,3 +1557,25 @@ class TestMemoryDocumentStoreNotShared(TestMemoryDocumentStore):
         # A second store with the same index does not see the first one's documents (no sharing).
         other = InMemoryDocumentStore(index=index, shared=False)
         assert other.count_documents() == 0
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_count_documents_waits_for_complete_write(shared: bool, paused_text: tuple[str, Event, Event]) -> None:
+    content, tokenizing, resume = paused_text
+    writer = InMemoryDocumentStore(shared=shared)
+    reader = InMemoryDocumentStore(index=writer.index) if shared else writer
+    try:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            write = executor.submit(writer.write_documents, [Document(id="same", content=content)])
+            try:
+                assert tokenizing.wait(timeout=5)
+                count = executor.submit(reader.count_documents)
+                wait([count], timeout=0.2)
+                assert not count.done(), "count_documents returned while a write was still in progress"
+            finally:
+                resume.set()
+            assert write.result(timeout=5) == 1
+            assert count.result(timeout=5) == 1
+    finally:
+        writer.shutdown()
+        reader.shutdown()
