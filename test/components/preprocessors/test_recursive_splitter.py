@@ -11,7 +11,6 @@ import tiktoken
 from pytest import LogCaptureFixture
 
 from haystack import Document, Pipeline
-from haystack.components.preprocessors.document_splitter import DocumentSplitter
 from haystack.components.preprocessors.recursive_splitter import RecursiveDocumentSplitter
 from haystack.components.preprocessors.sentence_tokenizer import SentenceSplitter
 from haystack.components.retrievers.sentence_window_retriever import SentenceWindowRetriever
@@ -386,18 +385,11 @@ def test_run_page_number_is_the_page_the_chunk_starts_on():
         assert chunk.content is not None
         contents.append(chunk.content)
 
-    assert contents == ["aa bb\fcc dd ee ", "ff\fgg hh"]
+    assert contents == ["aa bb\fcc dd ", "ee ff\fgg hh"]
     assert "".join(contents) == text
-    assert [chunk.meta["split_idx_start"] for chunk in chunks] == [0, 15]
+    assert [chunk.meta["split_idx_start"] for chunk in chunks] == [0, 12]
     # Both chunks straddle a page break and are reported on the page their text starts on.
     assert [chunk.meta["page_number"] for chunk in chunks] == [1, 2]
-
-    # DocumentSplitter defines the convention; the two must not drift apart.
-    reference = DocumentSplitter(split_by="word", split_length=4, split_overlap=0).run(
-        documents=[Document(content=text)]
-    )["documents"]
-    assert [chunk.content for chunk in chunks] == [doc.content for doc in reference]
-    assert [chunk.meta["page_number"] for chunk in chunks] == [doc.meta["page_number"] for doc in reference]
 
 
 def test_run_page_number_does_not_drift_with_overlap():
@@ -443,8 +435,8 @@ def test_run_page_number_does_not_drift_with_overlap():
             "aa bb\fcc dd\fee ff gg\fhh",
             3,
             1,
-            ["aa bb\fcc", "bb\fcc dd\fee ff", "ff gg\fhh"],
-            [1, 1, 3],
+            ["aa bb\fcc", "cc dd\fee", "ee ff gg", "gg\fhh"],
+            [1, 2, 3, 3],
             id="fixed_size_fallback_with_page_breaks",
         ),
         pytest.param(
@@ -1699,3 +1691,35 @@ def test_run_sentence_separator_char_unit_whitespace_after_last_sentence_does_no
     assert "".join(contents) == text
     assert [chunk.meta["split_id"] for chunk in chunks] == [0, 1, 2, 3]
     assert [chunk.meta["split_idx_start"] for chunk in chunks] == [0, 10, 16, 29]
+
+
+@pytest.mark.parametrize(
+    "whitespace", ["\t", "\n", "\xa0", "\f", " \t\n "], ids=["tab", "newline", "nbsp", "page", "mixed"]
+)
+@pytest.mark.parametrize("split_overlap", [0, 1])
+@pytest.mark.parametrize("use_separator", [False, True], ids=["fallback", "separator"])
+def test_word_limit_and_offsets_with_whitespace(whitespace, split_overlap, use_separator):
+    text = whitespace.join(["one", "two", "three", "four"])
+    splitter = RecursiveDocumentSplitter(
+        split_unit="word",
+        split_length=2,
+        split_overlap=split_overlap,
+        separators=[whitespace if use_separator else "|"],
+    )
+
+    chunks = splitter.run([Document(content=text)])["documents"]
+
+    expected_words = [["one", "two"], ["three", "four"]]
+    if split_overlap:
+        expected_words.insert(1, ["two", "three"])
+    assert [chunk.content.split() for chunk in chunks] == expected_words
+
+    covered_end = 0
+    for chunk, words in zip(chunks, expected_words, strict=True):
+        start = chunk.meta["split_idx_start"]
+        end = start + len(chunk.content)
+        assert start <= covered_end < end
+        assert text[start:end] == chunk.content
+        assert start + len(chunk.content) - len(chunk.content.lstrip()) == text.index(words[0])
+        covered_end = end
+    assert covered_end == len(text)

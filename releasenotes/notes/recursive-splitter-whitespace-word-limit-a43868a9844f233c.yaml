@@ -1,0 +1,4 @@
+fixes:
+  - |
+    ``RecursiveDocumentSplitter`` now respects the word limit and overlap when words are separated by
+    tabs, newlines, or other whitespace. Chunks preserve the original text and character offsets.
