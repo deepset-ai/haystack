@@ -34,6 +34,7 @@ def test_url_validation_with_empty_string():
     url = ""
     assert not is_valid_http_url(url)
 
+
 def test_url_validation_with_malformed_ipv6_url():
     url = "http://[::1"
     assert not is_valid_http_url(url)
