@@ -81,7 +81,7 @@ dependencies = [
 
 [tool.hatch.envs.default.scripts]
 release-note = "reno new {args}"
-fmt = "ruff check --fix {args}; ruff format {args}"
+fmt = ["- ruff check --fix {args}", "ruff format {args}"]
 fmt-check = "ruff check {args} && ruff format --check {args}"
 docs = "haystack-pydoc pydoc tmp_api_reference"
 
