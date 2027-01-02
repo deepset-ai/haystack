@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    ``PythonCodeSplitter`` now prefixes the class signature on the pieces of an oversized method's secondary
+    split when ``preserve_class_definition`` is enabled, the same way it already does for the other chunks that
+    hold class members without the class header.
