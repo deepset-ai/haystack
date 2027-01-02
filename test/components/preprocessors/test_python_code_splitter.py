@@ -940,6 +940,26 @@ class TestOversizedFallback:
             assert chunk.meta["start_line"] >= 1
             assert chunk.meta["end_line"] <= oversized_function_source.count("\n") + 1
 
+    def test_secondary_split_pieces_keep_the_class_signature(self):
+        body = "".join(f"        value_{i} = compute_something_long({i}, factor={i * 3})\n" for i in range(40))
+        source = "class Giant:\n    def run(self):\n" + body + "        return value_0\n"
+        splitter = PythonCodeSplitter(min_effective_lines=1, max_effective_lines=5, secondary_split_length=8)
+        result = splitter.run(documents=[Document(content=source)])
+        secondary = [c for c in result["documents"] if c.meta.get("secondary_split")]
+        assert len(secondary) > 1
+        assert all(c.content is not None and c.content.startswith("class Giant:") for c in secondary)
+
+    def test_secondary_split_omits_the_class_signature_when_disabled(self):
+        body = "".join(f"        value_{i} = compute_something_long({i}, factor={i * 3})\n" for i in range(40))
+        source = "class Giant:\n    def run(self):\n" + body + "        return value_0\n"
+        splitter = PythonCodeSplitter(
+            min_effective_lines=1, max_effective_lines=5, secondary_split_length=8, preserve_class_definition=False
+        )
+        result = splitter.run(documents=[Document(content=source)])
+        secondary = [c for c in result["documents"] if c.meta.get("secondary_split")]
+        assert len(secondary) > 1
+        assert not any(c.content is not None and c.content.startswith("class Giant:") for c in secondary)
+
     def test_secondary_split_pieces_report_their_own_line_range(self):
         body = "".join(f"    value_{i} = compute_something_long({i}, factor={i * 3})\n" for i in range(30))
         source = "import os\n\n# helper\n\ndef big():\n" + body + "\n\ndef small():\n    return 1\n"
