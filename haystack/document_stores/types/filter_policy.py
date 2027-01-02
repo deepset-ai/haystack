@@ -362,4 +362,9 @@ def apply_filter_policy(
         if is_logical_filter(init_filters) and is_logical_filter(runtime_filters):
             return combine_two_logical_filters(init_filters, runtime_filters)
 
+    # An empty runtime dict is a deliberate "no filters" under REPLACE, so it must
+    # not fall back to the initialization filters. None still means "not provided".
+    # MERGE keeps treating an empty runtime dict as adding nothing.
+    if filter_policy == FilterPolicy.REPLACE:
+        return init_filters if runtime_filters is None else runtime_filters
     return runtime_filters or init_filters
