@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    Fixed in-memory BM25 and embedding retrievers ignoring an empty runtime filters={} under the default FilterPolicy.REPLACE.
+    An empty runtime filter now clears the initialization filters, matching FilterRetriever and the documented REPLACE behavior.
+    filters=None still keeps the initialization filters, and FilterPolicy.MERGE still keeps them when the runtime filters are empty.

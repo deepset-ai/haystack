@@ -290,3 +290,15 @@ def test_merge_two_logical_filters_with_non_and_operator_matches_the_intersectio
         if document_matches_filter(init_filters, doc) and document_matches_filter(runtime_filters, doc)
     ]
     assert selected == intersection
+
+def test_replace_empty_runtime_filters_clear_init_filters():
+    init_filters = {"field": "meta.lang", "operator": "==", "value": "en"}
+    assert apply_filter_policy(FilterPolicy.REPLACE, init_filters, {}) == {}
+    assert apply_filter_policy(FilterPolicy.REPLACE, init_filters, None) == init_filters
+
+
+def test_merge_empty_runtime_filters_keep_init_filters():
+    init_filters = {"field": "meta.lang", "operator": "==", "value": "en"}
+    assert apply_filter_policy(FilterPolicy.MERGE, init_filters, {}) == init_filters
+    assert apply_filter_policy(FilterPolicy.MERGE, init_filters, None) == init_filters
+
