@@ -1153,7 +1153,11 @@ class Agent:
             }
             tool_messages, exe_context.state = _run_tool(**tool_execution_inputs)
             exe_context.state.set("messages", tool_messages)
-            _record_tool_calls(state=exe_context.state, tool_messages=tool_messages)
+            _record_tool_calls(
+                state=exe_context.state,
+                tool_messages=tool_messages,
+                registered_tool_names={tool.name for tool in current_tools},
+            )
             _run_hooks(hooks=self.hooks, hook_point=AFTER_TOOL, state=exe_context.state)
 
             exe_context.counter += 1
@@ -1228,7 +1232,11 @@ class Agent:
             }
             tool_messages, exe_context.state = await _run_tool_async(**tool_execution_inputs)
             exe_context.state.set("messages", tool_messages)
-            _record_tool_calls(state=exe_context.state, tool_messages=tool_messages)
+            _record_tool_calls(
+                state=exe_context.state,
+                tool_messages=tool_messages,
+                registered_tool_names={tool.name for tool in current_tools},
+            )
             await _run_hooks_async(hooks=self.hooks, hook_point=AFTER_TOOL, state=exe_context.state)
 
             exe_context.counter += 1
