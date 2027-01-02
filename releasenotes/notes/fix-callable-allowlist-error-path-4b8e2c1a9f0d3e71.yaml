@@ -1,0 +1,4 @@
+fixes:
+  - |
+    Fix ``deserialize_callable`` suggesting the full callable path instead of the
+    top-level module in its allowlist error when no module prefix is allowed.

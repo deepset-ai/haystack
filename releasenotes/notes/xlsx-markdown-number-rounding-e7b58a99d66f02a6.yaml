@@ -1,0 +1,7 @@
+---
+fixes:
+  - |
+    ``XLSXToDocument`` with ``table_format="markdown"`` no longer rounds numbers in columns that contain only
+    numbers, such as a column under a year header. ``1234567.89`` was written as ``1.23457e+06``. It is now written
+    as in the CSV output, so a whole number in a decimal column reads as ``2024.0``. Passing ``floatfmt``,
+    ``intfmt`` or ``disable_numparse`` in ``table_format_kwargs`` keeps the previous handling.

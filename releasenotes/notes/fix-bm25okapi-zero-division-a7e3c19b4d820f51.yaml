@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    Fixed a ``ZeroDivisionError`` in ``InMemoryDocumentStore.bm25_retrieval`` when using ``BM25Okapi`` with
+    ``b=1.0`` on a corpus containing empty or tokenless documents, or with ``k1=0``.

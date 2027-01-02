@@ -95,6 +95,27 @@ class TestMSGToDocument:
             line for line in document.content.splitlines() if line.startswith(("To:", "Cc:", "Bcc:"))
         ] == expected_lines
 
+    @pytest.mark.parametrize("plain_text_body", [None, "", " \r\n"], ids=["missing", "empty", "blank"])
+    def test_run_uses_html_body_without_plain_text_body(self, test_files_path, plain_text_body):
+        """Outlook on the web can save a message with only an HTML body."""
+        with patch.object(Message, "body", new_callable=PropertyMock, return_value=plain_text_body):
+            result = MSGToDocument().run(sources=[test_files_path / "msg" / "sample.msg"])
+
+        document = result["documents"][0]
+        assert isinstance(document, Document)
+        assert document.content is not None
+        assert "Subject: This is a Subject" in document.content
+        assert "This is an example email with a body" in document.content
+
+    def test_run_prefers_plain_text_body_over_html_body(self, test_files_path):
+        result = MSGToDocument().run(sources=[test_files_path / "msg" / "sample.msg"])
+
+        document = result["documents"][0]
+        assert isinstance(document, Document)
+        assert document.content is not None
+        assert "This is an example email with a body" in document.content
+        assert "<html>" not in document.content
+
     def test_run_wrong_file_type(self, test_files_path, caplog):
         converter = MSGToDocument(store_full_path=False)
         paths = [test_files_path / "pdf" / "sample_pdf_1.pdf"]

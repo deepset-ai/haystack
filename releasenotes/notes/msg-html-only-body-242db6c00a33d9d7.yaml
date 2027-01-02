@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    Fix ``MSGToDocument`` silently dropping the message text of Outlook emails that only have an HTML body.
+    When the plain-text body is missing or blank, the HTML body is now added to the document content, with its
+    HTML tags. Emails with a plain-text body are converted as before.
