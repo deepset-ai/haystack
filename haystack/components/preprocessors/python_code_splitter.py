@@ -603,6 +603,8 @@ class PythonCodeSplitter:
             meta["secondary_split_index"] = idx
             meta["secondary_split_total"] = len(intermediate)
             meta["qualified_name"] = qualified_name
+            if self.preserve_class_definition and unit.class_name and unit.class_signature:
+                piece_content = unit.class_signature + piece_content
             results.append(Document(content=piece_content, meta=meta))
 
         return results
