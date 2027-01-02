@@ -204,8 +204,16 @@ class DocumentCleaner:
         :param text: Text to clean.
         :returns: The text without empty lines.
         """
-        pages = text.split("\f")
-        cleaned_pages = ["\n".join(line for line in page.split("\n") if line.strip()) for page in pages]
+        cleaned_pages = []
+        for page in text.split("\f"):
+            # Each line keeps its own terminator ("\n" or "\r\n"), so CRLF text does not leave a stray "\r"
+            parts = re.split(r"(\r?\n)", page)
+            kept = [(line, sep) for line, sep in zip(parts[0::2], parts[1::2] + [""], strict=True) if line.strip()]
+            if not kept:
+                cleaned_pages.append("")
+                continue
+            # The terminator after the last kept line is dropped, as "\n".join() did for LF text
+            cleaned_pages.append("".join(line + sep for line, sep in kept[:-1]) + kept[-1][0])
         return "\f".join(cleaned_pages)
 
     def _remove_extra_whitespaces(self, text: str) -> str:

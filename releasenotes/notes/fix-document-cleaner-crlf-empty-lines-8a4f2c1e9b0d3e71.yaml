@@ -1,0 +1,4 @@
+---
+fixes:
+  - |
+    ``DocumentCleaner`` with ``remove_empty_lines=True`` no longer leaves a dangling carriage return at the end of each page when cleaning CRLF text with ``remove_extra_whitespaces=False``.
