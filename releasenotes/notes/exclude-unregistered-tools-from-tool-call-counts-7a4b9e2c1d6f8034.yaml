@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    ``Agent`` no longer increments ``tool_call_counts`` for unregistered tool names.
+    When a model emits a tool call that is not present in the agent's current tools, the error result is still returned without counting it as an executed tool call.

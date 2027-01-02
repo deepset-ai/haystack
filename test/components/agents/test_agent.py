@@ -974,6 +974,41 @@ class TestAgentRun:
         assert result["token_usage"] == {}
         assert result["tool_call_counts"] == {"weather_tool": 0}
 
+    def test_run_does_not_count_unregistered_tool_calls(self, weather_tool):
+        """An unregistered tool call records its lookup error in messages without adding to tool_call_counts."""
+        steps = [
+            ChatMessage.from_assistant(tool_calls=[ToolCall(tool_name="absent", arguments={})]),
+            ChatMessage.from_assistant("Done."),
+        ]
+        agent = Agent(chat_generator=MockChatGenerator(steps), tools=[weather_tool])
+
+        result = agent.run([ChatMessage.from_user("Hi")])
+        assert result["tool_call_counts"] == {"weather_tool": 0}
+        tool_results = [msg.tool_call_result for msg in result["messages"] if msg.tool_call_result is not None]
+        assert len(tool_results) == 1
+        assert tool_results[0].error is True
+        assert "absent" in tool_results[0].result
+
+    @pytest.mark.asyncio
+    async def test_run_async_does_not_count_unregistered_tool_calls(self, weather_tool):
+        """Async runs exclude unregistered tool lookup failures while still counting registered tool calls."""
+        steps = [
+            ChatMessage.from_assistant(
+                tool_calls=[
+                    ToolCall(tool_name="absent", arguments={}),
+                    ToolCall(tool_name="weather_tool", arguments={"location": "Berlin"}),
+                ]
+            ),
+            ChatMessage.from_assistant("Done."),
+        ]
+        agent = Agent(chat_generator=MockChatGenerator(steps), tools=[weather_tool])
+
+        result = await agent.run_async([ChatMessage.from_user("Hi")])
+        assert result["tool_call_counts"] == {"weather_tool": 1}
+        tool_results = [msg.tool_call_result for msg in result["messages"] if msg.tool_call_result is not None]
+        assert len(tool_results) == 2
+        assert any(tr.origin.tool_name == "absent" and tr.error is True for tr in tool_results)
+
     @pytest.mark.skipif(not os.environ.get("OPENAI_API_KEY"), reason="OPENAI_API_KEY not set")
     @pytest.mark.integration
     def test_run(self, weather_tool):

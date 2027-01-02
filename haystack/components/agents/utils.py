@@ -69,13 +69,17 @@ def _record_llm_usage(state: State, llm_messages: list[ChatMessage]) -> None:
         state.set("token_usage", current)
 
 
-def _record_tool_calls(state: State, tool_messages: list[ChatMessage]) -> None:
+def _record_tool_calls(
+    state: State, tool_messages: list[ChatMessage], registered_tool_names: set[str] | None = None
+) -> None:
     """
     Increment per-tool call counts in the State for every successfully dispatched tool.
 
     :param state: The Agent's State, used to read the running `tool_call_counts` map and write back the new totals.
     :param tool_messages: The ChatMessage objects returned from the latest tool execution. Per-tool counts are
         incremented based on each message's `tool_call_result.origin.tool_name`.
+    :param registered_tool_names: Optional set of tool names available during this step. When provided, results for
+        unregistered tools (lookup failures that were never dispatched) are excluded from `tool_call_counts`.
     """
     counts = state.data.get("tool_call_counts") or {}
     updated = False
@@ -83,6 +87,8 @@ def _record_tool_calls(state: State, tool_messages: list[ChatMessage]) -> None:
         if tm.tool_call_result is None:
             continue
         name = tm.tool_call_result.origin.tool_name
+        if registered_tool_names is not None and name not in registered_tool_names:
+            continue
         counts[name] = counts.get(name, 0) + 1
         updated = True
     if updated:
