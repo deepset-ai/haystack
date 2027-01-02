@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    Stop sending ``ChatMessage.name`` on input messages in ``OpenAIResponsesChatGenerator``
+    and ``AzureOpenAIResponsesChatGenerator``, which caused HTTP 400 errors because the
+    OpenAI Responses API does not accept a ``name`` field on input messages.

@@ -2004,6 +2004,36 @@ class TestResponseToChatMessage:
             {"role": "assistant", "content": [{"type": "refusal", "refusal": "I cannot help."}]}
         ]
 
+    @pytest.mark.parametrize(
+        ("message", "expected"),
+        [
+            (
+                ChatMessage.from_user("I have a question", name="bob"),
+                [{"role": "user", "content": [{"type": "input_text", "text": "I have a question"}]}],
+            ),
+            (ChatMessage.from_system("Be brief.", name="sys"), [{"role": "system", "content": "Be brief."}]),
+            (ChatMessage.from_assistant(text="Hello!", name="helper"), [{"role": "assistant", "content": "Hello!"}]),
+            (
+                ChatMessage.from_assistant(text="Cannot help.", name="helper", meta={"refusal": "policy"}),
+                [
+                    {
+                        "role": "assistant",
+                        "content": [
+                            {"type": "output_text", "text": "Cannot help.", "annotations": []},
+                            {"type": "refusal", "refusal": "policy"},
+                        ],
+                    }
+                ],
+            ),
+        ],
+    )
+    def test_convert_named_messages_omits_name_field(
+        self, message: ChatMessage, expected: list[dict[str, Any]]
+    ) -> None:
+        converted = _convert_chat_message_to_responses_api_format(message)
+        assert converted == expected
+        assert all("name" not in item for item in converted)
+
     def test_convert_assistant_message_w_tool_call(self) -> None:
 
         chat_message = ChatMessage(
