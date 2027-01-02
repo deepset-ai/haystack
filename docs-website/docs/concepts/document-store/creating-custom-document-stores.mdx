@@ -66,14 +66,20 @@ For inspiration, see the [neo4j-haystack](https://github.com/prosto/neo4j-haysta
 You can use any Python class as a Document Store, provided that it implements all the methods of the `DocumentStore` Python protocol defined in Haystack:
 
 ```python
+from typing import Any, Protocol
+
+from haystack import Document
+from haystack.document_stores.types import DuplicatePolicy
+
+
 class DocumentStore(Protocol):
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """
         Serializes this store to a dictionary.
         """
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "DocumentStore":
+    def from_dict(cls, data: dict[str, Any]) -> "DocumentStore":
         """
         Deserializes the store from a dictionary.
         """
@@ -83,24 +89,21 @@ class DocumentStore(Protocol):
         Returns the number of documents stored.
         """
 
-    def filter_documents(
-        self,
-        filters: Optional[Dict[str, Any]] = None,
-    ) -> List[Document]:
+    def filter_documents(self, filters: dict[str, Any] | None = None) -> list[Document]:
         """
         Returns the documents that match the filters provided.
         """
 
     def write_documents(
         self,
-        documents: List[Document],
-        policy: DuplicatePolicy = DuplicatePolicy.FAIL,
+        documents: list[Document],
+        policy: DuplicatePolicy = DuplicatePolicy.NONE,
     ) -> int:
         """
         Writes (or overwrites) documents into the DocumentStore, return the number of documents that was written.
         """
 
-    def delete_documents(self, document_ids: List[str]) -> None:
+    def delete_documents(self, document_ids: list[str]) -> None:
         """
         Deletes all documents with a matching document_ids from the DocumentStore.
         """
@@ -112,13 +115,12 @@ The `DocumentStore` interface supports the basic CRUD operations you would norma
 
 Usually, a Document Store comes with additional methods that can provide advanced search functionalities. These methods are not part of the `DocumentStore` protocol and don’t follow any particular convention. We designed it like this to provide maximum flexibility to the Document Store when using any specific features of the underlying database.
 
-Some additional methods that are not part of the `DocumentStore` protocol, but are implemented by most Document Stores in Haystack, include:
+For example, [`InMemoryDocumentStore`](../../document-stores/inmemorydocumentstore.mdx) supports these methods.
 
-```python
-def delete_all_documents(recreate_index: bool = False)
-def update_by_filter(filters: dict[str, Any], meta: dict[str, Any], refresh: bool = False) -> int:
-def delete_by_filter(filters: dict[str, Any]) -> int:
-```
+- `delete_all_documents()` clears the store.
+- `update_by_filter(filters, meta)` updates metadata on matching documents.
+- `delete_by_filter(filters)` deletes matching documents.
+
 These methods are not part of the Protocol but highly recommended to implement in your custom Document Store, as users often expect them to be available.
 
 For example, Haystack wouldn’t get in the way when your Document Store defines a specific `search` method that takes a long list of parameters that only make sense in the context of a particular vector database. Normally, a [Retriever](../../pipeline-components/retrievers.mdx) component would then use this additional search method.
