@@ -519,20 +519,20 @@ class TestIntegration:
     def test_live_run(self) -> None:
 
         chat_messages = [ChatMessage.from_user("What's the capital of France")]
-        component = AzureOpenAIResponsesChatGenerator(azure_deployment="gpt-4o-mini")
+        component = AzureOpenAIResponsesChatGenerator(azure_deployment="gpt-4.1-mini")
         results = component.run(chat_messages)
         assert len(results["replies"]) == 1
         message: ChatMessage = results["replies"][0]
         assert message.text is not None
         assert "paris" in message.text.lower()
-        assert "gpt-4o-mini" in message.meta["model"]
+        assert "gpt-4.1-mini" in message.meta["model"]
         assert message.meta["status"] == "completed"
 
     def test_live_run_with_tools(self, tools: list[Tool]) -> None:
 
         chat_messages = [ChatMessage.from_user("What's the weather like in Paris?")]
         component = AzureOpenAIResponsesChatGenerator(
-            organization="HaystackCI", tools=tools, azure_deployment="gpt-4o-mini"
+            organization="HaystackCI", tools=tools, azure_deployment="gpt-4.1-mini"
         )
         results = component.run(chat_messages)
         assert len(results["replies"]) == 1
@@ -554,7 +554,7 @@ class TestIntegration:
             ChatMessage.from_user("The marketing summit takes place on October12th at the Hilton Hotel downtown.")
         ]
         component = AzureOpenAIResponsesChatGenerator(
-            azure_deployment="gpt-4o-mini", generation_kwargs={"text_format": calendar_event_model}
+            azure_deployment="gpt-4.1-mini", generation_kwargs={"text_format": calendar_event_model}
         )
         results = component.run(chat_messages)
         assert len(results["replies"]) == 1
@@ -587,7 +587,7 @@ class TestIntegration:
         }
         chat_messages = [ChatMessage.from_user("Jane 54 years old")]
         component = AzureOpenAIResponsesChatGenerator(
-            azure_deployment="gpt-4o-mini", generation_kwargs={"text": json_schema}
+            azure_deployment="gpt-4.1-mini", generation_kwargs={"text": json_schema}
         )
         results = component.run(chat_messages)
         assert len(results["replies"]) == 1
@@ -635,13 +635,13 @@ class TestAzureOpenAIResponsesChatGeneratorAsync:
     async def test_live_run_async(self) -> None:
 
         chat_messages = [ChatMessage.from_user("What's the capital of France")]
-        component = AzureOpenAIResponsesChatGenerator(azure_deployment="gpt-4o-mini")
+        component = AzureOpenAIResponsesChatGenerator(azure_deployment="gpt-4.1-mini")
         results = await component.run_async(chat_messages)
         assert len(results["replies"]) == 1
         message: ChatMessage = results["replies"][0]
         assert message.text is not None
         assert "paris" in message.text.lower()
-        assert "gpt-4o-mini" in message.meta["model"]
+        assert "gpt-4.1-mini" in message.meta["model"]
         assert message.meta["status"] == "completed"
 
     @pytest.mark.integration
@@ -657,7 +657,7 @@ class TestAzureOpenAIResponsesChatGeneratorAsync:
     async def test_live_run_with_tools_async(self, tools: list[Tool]) -> None:
 
         chat_messages = [ChatMessage.from_user("What's the weather like in Paris?")]
-        component = AzureOpenAIResponsesChatGenerator(tools=tools, azure_deployment="gpt-4o-mini")
+        component = AzureOpenAIResponsesChatGenerator(tools=tools, azure_deployment="gpt-4.1-mini")
         results = await component.run_async(chat_messages)
         assert len(results["replies"]) == 1
         message = results["replies"][0]

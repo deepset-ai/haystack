@@ -26,11 +26,13 @@ Stop if any answer is "no".
 Do not open a PR whose only motivation is input that no component, supported provider, or real user produces. If a
 component does produce it, fix that component, not the ones receiving it (#13679). Examples:
 
-- `NaN`, `inf`, or out-of-range numbers in scores, weights, or similarities (#13678, #13679)
+- `NaN`, `inf`, or out-of-range scores, weights, similarities, or metadata (#13678, #13679, #13697, #13935, #13936)
 - Types the hints already exclude: `bool` for `int`, negative counts, `int` or NumPy where `list[float]` is declared
   (#12941, #13074, #13362, #13966)
-- Metadata of another type than the field holds, such as a list in `mime_type` or a string in a numeric field
-  (#12793, #13931, #13961)
+- Metadata of the wrong or mixed types, e.g. strings in numeric fields (#12793, #13931, #13961, #14033, #14324, #14345)
+- MIME types with capitals or parameters, which no component passes to the routers (#13854, #13856, #14453, #14456)
+- Malformed source files, such as CSVs with duplicate headers or broken quoting (#13853, #13855, #14038, #14039)
+- Invalid arguments, such as empty `weights` or the device string `cuda:0:1` (#11451, #11452, #11519, #14223, #14342)
 - Identifiers providers reject, such as tool names starting with `[` (#12591)
 - LLM output that contradicts the prompt, such as a score other than 0 or 1 when 0 or 1 is requested (#13977, #13978)
 - Streaming chunk shapes no live endpoint has been observed sending (#12610, #12615)
@@ -60,6 +62,9 @@ Do not open PRs that change these.
 - Embeddings are `list[float]`; `InMemoryDocumentStore` accepts no `int` or NumPy vectors (#13362, #13368, #13966,
   #13969).
 - `InMemoryDocumentStore` range filters raise `FilterError` on values that cannot be compared (#13931, #13948, #13962).
+- Range filters raise `TypeError` on list or dict document values, which stays as is (#13618).
+- Range filters parse dates leniently, not only ISO 8601; clean dates are up to the application (#14477, #14478).
+- Document stores accept empty documents; drop them with `DocumentCleaner(min_content_length=1)` (#11541, #11542).
 - `== None` matches documents missing the key, as `test_comparison_equal_with_none` asserts (#13921, #13941).
 - `InMemoryDocumentStore` is for prototyping; add no guarantees it does not document, such as value order (#13578).
 - Same `id` means same document for embedders and joiners (#12566, #12567, #12774).

@@ -12,11 +12,13 @@ import versions from './versions.json' with { type: 'json' };
 // and fill the remaining slots with the most recent stable versions (e.g. 3.x)
 const MAX_TOTAL_VERSIONS = 5;
 const unstableVersions = versions.filter(v => v.endsWith('-unstable'));
-const activeVersions = [
-  'current',
-  ...unstableVersions,
-  ...versions.filter(v => !v.endsWith('-unstable')),
-].slice(0, MAX_TOTAL_VERSIONS);
+const stableVersions = versions.filter(v => !v.endsWith('-unstable'));
+// DOCS_ARCHIVE_VERSION builds one version that the site no longer shows, such as 2.31, next to the stable version.
+// The docs search sync uses such a build to index that version. The site is never deployed from it.
+const archiveVersion = process.env.DOCS_ARCHIVE_VERSION;
+const activeVersions = archiveVersion
+  ? [stableVersions[0], archiveVersion]
+  : ['current', ...unstableVersions, ...stableVersions].slice(0, MAX_TOTAL_VERSIONS);
 const versionSegments = activeVersions.map(version => version === 'current' ? 'next' : version);
 
 // This runs in Node.js - Don't use client-side code here (browser APIs, JSX...)
@@ -31,7 +33,8 @@ const config = {
   url: 'https://docs.haystack.deepset.ai',
   baseUrl: '/',
 
-  onBrokenLinks: 'throw',
+  // An archive build has no Next version, which the versions page links to.
+  onBrokenLinks: archiveVersion ? 'warn' : 'throw',
   onBrokenAnchors: 'throw',
   onDuplicateRoutes: 'throw',
 

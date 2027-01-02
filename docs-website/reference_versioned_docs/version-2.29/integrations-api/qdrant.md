@@ -1217,15 +1217,16 @@ Asynchronously deletes all documents from the document store.
 #### count_documents_by_filter
 
 ```python
-count_documents_by_filter(filters: dict[str, Any]) -> int
+count_documents_by_filter(filters: dict[str, Any] | rest.Filter) -> int
 ```
 
 Returns the number of documents that match the provided filters.
 
 **Parameters:**
 
-- **filters** (<code>dict\[str, Any\]</code>) – The filters to apply to count documents.
-  For filter syntax, see [Haystack metadata filtering](https://docs.haystack.deepset.ai/docs/metadata-filtering)
+- **filters** (<code>dict\[str, Any\] | Filter</code>) – A [Haystack filter dictionary](https://docs.haystack.deepset.ai/docs/metadata-filtering)
+  or a native `qdrant_client.models.Filter`.
+  For native filters, use payload paths such as `meta.tags` for document metadata.
 
 **Returns:**
 
@@ -1238,15 +1239,16 @@ Returns the number of documents that match the provided filters.
 #### count_documents_by_filter_async
 
 ```python
-count_documents_by_filter_async(filters: dict[str, Any]) -> int
+count_documents_by_filter_async(filters: dict[str, Any] | rest.Filter) -> int
 ```
 
 Asynchronously returns the number of documents that match the provided filters.
 
 **Parameters:**
 
-- **filters** (<code>dict\[str, Any\]</code>) – The filters to apply to select documents for counting.
-  For filter syntax, see [Haystack metadata filtering](https://docs.haystack.deepset.ai/docs/metadata-filtering)
+- **filters** (<code>dict\[str, Any\] | Filter</code>) – A [Haystack filter dictionary](https://docs.haystack.deepset.ai/docs/metadata-filtering)
+  or a native `qdrant_client.models.Filter`.
+  For native filters, use payload paths such as `meta.tags` for document metadata.
 
 **Returns:**
 

@@ -382,6 +382,9 @@ class InMemoryDocumentStore:
         def _compute_tf(token: str, freq: dict[str, int], doc_len: int) -> float:
             """Per-token BM25Okapi computation."""
             freq_term = freq.get(token, 0.0)
+            # A missing term contributes 0; returning early also avoids 0/0 when k1=0 or when b=1 with doc_len=0.
+            if freq_term == 0:
+                return 0.0
             freq_norm = freq_term + k * (1 - b + b * doc_len / avg_doc_len)
             return freq_term * (1.0 + k) / freq_norm
 

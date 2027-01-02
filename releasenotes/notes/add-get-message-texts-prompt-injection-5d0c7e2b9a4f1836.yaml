@@ -1,0 +1,5 @@
+---
+enhancements:
+  - |
+    Added ``get_message_texts`` to ``haystack.hooks.prompt_injection``. It returns the texts of a ``ChatMessage`` that
+    a ``PromptInjectionRouter`` should check.

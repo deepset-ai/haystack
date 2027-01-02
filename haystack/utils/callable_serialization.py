@@ -93,6 +93,7 @@ def deserialize_callable(callable_handle: str) -> Callable:
     from haystack.tools.tool import Tool
 
     parts = callable_handle.split(".")
+    any_prefix_allowed = False
 
     for i in range(len(parts), 0, -1):
         module_name = ".".join(parts[:i])
@@ -102,6 +103,7 @@ def deserialize_callable(callable_handle: str) -> Callable:
         # prefixes are tried in turn, so `json.dumps` still resolves when `json` is allowed.
         if not _is_module_allowed(module_name):
             continue
+        any_prefix_allowed = True
         try:
             mod: Any = thread_safe_import(module_name)
         except Exception:
@@ -169,7 +171,8 @@ def deserialize_callable(callable_handle: str) -> Callable:
 
         return attr_value
 
-    # Nothing on the allowlist was importable. Surface the standard allowlist error when the
-    # top-level module is untrusted; otherwise report a plain resolution failure.
-    _check_module_allowed(callable_handle)
+    # Nothing on the allowlist was importable. Surface the standard allowlist error when no
+    # prefix was on the allowlist; otherwise report a plain resolution failure.
+    if not any_prefix_allowed:
+        _check_module_allowed(parts[0])
     raise DeserializationError(f"Could not import '{callable_handle}' as a module or callable.")

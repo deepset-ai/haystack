@@ -1041,7 +1041,7 @@ class TestIntegration:
         # model sometimes skips reasoning
         # needs to be cross checked
         assert message.reasonings[0].extra is not None
-        assert not message.text
+        # no assertion on message.text: the model sometimes writes a short text before the tool calls
         assert message.tool_calls
         tool_calls = message.tool_calls
         assert len(tool_calls) > 0
