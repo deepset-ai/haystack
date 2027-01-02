@@ -4,7 +4,6 @@
 
 import csv
 import io
-import os
 import re
 from dataclasses import asdict, dataclass
 from enum import Enum
@@ -13,7 +12,12 @@ from pathlib import Path
 from typing import Any
 
 from haystack import Document, component, default_from_dict, default_to_dict, logging
-from haystack.components.converters.utils import LinkFormat, get_bytestream_from_source, normalize_metadata
+from haystack.components.converters.utils import (
+    LinkFormat,
+    _shorten_file_path,
+    get_bytestream_from_source,
+    normalize_metadata,
+)
 from haystack.dataclasses import ByteStream
 from haystack.lazy_imports import LazyImport
 
@@ -244,10 +248,8 @@ class DOCXToDocument:
             docx_metadata = asdict(self._get_docx_metadata(document=docx_document))
             merged_metadata = {**bytestream.meta, **metadata, "docx": docx_metadata}
 
-            if not self.store_full_path and "file_path" in bytestream.meta:
-                file_path = bytestream.meta.get("file_path")
-                if file_path:  # Ensure the value is not None for mypy
-                    merged_metadata["file_path"] = os.path.basename(file_path)
+            if not self.store_full_path and (file_path := merged_metadata.get("file_path")):
+                merged_metadata["file_path"] = _shorten_file_path(file_path)
 
             document = Document(content=text, meta=merged_metadata)
             documents.append(document)
