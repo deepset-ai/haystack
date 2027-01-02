@@ -142,6 +142,7 @@ def test_reads_wait_for_complete_document_write(paused_text: tuple[str, Event, E
     store.write_documents([Document(id="old", content="beta", meta={"kind": "a", "n": 1}, embedding=[0.1, 0.2])])
     filters = {"field": "meta.kind", "operator": "==", "value": "a"}
     readers = {
+        "count_documents": store.count_documents,
         "filter_documents": lambda: store.filter_documents(filters=filters),
         "embedding_retrieval": lambda: store.embedding_retrieval(query_embedding=[0.1, 0.2], filters=filters),
         "count_documents_by_filter": lambda: store.count_documents_by_filter(filters=filters),
@@ -170,9 +171,32 @@ def test_reads_wait_for_complete_document_write(paused_text: tuple[str, Event, E
             assert finished_during_write == []
             for read in reads.values():
                 read.result(timeout=5)
+            assert reads["count_documents"].result() == 2
             assert reads["count_documents_by_filter"].result() == 2
     finally:
         store.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_count_documents_async_waits_for_complete_document_write(paused_text: tuple[str, Event, Event]) -> None:
+    content, tokenizing, resume = paused_text
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        store = InMemoryDocumentStore(shared=False, async_executor=executor)
+        store.write_documents([Document(id="old", content="beta")])
+        try:
+            write = executor.submit(store.write_documents, [Document(id="new", content=content)])
+            try:
+                assert await asyncio.to_thread(tokenizing.wait, 5)
+                read = asyncio.create_task(store.count_documents_async())
+                await asyncio.wait([read], timeout=0.2)
+                finished_during_write = read.done()
+            finally:
+                resume.set()
+            assert write.result(timeout=5) == 1
+            assert finished_during_write is False
+            assert await read == 2
+        finally:
+            store.shutdown()
 
 
 @pytest.mark.asyncio

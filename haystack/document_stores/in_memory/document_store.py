@@ -530,6 +530,7 @@ class InMemoryDocumentStore:
 
         raise FileNotFoundError(f"File {path} not found.")
 
+    @_synchronized
     def count_documents(self) -> int:
         """
         Returns the number of documents present in the DocumentStore.
@@ -1042,7 +1043,7 @@ class InMemoryDocumentStore:
         """
         Returns the number of documents present in the DocumentStore.
         """
-        return len(self.storage.keys())
+        return await asyncio.get_running_loop().run_in_executor(self.executor, self.count_documents)
 
     async def filter_documents_async(self, filters: dict[str, Any] | None = None) -> list[Document]:
         """
