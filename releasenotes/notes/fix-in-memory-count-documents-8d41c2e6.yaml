@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    ``InMemoryDocumentStore.count_documents()`` and ``count_documents_async()`` now take the per-index lock, so a
+    count taken while another instance reloads the index with ``load_from_disk()`` waits for the restore to finish
+    instead of returning a partially restored count.
