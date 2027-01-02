@@ -429,6 +429,8 @@ class OpenAIResponsesChatGenerator:
         :returns:
             A dictionary with the following key:
             - `replies`: A list containing the generated responses as ChatMessage instances.
+        :raises RuntimeError:
+            If the OpenAI Responses API returns a failed response.
         """
         self.warm_up()
 
@@ -503,6 +505,8 @@ class OpenAIResponsesChatGenerator:
         :returns:
             A dictionary with the following key:
             - `replies`: A list containing the generated responses as ChatMessage instances.
+        :raises RuntimeError:
+            If the OpenAI Responses API returns a failed response.
         """
         await self.warm_up_async()
 
@@ -732,7 +736,10 @@ def _convert_response_to_chat_message(responses: Response | ParsedResponse) -> C
 
     :param responses: The responses returned by the OpenAI API.
     :returns: The ChatMessage.
+    :raises RuntimeError: If the response has `status="failed"`.
     """
+    if responses.status == "failed":
+        raise RuntimeError(_format_failed_response_error(responses))
 
     tool_calls = []
     reasoning_items = []
@@ -799,6 +806,12 @@ def _convert_response_to_chat_message(responses: Response | ParsedResponse) -> C
 
 def _format_stream_error(code: str | None, message: str) -> str:
     return f"{code}: {message}" if code else message
+
+
+def _format_failed_response_error(response: Response | ParsedResponse) -> str:
+    error = response.error
+    details = _format_stream_error(error.code, error.message) if error else "no error details were returned"
+    return f"The OpenAI Responses API failed to generate a response ({details})."
 
 
 def _convert_response_chunk_to_streaming_chunk(  # noqa: PLR0911
@@ -869,10 +882,7 @@ def _convert_response_chunk_to_streaming_chunk(  # noqa: PLR0911
     # The OpenAI SDK only raises for stream events with a top-level "error" key, so these two reach us
     # and would otherwise end the stream with an empty reply.
     elif chunk.type == "response.failed":
-        error = chunk.response.error
-        details = _format_stream_error(error.code, error.message) if error else "no error details were returned"
-        msg = f"The OpenAI Responses API failed to generate a response ({details})."
-        raise RuntimeError(msg)
+        raise RuntimeError(_format_failed_response_error(chunk.response))
 
     elif chunk.type == "error":
         details = _format_stream_error(chunk.code, chunk.message)

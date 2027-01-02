@@ -1841,6 +1841,22 @@ class TestResponseToChatMessage:
 
         assert message.meta["finish_reason"] == finish_reason
 
+    @pytest.mark.parametrize(
+        ("error", "expected_details"),
+        [
+            (
+                ResponseError(code="server_error", message="The model failed to generate a response."),
+                "server_error: The model failed to generate a response.",
+            ),
+            (None, "no error details were returned"),
+        ],
+    )
+    def test_convert_failed_response_raises(self, error: ResponseError | None, expected_details: str) -> None:
+        response = Response.model_construct(output=[], output_text=None, status="failed", error=error)
+
+        with pytest.raises(RuntimeError, match=expected_details):
+            _convert_response_to_chat_message(response)
+
     @pytest.mark.parametrize("arguments", ["", None])
     def test_convert_zero_argument_function_call(self, arguments: str | None) -> None:
         # OpenAI-compatible servers such as vLLM send an empty string or null for a tool with no parameters
