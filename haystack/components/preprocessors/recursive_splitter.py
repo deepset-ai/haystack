@@ -87,6 +87,7 @@ class RecursiveDocumentSplitter:
         :param split_overlap: The number of overlapping units (words, characters, or tokens, per
             `split_unit`) between consecutive chunks.
         :param split_unit: The unit of the split_length parameter. It can be either "word", "char", or "token".
+            In word mode, words are runs of non-whitespace characters.
             If "token" is selected, the text will be split into tokens using tiktoken (see `tokenizer_encoding`).
             Special-token strings are encoded as ordinary text. Token cuts never split a character, so a chunk only
             exceeds `split_length` when a single character, or the overlap plus one new character, does not fit. An
@@ -295,11 +296,7 @@ class RecursiveDocumentSplitter:
         chunk_starts: list[int] = []
         offset = 0
         for chunk in chunks:
-            chunk_words = [
-                (offset + match.start(), offset + match.end())
-                for match in re.finditer(r"[^ ]+", chunk)
-                if match.group().strip()
-            ]
+            chunk_words = [(offset + match.start(), offset + match.end()) for match in re.finditer(r"\S+", chunk)]
             if chunk_words:
                 words.extend(chunk_words)
                 chunk_word_ends.append(len(words))
@@ -339,9 +336,7 @@ class RecursiveDocumentSplitter:
         :returns: The length of the text in the specified units.
         """
         if self.split_units == "word":
-            # like _fall_back_to_fixed_chunking, don't count whitespace-only pieces such as "\f" as words
-            words = [word for word in text.split(" ") if word.strip()]
-            return len(words)
+            return len(text.split())
         if self.split_units == "char":
             return len(text)
         # token
