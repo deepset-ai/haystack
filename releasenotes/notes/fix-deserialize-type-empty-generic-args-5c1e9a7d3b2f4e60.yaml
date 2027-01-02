@@ -1,0 +1,5 @@
+---
+fixes:
+  - |
+    Fixed ``deserialize_type`` raising an ``IndexError`` instead of a ``DeserializationError`` when a type
+    string contains an empty generic argument list, such as ``list[]`` or ``dict[]``.
